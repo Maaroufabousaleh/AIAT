@@ -517,6 +517,121 @@ The dashboard is the human control and evidence surface for AIAT. It must make c
 - Identity, mail, credentials, external accounts, and browser sessions.
 - Operations for health, analytics, traces, logs, streams, DLQ, schedules, backup, shutdown, and recovery.
 
+## Live Operations Center — Target
+
+**Decision date:** 2026-12-08. **Status:** Target, not implemented or certified
+by this document update. The existing System Visualization, Agent Streams,
+CEO feed, project activity, governance run/trace detail and approval inbox
+are foundations, not proof of the new consolidated capability.
+
+### Operator views and navigation
+
+| View | Target behaviour |
+| --- | --- |
+| Company office | Optional 2D animated departments, teams and workers generated from the current organisation registry; zoom, filter and inspect actual activity. |
+| Live organisation | Reuse the existing hierarchy/policy visualisation; distinguish reporting relationships, permitted communication and observed delegation. |
+| Communications | Show scoped message metadata, observed handoffs and correlation links; aggregate noisy edges without exposing unrestricted message bodies. |
+| Work tracker | Accessible list/table of active and recent tasks, workflow nodes, runs, projects, assignees, dependencies, retries and terminal outcomes. |
+| Timeline and workload | Parallel activity intervals, queues, capacity, blockers and budget/usage summaries where measured; distinguish waiting, work and unavailable data. |
+| Attention | Pending approvals, failures, stale/offline sources and blocked work, linked to existing canonical operator actions. |
+| Replay and inspector | Bounded historical replay plus evidence links to runs, traces, tool effects, artifacts and usage; label missing history and retention gaps. |
+
+Navigation: company → department → team → worker/authority agent → task or
+run → tool call, trace or artifact. Support dynamic organisation membership,
+multiple concurrent runs per worker, retries and temporary workers. Preserve
+existing dashboard routes and design tokens; reuse their components rather
+than create duplicate authority pages. Provide a non-animated, keyboard-
+accessible work tracker, reduced-motion mode, text labels in addition to colour,
+and mobile navigation. 3D office rendering is optional future research.
+
+### Read-only activity contract
+
+Use existing API/service-owned state and safe event interfaces from the
+workflow controller, WorkerRun controller/host records, TeamRunner/AgentBase,
+message router, governed tool effects, model usage, trace/evidence queries,
+approvals, and budgets. Inventory actual event coverage before adding
+instrumentation. Reuse durable event/outbox and trace correlation where available;
+do not attach a consumer to an operational Redis consumer group that could
+steal or acknowledge work. Do not use raw logs or model self-reports as
+authoritative lifecycle state.
+
+Proposed architecture: authoritative sources → deterministic redaction and
+normalisation → rebuildable activity projection → authenticated snapshot plus
+cursor-based SSE (or an existing compatible stream) → existing dashboard views.
+Use the existing orchestrator API and dashboard/BFF initially; no new mandatory
+microservice, broker, agent, inference call or external runtime. A renderer
+adapter consumes only a bounded UI view model, not runtime credentials, direct
+database access or raw telemetry. The projection cannot write workflow,
+worker-run, issue, approval, budget, permission or organisational authority.
+An approval link navigates to the existing governed approval surface; it
+does not approve anything itself.
+
+Define and version the snapshot/delta schema during implementation. Include
+stable scoped event/entity IDs, company/project/team/actor IDs, task/node/run
+and attempt IDs where available, event type, source and evidence reference,
+source timestamp, observed timestamp, ordering/cursor, trace/correlation ID,
+and redacted status/activity metadata. Use explicit null/unknown for absent
+fields; correlate by canonical IDs, not names. Separate presence, execution
+state, activity and health. Derive aggregate counters from canonical records,
+not animation or heartbeats. Handle duplicate, out-of-order, late and missing
+events, reconnect races, cursor expiry, snapshot/delta handoff, source restarts,
+and membership changes. Reconcile with authoritative state and rebuild after
+projection loss; expose freshness per source and do not let stale observations
+overwrite newer canonical state.
+
+### Evidence-to-display semantics
+
+| Display | Required evidence |
+| --- | --- |
+| Online / idle | Fresh presence plus no known active work; missing presence is unknown, not idle. |
+| Queued / running / paused / failed / completed | Canonical task or run lifecycle, with attempt identity; render the actual status. |
+| Thinking | Observed in-flight model request only; never private reasoning. |
+| Reading / editing / researching | Observed corresponding file/document/tool operation; otherwise show generic working or unknown. |
+| Communicating / handoff | Actual routed message or recorded delegation, not inferred proximity. |
+| Reviewing / meeting | Recorded review or collaborative session; no synthetic meeting. |
+| Waiting / blocked | Explicit dependency, approval, retry or resource wait evidence; label the actual reason. |
+| Offline / stale / unknown | Source health and freshness evidence; do not equate absent telemetry with failure. |
+
+Use existing section ACL and authenticated BFF/API boundaries, scope checks
+before snapshot and stream serialization, and recheck on reconnect and access
+revocation. Do not expose secrets, raw prompts, private reasoning, mailbox
+content, cookies, raw tool arguments/results or unrelated project evidence.
+Invalidate obsolete streams and remove no-longer-authorized scoped data.
+Bound event rate, buffers, query range, pagination, replay retention and UI
+rendering; use batching and viewport-aware rendering as needed. Use existing
+retention and trace-evidence policies, not a second indefinite event warehouse.
+Keep diagnostics and projection failure separate from execution health.
+
+### Renderer candidate and acceptance
+
+Evaluate [Paperclip Office](https://github.com/Kshitijm7/paperclip-office) as
+the primary rendering candidate and
+[Don't Be Michael](https://github.com/agentvivekkumar/dontbemichael) for
+department/employee/workspace UX. Consider
+[Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) for animation
+and [Agent Visualiser](https://github.com/JoelHutchinson/agent-visualiser)
+for telemetry mapping; [Agents Office](https://github.com/ajsahni/agents-office)
+is an inspiration reference only. Reuse existing React Flow and Recharts first;
+evaluate Cytoscape.js only if communication-graph requirements justify the
+dependency. Select one replaceable renderer (or a small native fallback);
+do not combine whole applications. Do not install Paperclip, Electron,
+foreign terminal runners, agent memory, mailbox systems or orchestration.
+Record exact sources, dependency and asset notices in the existing provenance
+metadata surfaces before adoption; do not copy artwork with unresolved usage
+terms. No candidate is considered imported, pinned, built or measured yet.
+
+Acceptance requires deterministic projection and contract tests for both
+runtime planes, source gaps, concurrent runs, duplicate/reordered events,
+retries, reconnect/resnapshot, stale/denied/revoked access, scoped redaction,
+replay retention, projection rebuild and source outage. Prove the visualization
+cannot mutate execution or bypass approval. Add Playwright keyboard/mobile,
+reduced-motion, accessible fallback, theme, dynamic layout, filter/deep-link,
+and attention-queue tests. Measure API/stream load, browser CPU/memory,
+event-to-display lag and backend overhead at representative agent/run counts;
+compare extracted renderer and existing UI baseline before selection. Capture
+reproducible local evidence separately from authorized provider/live evidence.
+No synthetic activity or fixture data may be represented as live work.
+
 ## Interaction principles
 
 - Show canonical state and revision; label stale or partial data explicitly.

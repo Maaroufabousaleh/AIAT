@@ -647,6 +647,35 @@ AIAT only if it deletes meaningful custom infrastructure, adds a difficult
 capability AIAT lacks, or produces a measured quality/reliability improvement
 that justifies its operational and architectural cost.
 
+### Visualization-only candidate addendum — 2026-12-08
+
+This later target decision supplements, but does not change, the frozen OSS
+audit baseline or the deferred Paperclip execution/control-plane decision.
+The [Live Operations Center feature contract](../../Docs/current/FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operations-center--target)
+defines a read-only operator view of AIAT's own lifecycle and telemetry.
+
+| Candidate | Evaluation scope | Disposition |
+| --- | --- | --- |
+| [Paperclip Office](https://github.com/Kshitijm7/paperclip-office) | Renderer/layout and adapter extraction, independent of Paperclip backend | Primary visualization-only experiment; not selected for production |
+| [Don't Be Michael](https://github.com/agentvivekkumar/dontbemichael) | Department office, employee profile, workspace and attention UX | UX reference and selective component candidate |
+| [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) | Optional animation and layout editing | Secondary reference |
+| [Agent Visualiser](https://github.com/JoelHutchinson/agent-visualiser) | Runtime-independent telemetry-to-activity mapping | Reference; verify interface |
+| [Agents Office](https://github.com/ajsahni/agents-office) | Visual presentation ideas | Inspiration only; no code or assets selected |
+| Existing React Flow/Recharts; optional Cytoscape.js | Hierarchy, communication and workload views | Reuse existing stack first; justify additional dependency |
+
+Candidate names and URLs are research inputs, not exact revision pins or
+verified integration claims. Inspect upstream source, dependencies, renderer
+coupling and asset notices before importing anything; record provenance in
+the existing metadata catalogue and notices. Compare with a native accessible
+baseline using fixed synthetic event fixtures, dynamic organisation changes,
+representative concurrent runs, disconnect/reconnect and stale-source cases.
+Measure bundle size, browser CPU/memory, API overhead, event lag, dependency
+count, maintainability and clean removal. Reject a renderer that requires a
+second runtime/control plane, raw credentials or unrestricted telemetry,
+or cannot be removed without disrupting AIAT. No new mandatory service
+or inference calls are targeted. No timings, selection or release evidence
+are claimed by this addendum.
+
 ## 12. Benchmark specifications
 
 All numeric thresholds in this section are proposed engineering decision gates,

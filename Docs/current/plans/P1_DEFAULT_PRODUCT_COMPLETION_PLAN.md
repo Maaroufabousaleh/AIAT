@@ -497,6 +497,44 @@ external client-language SDK compatibility yet.
   Playwright, broader WCAG, mobile-page parity, and visual regression remain
   open.
 
+### Live Operations Center — planned increment
+
+Additive P1 operator-UX work; no change to P0 ordering or existing exit gates.
+See the [feature contract](../FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operations-center--target).
+All items below are open; implementation is not authorized as part of the
+documentation-only update.
+
+- [ ] Inventory canonical activity, presence, task/run, trace, tool-effect,
+  approval and usage sources for governance agents and specialist workers;
+  map gaps and existing UI/API reuse, with baseline source/evidence links.
+- [ ] Define versioned bounded snapshot/delta contract, scoped redaction,
+  stable IDs/cursors, independent presence/execution/activity/health states,
+  source freshness and deterministic replay semantics.
+- [ ] Implement a read-only projection through existing AIAT service-owned
+  interfaces, authenticated BFF/API and resumable stream; handle duplicate,
+  reordered and missing events, reconnect, restart, retention and rebuild.
+- [ ] Deliver accessible list/table work tracker, live hierarchy/communications,
+  attention links, worker/run/evidence drill-down and timeline/workload views
+  using existing components before animated office work.
+- [ ] Run a bounded visualization-only renderer evaluation: Paperclip Office
+  extraction vs native UI, with Don't Be Michael UX reference. Review exact
+  revision, dependency and asset provenance, build isolation, payload contract,
+  dynamic layout, performance and removal/rollback. Keep candidate optional.
+- [ ] Integrate a single replaceable 2D renderer after evidence; no imported
+  agent runtime, authority, credentials, execution service or mandatory
+  container. Keep non-animated fallback and reduced-motion mode.
+- [ ] Add bounded historical replay only for retained evidence; show gaps and
+  never reconstruct unobserved actions.
+- [ ] Verify projection conformance, ACL and revocation, redaction, no authority
+  mutation, restart/reconnect, concurrency, accessible/mobile/theme UI,
+  dynamic org and performance. Record fixture, integration and separately
+  authorized live evidence; test renderer failure/disablement and rollback.
+
+**Done when:** the operator can reliably trace actual work from company to
+evidence across both runtime planes, with clear unknown/stale states, without
+altering execution or requiring inference. Existing execution and release
+certification decisions remain independent.
+
 ## Exit gate
 
 - P0 remains green.

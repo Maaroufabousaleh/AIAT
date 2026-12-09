@@ -1275,6 +1275,39 @@ The copilot cannot bypass tool grants, project scope, approvals, budget, model p
 
 ---
 
+### Live Operations Center — Target (2026-12-08)
+
+Extend the existing Next.js operator dashboard with a runtime-agnostic,
+evidence-backed company work tracker. It shall expose a live office, dynamic
+organisation and communication graphs, work/run tracker, parallel timeline,
+department workload and bottlenecks, historical replay (within retained
+evidence), and an attention queue linking to existing approvals and incidents.
+Navigation shall follow company → department → team → worker → run → evidence,
+using canonical identities and current organisation membership rather than a
+fixed office layout. Reuse existing System Visualization, Agent Streams,
+project activity, run, trace and governance surfaces instead of duplicating them.
+
+AIAT remains the sole business authority: both TeamRunner/AgentBase governance
+activity and WorkerAdapter specialist execution are observed through existing
+authoritative lifecycle, router, tool, trace, budget and approval records.
+A rebuildable, read-only activity projection shall expose bounded snapshots and
+resumable live updates, with source timestamps, provenance, explicit stale,
+unknown, offline, partial and access-denied states. Telemetry does not grant
+permission, settle a run, advance a workflow or prove completion. No additional
+agents, inference requests or mandatory service are required for the first
+version. The office renderer is optional and replaceable; its failure must not
+impair execution or accessible work tracking.
+
+Evaluate Paperclip Office as a visualization-only renderer candidate and
+Don't Be Michael as a business-UX reference; do not adopt either agent
+runtime, local terminal orchestration or external control plane. Selection
+requires measured compatibility, security, privacy, dependency and resource
+evidence. This is an additive operator-UX target, not an implementation or
+release claim. The detailed contract and delivery steps are in
+[Dashboard and Operator UX](Docs/current/FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operations-center--target)
+and the [P1 plan](Docs/current/plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#live-operations-center--planned-increment).
+Existing release gates, worker activation decisions and P0 priorities are unchanged.
+
 ## 15. Deployment and operations
 
 ### 15.1 Supported profiles
