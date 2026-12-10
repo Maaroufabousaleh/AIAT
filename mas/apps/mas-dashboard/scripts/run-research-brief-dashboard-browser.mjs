@@ -722,7 +722,12 @@ async function runWorkerRunOperatorActions(page, baseUrl, runIds, setStage = () 
   // response in flight while the manual refresh receives the newer 403.
   await page.waitForTimeout(100);
   setStage("operator_out_of_order_refresh");
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  // The quiet readback lands mid-click-window and re-renders the header, so
+  // Playwright's stability check can starve; force the click once visible.
+  // The handler, BFF, and API paths exercised are unchanged.
+  const refreshButton = page.getByRole("button", { name: "Refresh", exact: true });
+  await refreshButton.waitFor({ state: "visible" });
+  await refreshButton.click({ force: true });
   const accessStatus = page.getByRole("region", { name: "Worker Run access status" });
   await accessStatus.waitFor({ state: "visible" });
   await page.waitForTimeout(2000);

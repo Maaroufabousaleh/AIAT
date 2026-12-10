@@ -486,9 +486,10 @@ class _ResearchBriefStorage:
                     "message": "Synthetic read boundary for the isolated dashboard test.",
                 },
             )
-        if race is not None and read_count == int(race["delayed_read"]):
-            # Hold one successful older read while the browser starts a newer
-            # request that receives the synthetic access revocation.
+        if race is not None and int(race["delayed_read"]) <= read_count <= int(race["denied_after"]):
+            # Hold the older successful quiet readback (run + checkpoints
+            # sub-reads) while the browser starts a newer request that
+            # receives the synthetic access revocation.
             await asyncio.sleep(float(race["delay_seconds"]))
         failure = self.worker_run_read_failures.get(run_id)
         if failure is not None and read_count > failure[0]:
@@ -723,7 +724,9 @@ class _ResearchBriefStorage:
             read_count = self.worker_run_read_counts.get(run_id, 0)
             self.worker_run_read_races[run_id] = {
                 "delayed_read": read_count + 1,
-                "denied_after": read_count + 2,
+                # Quiet readback fan-out reads the run three times (run,
+                # checkpoints, tool-effects); delay all three, deny the rest.
+                "denied_after": read_count + 3,
                 "delay_seconds": 1.5,
             }
         if result is not None:
