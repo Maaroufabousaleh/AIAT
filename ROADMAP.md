@@ -2882,6 +2882,29 @@ release-integrity gates or changing existing alpha/release evidence.
 - [Implementation sequence](Docs/current/plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#live-operations-center--planned-increment)
 - [OSS candidate decision](mas/docs/AIAT_OSS_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md#visualization-only-candidate-addendum--2026-12-08)
 
+
+### Optional future DevOps increment — AWS Amplify (2026-12-10)
+
+**Status: Target / optional external; implementation and certification not
+started by this decision.** Evaluate AWS Amplify (including Gen 3) for
+deploying compatible applications built by AIAT, not for replacing AIAT's
+self-hosted control plane or agent execution infrastructure. Keep existing
+OpenTofu/GitHub Actions and other deployment options. Reuse the governed
+DevOps/tool-service boundary and require scoped credentials, project and
+environment isolation, cost/quotas, approvals, audit, reconciliation,
+independent QA, rollback and cleanup.
+
+Schedule as a separately approved future operational-maturity increment
+after current priorities; it is not a mandatory P0/P1/P2 exit or release
+gate. First prove a disposable preview-to-approved-production deployment
+and compare cost, effort and portability with the existing path before
+provider activation. No release status, runtime default or existing
+certification changes.
+
+- [Programme decision and acceptance](AIAT_TARGET_PROGRAMME.md#156-future-optional-application-deployment-provider--aws-amplify)
+- [Official AWS Amplify](https://aws.amazon.com/amplify/)
+- [Pricing and quotas](https://aws.amazon.com/amplify/pricing/)
+
 ## 7. Available choices outside the minimal roadmap
 
 The roadmap does not require every useful resource to be enabled in the minimal stack. The personal operator may configure and use these normally at any time:
