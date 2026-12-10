@@ -3407,6 +3407,15 @@ OPERATIONS: dict[str, ApiOperation] = {
         request_body_type=None,
         response_types=(),
     ),
+    'get_system_policy_system_policy_get': ApiOperation(
+        operation_id='get_system_policy_system_policy_get',
+        method='GET',
+        path='/system/policy',
+        path_params=(),
+        query_params=(),
+        request_body_type=None,
+        response_types=(),
+    ),
     'system_resume_system_resume_post': ApiOperation(
         operation_id='system_resume_system_resume_post',
         method='POST',
@@ -3695,10 +3704,19 @@ OPERATIONS: dict[str, ApiOperation] = {
         request_body_type=None,
         response_types=('HTTPValidationError',),
     ),
+    'workflow_graph_workflow_graph_get': ApiOperation(
+        operation_id='workflow_graph_workflow_graph_get',
+        method='GET',
+        path='/workflow/graph',
+        path_params=(),
+        query_params=(),
+        request_body_type=None,
+        response_types=(),
+    ),
 }
 
 MODEL_COUNT = 148
-OPERATION_COUNT = 282
+OPERATION_COUNT = 284
 
 __all__ = [
     "ApiOperation",

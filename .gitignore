@@ -55,6 +55,8 @@ infra/compose/.env
 *.key
 *.p12
 *.pfx
+*recovery-key*
+aiat-recovery-key.txt
 
 # IDE / editor
 .vscode/settings.json

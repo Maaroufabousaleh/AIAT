@@ -6,11 +6,13 @@ requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [
     "mas-core",
+    "mas-api-sdk",
     "mas-tools-sdk",
     "message-router",
     "tool-service",
     "team-runner",
     "orchestrator-api",
+    "pm-gateway",
 ]
 
 # ── uv workspace ──────────────────────────────────────────────────────────────
@@ -21,11 +23,14 @@ dependencies = [
 [tool.uv.workspace]
 members = [
     "mas/packages/mas-core",
+    "mas/packages/mas-api-sdk",
     "mas/packages/mas-tools-sdk",
     "mas/apps/orchestrator-api",
     "mas/apps/team-runner",
     "mas/apps/message-router",
     "mas/apps/tool-service",
+    "mas/apps/identity-service",
+    "mas/apps/pm-gateway",
 ]
 
 # ── shared dev dependencies ────────────────────────────────────────────────────
@@ -47,11 +52,14 @@ dev = [
 
 [tool.uv.sources]
 mas-core = { workspace = true }
+mas-api-sdk = { workspace = true }
 mas-tools-sdk = { workspace = true }
 message-router = { workspace = true }
 tool-service = { workspace = true }
+identity-service = { workspace = true }
 team-runner = { workspace = true }
 orchestrator-api = { workspace = true }
+pm-gateway = { workspace = true }
 
 # ── ruff config (shared) ──────────────────────────────────────────────────────
 [tool.ruff]

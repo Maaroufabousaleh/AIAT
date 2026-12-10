@@ -4689,6 +4689,15 @@ export type OrchestratorApiOperations = {
 };
     };
   };
+  "get_system_policy_system_policy_get": {
+    method: "GET";
+    path: "/system/policy";
+    responses: {
+      "200": {
+  [key: string]: unknown;
+};
+    };
+  };
   "system_resume_system_resume_post": {
     method: "POST";
     path: "/system/resume";
@@ -5088,6 +5097,15 @@ export type OrchestratorApiOperations = {
   [key: string]: unknown;
 }>;
       "422": HTTPValidationError;
+    };
+  };
+  "workflow_graph_workflow_graph_get": {
+    method: "GET";
+    path: "/workflow/graph";
+    responses: {
+      "200": {
+  [key: string]: unknown;
+};
     };
   };
 };

@@ -1969,7 +1969,7 @@ def _run_dashboard_browser(
         env=environment,
         capture_output=True,
         text=True,
-        timeout=240,
+        timeout=900,
         check=False,
     )
     assert completed.returncode == 0, completed.stderr.strip() or "dashboard browser harness failed"

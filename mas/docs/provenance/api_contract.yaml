@@ -10,8 +10,8 @@ openapi:
   service: orchestrator-api
   artifact: schemas/http/orchestrator.openapi.json
   openapi_version: "3.1.0"
-  path_count: 249
-  sha256: 67bc2141b815e4eda479d5043d7fe3ffaaed91d4b10751853e82814d1a1ed2be
+  path_count: 251
+  sha256: d9ffb0441149488d1dbaebd8ea3d6e82a3145d2e57f2442993dc86363743011e
 
 protocol:
   artifact: mas/packages/mas-core/schemas/protocol/aiat.v1.schema.json
@@ -22,15 +22,15 @@ typescript:
   artifact: apps/mas-dashboard/lib/generated/orchestrator-api.ts
   generator: scripts/generate_typescript_api.py
   model_count: 148
-  operation_count: 282
-  sha256: f569785c400df64759f365fbd49070638e48b7120e798049952eeb8d97d5f9e4
+  operation_count: 284
+  sha256: c86afadcad2aac28257c306d1fe520e684366bfdae15a295d0dfde94e417e1da
 
 python_sdk:
   artifact: packages/mas-api-sdk/mas_api_sdk/generated.py
   generator: scripts/generate_python_api.py
   model_count: 148
-  operation_count: 282
-  sha256: 1d6f971d322c0dfb3e4d5904960dca2008ac0ebb30bbfce5b36188c9e69d6ad0
+  operation_count: 284
+  sha256: f6a6dac77d0a9218ea62e0e379c0ee0dcdfbcfa52c61ae40df268911d497e1b1
 
 # Licence/notices and stated restrictions remain metadata elsewhere; they are
 # not part of API/protocol compatibility or activation predicates.

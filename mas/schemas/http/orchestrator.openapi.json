@@ -20647,6 +20647,27 @@
         "summary": "Get Org Graph"
       }
     },
+    "/system/policy": {
+      "get": {
+        "description": "Live communication/tool policy enforced by the message-router.\n\nRead-only export of mas_core.policy.rules (POLICY_RULES, TEAM_TIERS,\nTEAM_DISPLAY_NAMES and the team-registry constants) plus message-type\ndisplay groups derived from the MessageType protocol enum, so the\ndashboard permissions view reflects the enforced policy instead of a\nhardcoded copy. New MessageType values appear in a group automatically.",
+        "operationId": "get_system_policy_system_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get System Policy System Policy Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get System Policy"
+      }
+    },
     "/system/resume": {
       "post": {
         "description": "Manual resume trigger: re-publish work messages for active projects.",
@@ -22136,6 +22157,27 @@
           }
         },
         "summary": "Get Worker Run Usage"
+      }
+    },
+    "/workflow/graph": {
+      "get": {
+        "description": "Return the real project-lifecycle state graph.\n\nStorage-free pure computation over ``mas_core.workflow.states`` and\n``mas_core.workflow.transitions``: the same tables ``resolve_transition``\nconsults, so the dashboard diagram can never drift from the engine.",
+        "operationId": "workflow_graph_workflow_graph_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Workflow Graph Workflow Graph Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Workflow Graph"
       }
     }
   }

@@ -21,7 +21,9 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const syntheticApiKey = "synthetic-research-brief-operator-key";
 const syntheticJwtSecret = "synthetic-research-brief-dashboard-session-secret";
 const reportPath = "reports/research-brief.md";
-const timeoutMs = 20_000;
+// Cold per-route `next dev` compiles on a copied tree over a slow FS can
+// exceed 20s on first hit; 60s keeps harness stages robust without masking hangs.
+const timeoutMs = 60_000;
 let flowNodeIds = { start: "start", research: "research", review: "review", report: "report", end: "end" };
 
 function validateDestination() {
@@ -151,7 +153,9 @@ function nextExitCategory(text) {
 }
 
 async function waitForNext(child, baseUrl, getOutput) {
-  const deadline = Date.now() + 90_000;
+  // Cold `next dev` first-compile on a copied tree (symlinked node_modules on
+  // a slow FS) can exceed 90s under parallel load; allow 180s before failing.
+  const deadline = Date.now() + 180_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(nextExitCategory(getOutput()));
     try {
@@ -757,12 +761,12 @@ async function main() {
     const copy = await buildCleanDashboardCopy();
     temporaryRoot = copy.temporaryRoot;
     const port = await reservePort();
-    const baseUrl = `http://localhost:${port}`;
+    const baseUrl = `http://127.0.0.1:${port}`;
     const nextEntry = path.join(copy.dashboardCopy, "node_modules", "next", "dist", "bin", "next");
     let serverOutput = "";
     server = spawn(
       process.execPath,
-      [nextEntry, "dev", "--webpack", "--hostname", "localhost", "--port", String(port)],
+      [nextEntry, "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)],
       { cwd: copy.dashboardCopy, env: childEnvironment(), stdio: ["ignore", "pipe", "pipe"] },
     );
     const captureStartupOutput = (chunk) => {
@@ -1054,8 +1058,8 @@ async function main() {
     if (!(await artifactDownload.isEnabled())) throw new Error("artifact_download_button_disabled");
     await artifactDownload.scrollIntoViewIfNeeded();
     currentStage = "artifact_download_click";
-    const downloadEvent = page.waitForEvent("download", { timeout: 10_000 }).catch(() => null);
-    await artifactDownload.click({ timeout: 5_000 });
+    const downloadEvent = page.waitForEvent("download", { timeout: timeoutMs }).catch(() => null);
+    await artifactDownload.click({ timeout: timeoutMs });
     currentStage = "artifact_download_wait_event";
     const download = await downloadEvent;
     if (!download) {
@@ -1134,7 +1138,7 @@ async function main() {
     currentStage = "legacy_text_document_download";
     const legacyTextDownload = page.getByRole("button", { name: "Download LEGACY_TEXT v1" });
     await legacyTextDownload.waitFor({ state: "visible" });
-    const legacyTextEvent = page.waitForEvent("download", { timeout: 10_000 }).catch(() => null);
+    const legacyTextEvent = page.waitForEvent("download", { timeout: timeoutMs }).catch(() => null);
     await legacyTextDownload.click();
     const legacyTextFile = await legacyTextEvent;
     if (!legacyTextFile) throw new Error("legacy_text_document_download_missing");
@@ -1151,7 +1155,7 @@ async function main() {
     currentStage = "legacy_blob_document_download";
     const legacyBlobDownload = page.getByRole("button", { name: "Download LEGACY_BLOB v1" });
     await legacyBlobDownload.waitFor({ state: "visible" });
-    const legacyBlobEvent = page.waitForEvent("download", { timeout: 10_000 }).catch(() => null);
+    const legacyBlobEvent = page.waitForEvent("download", { timeout: timeoutMs }).catch(() => null);
     await legacyBlobDownload.click();
     const legacyBlobFile = await legacyBlobEvent;
     if (!legacyBlobFile) throw new Error("legacy_blob_document_download_missing");
@@ -1187,8 +1191,8 @@ async function main() {
       name: "Download RESEARCH_BRIEF v1",
     });
     await reportDocumentDownload.waitFor({ state: "visible" });
-    const documentDownloadEvent = page.waitForEvent("download", { timeout: 10_000 }).catch(() => null);
-    await reportDocumentDownload.click({ timeout: 5_000 });
+    const documentDownloadEvent = page.waitForEvent("download", { timeout: timeoutMs }).catch(() => null);
+    await reportDocumentDownload.click({ timeout: timeoutMs });
     const documentDownload = await documentDownloadEvent;
     if (!documentDownload) throw new Error("registered_document_download_missing");
     const documentDownloadPath = await documentDownload.path();
