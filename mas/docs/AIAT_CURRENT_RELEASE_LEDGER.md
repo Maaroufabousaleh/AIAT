@@ -26,12 +26,18 @@ Baseline `70217be1` on `agent/fix-review-p1`; wave commits `e802d83`,
   pins aligned to `ubuntu-24.04` + SHA-pinned actions v7.0.1, gateway
   host fixture atomic terminal writers. Untracked WIP
   `test_configure_omniroute.py` remains operator work-in-progress.
-- Dashboard Playwright: 225 passed / 38 failed / 2 skipped of 267.
-  All 38 failures are live-backend specs (zero route mocks) requiring a
-  running orchestrator at `ORCHESTRATOR_URL`; classified env-blocked,
-  not regressions. The 4 PM-integration specs pass 22/22; the staged
-  duplicate copies of their last tests were corrupt index artifacts and
-  were unstaged (HEAD versions verified).
+- Dashboard Playwright (267 tests): with no orchestrator backend,
+  225 passed / 38 failed / 2 skipped. All 38 failures were live-backend
+  specs (zero route mocks). Re-run against the local `mas` compose
+  orchestrator (`127.0.0.1:18000`, serving the aiat-deploy checkout
+  `74c978f7`): runtime-status 7/7 and the failed-file rerun 40 passed /
+  13 failed. Remaining 13 (flow-builder, flow-runtime branches,
+  hiring-board, prepared/governed flow journeys, user-journeys CEO flow)
+  are timeouts/skew suspects because the deploy code lags HEAD
+  (`8e23a1c6`); definitive triage needs a disposable HEAD stack.
+  The 4 PM-integration specs pass 22/22; the staged duplicate copies of
+  their last tests were corrupt index artifacts and were unstaged
+  (HEAD versions verified).
 - OpenCode v1.18.21 r4 scanner gate: operator dispositions for the 6
   open rows recorded in
   `opencode_security_review_supplement_2026-12-10.json`
