@@ -1411,6 +1411,11 @@ An agent may not grant itself credentials, widen its own policy, alter audit evi
 
 The programme is organised around completing and hardening the existing architecture, not rebuilding already working capabilities.
 
+The [operator delivery board](ROADMAP.md#operator-delivery-board) maps this
+programme to usable R0–R7 increments. The
+[phase walkthroughs](Docs/current/plans/OPERATOR_DELIVERY.md) specify the
+demonstration and evidence for each increment.
+
 ### Programme A — authoritative contracts and modular control plane
 
 **Outcome:** stable versioned contracts and maintainable internal boundaries.
@@ -1860,7 +1865,7 @@ All project documentation available in the reviewed workspace was read and used 
 
 ### A.1 Normative supporting sources
 
-- `agents.md` — current personal internal-use architecture and metadata-only licence policy.
+- [`AGENTS.md`](AGENTS.md) — agent delivery, personal internal-use architecture, and metadata-only licence policy.
 - `tools.md` — current tool authority catalogue and adapter boundary; licence
   language in older tool tables is superseded by its metadata-only policy.
 - `mas/docs/provenance/third_party_components.yaml` and `THIRD_PARTY_NOTICES.md` — machine-readable and human-readable third-party metadata; must be kept synchronized.

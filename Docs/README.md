@@ -24,7 +24,9 @@ Use this page when you need the shortest path to the right document.
 | Question | Document |
 | --- | --- |
 | What is AIAT meant to be? | [`AIAT_TARGET_PROGRAMME.md`](../AIAT_TARGET_PROGRAMME.md) |
-| What should be built next? | [`ROADMAP.md`](../ROADMAP.md) |
+| What should be built next? | [Operator delivery board](../ROADMAP.md#operator-delivery-board) |
+| How do I run or accept a phase? | [Operator delivery](current/plans/OPERATOR_DELIVERY.md) |
+| How should agents implement and hand off the work? | [`AGENTS.md`](../AGENTS.md) |
 | Which documents are authoritative? | [`current/DOCUMENTATION_AUTHORITY_STATUS.md`](current/DOCUMENTATION_AUTHORITY_STATUS.md) |
 | How does the system fit together? | [`../mas/docs/ARCHITECTURE.md`](../mas/docs/ARCHITECTURE.md) |
 | How do I run the MAS workspace? | [`../mas/README.md`](../mas/README.md) |

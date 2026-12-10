@@ -4,6 +4,30 @@ AIAT is a personal, single-operator, internal-use programme. It is not being
 designed or documented as a product for sale, public distribution, managed
 hosting, or third-party commercial deployment.
 
+## Operator delivery
+
+- For roadmap work, start at the [roadmap board](ROADMAP.md#operator-delivery-board).
+  Read the selected [phase walkthrough](Docs/current/plans/OPERATOR_DELIVERY.md), its
+  feature specification, and the linked evidence before changing the system.
+  Confirm project, output, allowed scope, and pass/fail checks in the issue.
+- If no phase has been assigned, pick the current task from the board. For
+  the R2 maintenance task, reuse the existing OpenCode adapter, governed
+  WorkerRun, and Project Detail. Call pinned upstream
+  interfaces directly for the work they own. Use fixtures for fault coverage
+  and label any fixture boundary in the delivered demonstration.
+- Finish each slice with a copyable operator action, output an operator can
+  open, evidence from the exact run, and the next concrete task. Use the
+  [acceptance record](Docs/current/plans/OPERATOR_DELIVERY.md#agent-handoff-and-acceptance-record)
+  in the PR or handoff. Update the closest plan, feature and roadmap status
+  when the delivered behavior or evidence changes.
+- Read the [OSS decisions](mas/docs/AIAT_OSS_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md)
+  before introducing or replacing an integration. Keep canonical state and
+  approval in AIAT. Record what the upstream component replaces or enables,
+  how its behavior was verified, and how to roll it back.
+- Record implementation and operational admission separately. Keep working
+  within authorized local scope when a live prerequisite blocks acceptance.
+  Record the failing step, required prerequisite, and exact evidence needed.
+
 ## Architecture direction
 
 - Keep the AIAT-owned orchestrator, router, tool service, registries,

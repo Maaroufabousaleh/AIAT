@@ -25,6 +25,10 @@ point between them and the detailed feature specifications, plans, tests, and
 evidence. It is not a claim that every target is complete or that every
 individual function is enumerated.
 
+For the next user-visible deliverable and its acceptance steps, open the
+[operator delivery board](../../ROADMAP.md#operator-delivery-board) and
+[phase walkthroughs](plans/OPERATOR_DELIVERY.md).
+
 ## Current development-host status
 
 The WSL2 development host is independently reproducible through

@@ -4,6 +4,16 @@
 **Outcome:** the complete default AIAT company can execute a governed software project using certified workers and integrations  
 **Authority:** [AIAT Target Programme](../../../AIAT_TARGET_PROGRAMME.md)
 
+## Operator delivery order
+
+Start with the [R2 OpenCode artifact](OPERATOR_DELIVERY.md#r2--a-real-coding-artifact-to-review).
+Carry the same task through [R3 project completion](OPERATOR_DELIVERY.md#r3--a-governed-project-that-finishes),
+[R4 collaboration](OPERATOR_DELIVERY.md#r4--a-project-handoff-through-real-integrations)
+and [R5 live operator UX](OPERATOR_DELIVERY.md#r5--an-operator-dashboard-for-actual-work).
+Develop and rehearse scoped slices in the existing isolated profile as
+prerequisites permit. R1 exit and exact worker/provider approval still govern
+rollout. The workstreams below describe full P1 scope.
+
 ## Workstream 1 — modular control plane and contracts
 
 - Extract project/evidence, company/budget, workers/stewards, flows, models, integrations, and operations routers/services from the oversized orchestrator module.

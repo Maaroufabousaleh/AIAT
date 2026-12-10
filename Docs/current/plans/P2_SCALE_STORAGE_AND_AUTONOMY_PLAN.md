@@ -4,6 +4,15 @@
 **Outcome:** AIAT scales its data and workers and can improve itself without weakening authority  
 **Authority:** [AIAT Target Programme](../../../AIAT_TARGET_PROGRAMME.md)
 
+## Operator delivery order
+
+Carry a completed project into the
+[R6 restore and worker recovery walkthrough](OPERATOR_DELIVERY.md#r6--a-recoverable-project-and-worker).
+After its prerequisites are proven, use one issue from actual operator use
+for the [R7 guarded improvement walkthrough](OPERATOR_DELIVERY.md#r7--one-reviewable-improvement-from-real-operator-use).
+Reuse the existing storage, worker and project interfaces and record the
+operator-visible result before expanding the trial.
+
 ## Workstream 1 — storage abstraction and migration
 
 - [x] Formalise an S3-compatible object-store contract and deterministic

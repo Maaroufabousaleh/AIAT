@@ -4,6 +4,11 @@
 **Outcome:** repository claims, machine-readable policy, deployed topology, and live evidence agree  
 **Authority:** [AIAT Target Programme](../../../AIAT_TARGET_PROGRAMME.md)
 
+**Operator deliverable:** reproduce an auditable candidate verdict on the
+selected host, with an exact disposition for each unmet prerequisite. Start
+with the [R1 walkthrough](OPERATOR_DELIVERY.md#r1--an-inspectable-release-verdict)
+and the [native-Linux runbook](../../../mas/docs/P0_NATIVE_LINUX_EXIT_RUNBOOK.md).
+
 **Current status (2026-08-23):** in progress. The static release ledger is
 63/63 pass; the latest unconfigured live aggregation at
 `2026-08-19T04:47:35Z` is 71 pass, 0 fail, 14 blocked, and 4 pending across

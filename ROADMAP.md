@@ -1,11 +1,39 @@
 # AIAT Roadmap
 
 **Roadmap baseline:** 2026-08-10
-**Last updated:** 2026-09-19
+**Delivery board updated:** 2026-12-10
 **Programme authority:** [AIAT_TARGET_PROGRAMME.md](AIAT_TARGET_PROGRAMME.md)  
 **Current phase:** P0 release integrity (integrated development and system testing carryovers tracked)
 
 This is the root navigation and delivery-order document for the personal AIAT instance. The target programme defines the system; the feature specifications define each subsystem; the plans below define execution. Historical plans remain useful evidence but do not override this roadmap.
+
+## Operator delivery board
+
+**First usable increment:** run one approved repository maintenance task
+through the existing OpenCode adapter and the canonical WorkerRun path.
+Download the patch and verification output from Project Detail. Start with
+the isolated Level A profile. Record an admission block when present and
+keep provider-backed execution under its separate authorization and release
+gates. Native-Linux P0 certification continues in parallel with permitted
+development work.
+
+| Phase | What the operator gets | Delivery state at the planning baseline |
+| --- | --- | --- |
+| [R0](Docs/current/plans/OPERATOR_DELIVERY.md#r0--a-reproducible-operator-starting-point) | A clean-checkout docs check and a single path to the current task | Docs authority established |
+| [R1](Docs/current/plans/OPERATOR_DELIVERY.md#r1--an-inspectable-release-verdict) | A JSON verdict for a frozen candidate with actionable prerequisites | Static and local evidence retained. Native release exit pending |
+| [R2](Docs/current/plans/OPERATOR_DELIVERY.md#r2--a-real-coding-artifact-to-review) | One real repository patch and verification output linked to a terminal OpenCode WorkerRun | **Next product slice.** Integrated Level A profile exists. Worker admission and joined artifact evidence remain open |
+| [R3](Docs/current/plans/OPERATOR_DELIVERY.md#r3--a-governed-project-that-finishes) | A versioned project flow that produces the artifact, pauses for approval, and preserves history across restart | Flow and workspace pieces exist. Joined operator journey pending |
+| [R4](Docs/current/plans/OPERATOR_DELIVERY.md#r4--a-project-handoff-through-real-integrations) | A governed issue and review handoff with provider IDs and reconciliation | Existing integration contracts and scoped evidence. Full handoff pending |
+| [R5](Docs/current/plans/OPERATOR_DELIVERY.md#r5--an-operator-dashboard-for-actual-work) | An operator dashboard that links live work, approvals, artifacts, and usage | Existing UI and local checks. Joined live journey and activity tracker pending |
+| [R6](Docs/current/plans/OPERATOR_DELIVERY.md#r6--a-recoverable-project-and-worker) | A clean-target project restore and an inspectable worker recovery | Local rehearsals retained. Selected clean-host and deployed recovery proof pending |
+| [R7](Docs/current/plans/OPERATOR_DELIVERY.md#r7--one-reviewable-improvement-from-real-operator-use) | One reviewable improvement from real use, with an approval trail and rehearsed reversal | Local lifecycle evidence retained. Live operator journey pending |
+
+Use the [phase walkthroughs](Docs/current/plans/OPERATOR_DELIVERY.md) for
+operator steps, acceptance checks, upstream choices, and the agent handoff.
+Use the [implementation index](Docs/current/AIAT_IMPLEMENTATION_INDEX.md)
+for evidence already retained, the [existing milestone detail](#4-milestones)
+for dependencies and exit criteria, and the
+[release ledger](mas/docs/AIAT_CURRENT_RELEASE_LEDGER.md) for release status.
 
 Historical research inputs, including
 [`Docs/archive/deep-research-report.md`](Docs/archive/deep-research-report.md),

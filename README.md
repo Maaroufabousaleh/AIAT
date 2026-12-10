@@ -111,6 +111,16 @@ The maintained feature specifications and ordered plans are indexed in the
 | [`Docs/archive/`](Docs/archive/) | Historical research, design inputs, and review drafts retained for traceability |
 | [`docs/assets/`](docs/assets/) | Repository-owned visual assets used by this landing page and its architecture map |
 
+## Next operator deliverable
+
+The next product slice is a bounded OpenCode maintenance task that produces a
+downloadable patch, verification output, and terminal WorkerRun evidence in
+Project Detail. The [roadmap board](ROADMAP.md#operator-delivery-board) shows
+what each phase delivers. The
+[R2 walkthrough](Docs/current/plans/OPERATOR_DELIVERY.md#r2--a-real-coding-artifact-to-review)
+identifies the existing Level A entry point and the separate real-provider
+acceptance step.
+
 ## Quick start
 
 The default loop is local and deterministic. No provider credentials or live
@@ -199,7 +209,7 @@ The `mail-local` profile in `mas/infra/compose/docker-compose.stalwart-local.yml
 and the `mail-edge` bundle remain explicit optional Stalwart full-mailbox
 profiles:
 
-Read [`agents.md`](agents.md) for the internal architecture and resource policy,
+Read [`AGENTS.md`](AGENTS.md) for the internal architecture and resource policy,
 and [`mas/docs/provenance/release_ledger.yaml`](mas/docs/provenance/release_ledger.yaml)
 for machine-readable evidence posture.
 
