@@ -6,6 +6,43 @@
 **Working-tree state:** preserved operator changes plus scoped implementation/evidence changes; dirty, with no clean release candidate claimed
 **Decision:** **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**
 
+## Development wave update — 2026-12-10
+
+Baseline `70217be1` on `agent/fix-review-p1`; wave commits `e802d83`,
+`b8c1756`, `cf49b61` (pushed). Verified this wave:
+
+- Static release ledger: **61 pass, 0 fail, 3 not-in-scope** (exit 0);
+  previously failing `api_contract` check restored by regenerating the
+  OpenAPI/TypeScript/Python-SDK artifacts for `GET /system/policy` and
+  `GET /workflow/graph` (249→251 paths, 282→284 operations).
+- Python suite (`mas/` testpaths): baseline 6 failures, all fixed —
+  contract regeneration (2), WSL dashboard-browser harness
+  (127.0.0.1 binding, cold-compile deadlines, 3-read race-window
+  accounting; 3 browser journey tests pass), scanner-process flake
+  passes standalone.
+- Scripts suite (`mas/scripts/tests`, tracked files): drift fixes —
+  16 Postgres checkers aligned to migration head
+  `0048_worker_run_retry_lineage`, OpenHands/gVisor workflow validator
+  pins aligned to `ubuntu-24.04` + SHA-pinned actions v7.0.1, gateway
+  host fixture atomic terminal writers. Untracked WIP
+  `test_configure_omniroute.py` remains operator work-in-progress.
+- Dashboard Playwright: 225 passed / 38 failed / 2 skipped of 267.
+  All 38 failures are live-backend specs (zero route mocks) requiring a
+  running orchestrator at `ORCHESTRATOR_URL`; classified env-blocked,
+  not regressions. The 4 PM-integration specs pass 22/22; the staged
+  duplicate copies of their last tests were corrupt index artifacts and
+  were unstaged (HEAD versions verified).
+- OpenCode v1.18.21 r4 scanner gate: operator dispositions for the 6
+  open rows recorded in
+  `opencode_security_review_supplement_2026-12-10.json`
+  (`technical_gate=blocked` unchanged; flip requires a re-certification
+  revision on a remediated candidate).
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+External blockers remain: native-Linux release host evidence, Kata
+`vm_isolated` release proof, provider-backed worker dispatch, YouTrack
+ACTIVE human command, provider KMS/clean-host DR.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
