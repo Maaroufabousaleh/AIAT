@@ -35,6 +35,13 @@ Baseline `70217be1` on `agent/fix-review-p1`; wave commits `e802d83`,
   hiring-board, prepared/governed flow journeys, user-journeys CEO flow)
   are timeouts/skew suspects because the deploy code lags HEAD
   (`8e23a1c6`); definitive triage needs a disposable HEAD stack.
+  Disposable-stack attempt 2026-12-10 (`aiat-e2e` compose project,
+  disjoint ports 18080/18081/16379/15432): blocked by the redis ACL
+  initializer release hold — compose replaces its entrypoint with
+  exit 78 until release evidence + verifier identity are approved
+  (`mas/infra/compose/README.redis-acl-init.md`); bypass prohibited.
+  Stack torn down (`down -v`, project-prefixed volumes only); running
+  `mas` stack untouched and healthy.
   The 4 PM-integration specs pass 22/22; the staged duplicate copies of
   their last tests were corrupt index artifacts and were unstaged
   (HEAD versions verified).
