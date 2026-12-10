@@ -454,12 +454,12 @@ def validate(text: str) -> dict[str, Any]:
         errors.append("workflow_on_key_missing")
     if not re.search(r"(?m)^\s+workflow_dispatch:\s*$", text):
         errors.append("workflow_dispatch_missing")
-    if "runs-on: ubuntu-latest" not in text or re.search(r"(?m)^\s*runs-on:\s*ubuntu-slim\s*$", text):
+    if "runs-on: ubuntu-24.04" not in text or re.search(r"(?m)^\s*runs-on:\s*ubuntu-slim\s*$", text):
         errors.append("native_ubuntu_runner_requirement_missing")
     for trigger in ("push:", "pull_request:", "schedule:", "repository_dispatch:"):
         if re.search(rf"(?m)^\s+{re.escape(trigger)}", text):
             errors.append(f"automatic_trigger_present:{trigger[:-1]}")
-    if "actions/checkout@v4" not in text or "ref: ${{ inputs.candidate_sha }}" not in text:
+    if "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" not in text or "ref: ${{ inputs.candidate_sha }}" not in text:
         errors.append("exact_candidate_checkout_missing")
     if "actual=$(git rev-parse HEAD)" not in text or 'test "$actual" = "$EXPECTED_SHA"' not in text:
         errors.append("candidate_sha_binding_missing")
@@ -537,7 +537,7 @@ def validate(text: str) -> dict[str, Any]:
         errors.append("provider_missing_secret_class_missing")
     if "FAILED_CERTIFICATION_IMPLEMENTATION" not in text or "preflight-wrapper.json" not in text:
         errors.append("provider_preflight_execution_failure_class_missing")
-    if "if: always()" not in text or "actions/upload-artifact@v4" not in text:
+    if "if: always()" not in text or "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" not in text:
         errors.append("always_cleanup_or_artifact_upload_missing")
     if (
         "check_openhands_evidence_schema.py" not in text

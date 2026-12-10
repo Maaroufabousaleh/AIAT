@@ -41,7 +41,7 @@ def test_workflow_uses_standard_linux_runner_and_manual_dispatch():
         encoding="utf-8"
     )
     assert "workflow_dispatch:" in workflow
-    assert "runs-on: ubuntu-latest" in workflow
+    assert "runs-on: ubuntu-24.04" in workflow
     assert "ubuntu-slim" in workflow
     assert "sudo runsc install" in workflow
     assert "check_native_gvisor_certification.py" in workflow

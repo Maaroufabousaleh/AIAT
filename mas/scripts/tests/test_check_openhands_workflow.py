@@ -125,7 +125,7 @@ def test_automatic_trigger_and_static_profile_are_rejected() -> None:
 
 def test_non_native_or_unpinned_candidate_inputs_are_rejected() -> None:
     text = _workflow()
-    report = _module().validate(text.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-slim", 1))
+    report = _module().validate(text.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-slim", 1))
     assert "native_ubuntu_runner_requirement_missing" in report["errors"]
     report = _module().validate(text.replace("4c1237f391fe394e9f67505fe3a0bd2d81f84188", "0" * 40, 1))
     assert "openhands_source_commit_binding_missing" in report["errors"]

@@ -226,6 +226,64 @@ class _MemoryStorage:
         self.usage.append(row)
         return row
 
+    async def complete_worker_run_success_claim_fenced(self, **kwargs: Any) -> dict[str, Any] | None:
+        return await self._complete_claimed_run(terminal_state="SUCCEEDED", **kwargs)
+
+    async def complete_worker_run_failure_claim_fenced(self, **kwargs: Any) -> dict[str, Any] | None:
+        return await self._complete_claimed_run(terminal_state="FAILED", **kwargs)
+
+    async def _complete_claimed_run(
+        self,
+        *,
+        run_id: UUID,
+        claim_owner: str | None,
+        attempt_count: int,
+        artifacts: list[dict[str, Any]],
+        usage: dict[str, Any],
+        result: dict[str, Any],
+        terminal_state: str,
+        error: dict[str, Any] | None = None,
+        replay_metadata: dict[str, Any] | None = None,
+        project_usage: dict[str, Any] | None = None,
+        **_kwargs: Any,
+    ) -> dict[str, Any] | None:
+        # Minimal in-memory mirror of AgentStorage's claim-fenced atomic
+        # terminal writer: fence-check, persist evidence, then settle.
+        if str(run_id) != str(RUN_ID):
+            return None
+        lease_expires_at = self.run.get("lease_expires_at")
+        if (
+            self.run.get("claim_owner") != claim_owner
+            or int(self.run.get("attempt_count") or 0) != attempt_count
+            or self.run.get("state") not in {"RUNNING", "PAUSING"}
+            or lease_expires_at is None
+            or lease_expires_at <= datetime.now(tz=UTC)
+        ):
+            return None
+        for artifact in artifacts:
+            self.artifacts.append(
+                {
+                    "run_id": run_id,
+                    "artifact_id": self._next_artifact_id,
+                    "kind": artifact["kind"],
+                    "uri": artifact["uri"],
+                    "sha256": artifact["sha256"],
+                    "size_bytes": artifact["size_bytes"],
+                    "metadata": dict(artifact["metadata"]),
+                    "trace_id": artifact.get("trace_id"),
+                    "span_id": artifact.get("span_id"),
+                }
+            )
+            self._next_artifact_id += 1
+        self.usage.append({"id": "fixture-worker-usage", "run_id": run_id, **usage})
+        self.run["state"] = terminal_state
+        self.run["result_json"] = result
+        if terminal_state == "FAILED":
+            self.run["error_json"] = error
+        if replay_metadata is not None:
+            self.run["replay_metadata"] = replay_metadata
+        return dict(self.run)
+
 
 async def _run() -> dict[str, Any]:
     storage = _MemoryStorage()
