@@ -1342,6 +1342,69 @@ Configuration changes are versioned, diffable, validated, and reversible. Produc
 
 Release tooling must provide validate, build, migrate, seed, start, stop, restart, status, health, logs, diagnostics, backup, restore-test, drain, upgrade, rollback, and clean. The API-facing `scripts/mas-ctl` surface is intentionally limited to secret-safe status/diagnostics/bootstrap and explicit resume/shutdown calls; Compose and systemd wrappers own container/service restart because the control plane has no host Docker authority. Destructive cleanup requires exact scope and confirmation. Windows wrappers and Linux/systemd helpers must execute the same supported Compose profiles and migration head.
 
+
+### 15.6 Future optional application deployment provider — AWS Amplify
+
+**Status: Target / optional external provider; not implemented, certified,
+enabled, or required for the current release. Decision recorded 2026-12-10.**
+
+Evaluate [AWS Amplify](https://aws.amazon.com/amplify/) (including Gen 3)
+as a first-class, opt-in DevOps deployment provider for compatible web
+applications produced by AIAT for the personal operator. It is not a
+replacement for AIAT's own hosting, persistent agent execution, sandbox
+runtimes, Postgres/Redis, router, workflow controller, identity/credentials
+boundary, or other control-plane services. Keep the self-hosted deployment
+profiles and existing OpenTofu/GitHub Actions path. Hosting AIAT's own
+dashboard is a separate, optional evaluation, not part of this target.
+
+- Candidate capabilities: Git-backed builds, frontend/SSR hosting, preview
+  and production environments, custom domains/TLS, managed application
+  database/authentication/data APIs where supported, logs, health
+  verification, rollback and scoped resource cleanup.
+- The DevOps PM selects a provider based on application compatibility,
+  region/data residency, security, portability, resource usage and estimated
+  cost; CFO budget and CSO policy review remain AIAT-owned. Compare
+  Cloudflare, container/VPS deployment (including Coolify where appropriate)
+  and existing OpenTofu-based provisioning. Persistent services and
+  arbitrary worker containers remain on suitable execution infrastructure.
+- Extend existing DevOps/tool-service contracts where possible; do not add
+  a parallel control plane, generic worker execution abstraction or
+  provider-specific authority over project state. An approved adapter may
+  use version-pinned AWS CLI/API tooling and official agent skills, but
+  those skills are guidance, not security or authorization boundaries.
+- Bind every operation to the company/project, application, environment,
+  revision/artifact, actor, approval, budget and idempotency key. Use scoped
+  short-lived AWS credentials via the existing credentials boundary, separate
+  preview/production permissions, explicit grants, redaction and audit.
+  Do not expose AWS account/root keys to agents or model context.
+- Require cost and quota preflight, approved spending limits and overage
+  policy, deny unknown operations, and reconcile ambiguous provider results
+  before retrying. Treat provider budgets/alerts as monitoring rather than
+  guaranteed hard spending caps. Production promotion, paid resource
+  creation and destructive cleanup require applicable operator approval.
+  Record provider identifiers, immutable source/build references, usage,
+  deployment status and verification evidence; surface these in the existing
+  operator dashboard and planned Live Operations Center.
+- Preserve exportable application source and migrations and document
+  provider-specific dependencies, backup/restore and exit strategy. Verify
+  region availability, current quotas, pricing and supported runtime/
+  rollback behavior against [official pricing](https://aws.amazon.com/amplify/pricing/)
+  and [AWS documentation](https://docs.aws.amazon.com/amplify/) at evaluation
+  time; do not assume a free tier is an availability or cost guarantee.
+
+**Future acceptance:** inventory the existing DevOps provisioning seams and
+define the smallest compatible adapter contract; run an isolated, explicitly
+budgeted test application through preview deployment, independent QA health
+and security verification, approved production promotion, rollback and
+cleanup. Demonstrate denied unauthorized operations, cross-project and
+environment isolation, credential non-disclosure, duplicate/retry and
+provider-outage reconciliation, cost accounting and durable audit read-back.
+Retain secret-safe evidence and compare effort, cost and portability with
+the existing deployment path before enabling the provider. No production
+credentials, account creation, live deployment or certification are implied
+by this documentation decision. This optional increment does not reorder
+P0/P1 or change the current NO-RELEASE decision.
+
 ---
 
 ## 16. Safe self-development and autonomy
