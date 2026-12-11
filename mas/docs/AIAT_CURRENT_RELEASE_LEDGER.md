@@ -320,6 +320,32 @@ evaluation cleared). Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 10 update — 2026-12-11
+
+Baseline `b05c4fa8`. **Level-A vertical slice: `WORKER_SELECTED`
+PASS** — the seeded coding worker is genuinely ACTIVE through
+governance APIs only (manifest assignment, model profile, steward
+docs/capabilities, source-bound scan, candidate
+generate/stage/certify/approve, rollout, evaluator
+CONDITIONAL→CEO approval, PATCH ACTIVATE re-verifying all
+pointers; readiness `pass`, blockers `[]`). New governed
+shadow-sample endpoint (`POST …/rollouts/{id}/shadow-sample`):
+builds candidate adapter via the shared certify helper, runs the
+conformance suite, records a sample only on pass (CAS +
+`rollout_transitions` audit) — 10 samples recorded, advance
+CANARY→PROMOTING→ACTIVE with no caller-asserted count. Product
+fixes: activation CAS diagnostics
+(`ROLLOUT_ACTIVATION_CAS_BLOCKED` per-check blockers) and the
+provenance identity matcher binding `exact_release` to
+`version_pin` (its governed source in
+`_governed_external_provenance`) instead of manifest `version`;
+evaluator offline-mirror support (`AIAT_WORKER_EVAL_MIRROR_PATH`).
+Driver downstream: `WORKER_RUN_SUBMITTED` FAIL
+`SERVICE_UNAVAILABLE` (codeless 503 from `POST /workers/runs` —
+next gate). Evidence: `provenance/level_a_vertical_e2e_wave10.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

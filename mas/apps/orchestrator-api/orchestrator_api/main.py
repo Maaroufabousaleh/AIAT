@@ -10486,13 +10486,25 @@ async def _evaluate_worker_core(
         raise HTTPException(400, "No source_repo configured for this worker")
 
     from mas_core.worker_registry.evaluator import evaluate_repository
+    from pathlib import Path
 
+    # Offline deployments may pre-stage a pinned upstream mirror (the
+    # Level-A isolated stack has no egress); fall back to cloning when none
+    # is configured. The mirror is evidence input only: every check still
+    # runs against the pinned source tree.
+    mirror_env = os.environ.get("AIAT_WORKER_EVAL_MIRROR_PATH")
+    mirror_path = None
+    for candidate_root in (mirror_env, "/var/lib/aiat/eval-mirror"):
+        if candidate_root and Path(candidate_root).is_dir():
+            mirror_path = Path(candidate_root)
+            break
     try:
         report = await evaluate_repository(
             worker_id=worker_id,
             source_repo=source_repo,
             storage=storage,
             checks=req.checks,
+            mirror_path=mirror_path,
             worker=worker,
         )
     except Exception as exc:
@@ -12224,6 +12236,123 @@ async def advance_steward_candidate_stage(
     return _candidate_response(candidate)
 
 
+async def _build_governed_candidate_adapter(
+    storage: AgentStorage,
+    *,
+    worker: dict[str, Any],
+    candidate: Any,
+) -> tuple[Any, Any, Any, str]:
+    """Construct a certified candidate adapter with governed model resolution.
+
+    Shared by certification and shadow sampling so both execute the adapter
+    exactly as dispatch would: pinned execution-config snapshot, secret
+    leases from the execution boundary, and the catalogue model mapper for
+    OpenCode gateway aliases.
+    """
+    from mas_core.worker_contract import AdapterContext, SecretLeaseRef, WorkerCapabilities
+    from mas_core.worker_registry.execution_lineage import (
+        WorkerExecutionLineageError,
+        build_worker_execution_config_snapshot,
+        resolve_worker_execution_config_snapshot,
+    )
+    from mas_core.worker_registry.runtime_adapters import (
+        OpenCodeAdapter,
+        OpenCodeInterfaceVerification,
+        adapter_for_transport,
+    )
+
+    worker_id = UUID(str(worker["id"]))
+    raw_worker_config = _governance_dict(worker.get("adapter_config"))
+    transport = candidate.adapter.transport_type.lower()
+    try:
+        execution_config_snapshot = build_worker_execution_config_snapshot(
+            transport,
+            raw_worker_config,
+            sandbox_profile=worker.get("sandbox_profile"),
+        )
+        config, resolved_secret_values, resolved_secret_refs = (
+            resolve_worker_execution_config_snapshot(execution_config_snapshot)
+        )
+    except WorkerExecutionLineageError as exc:
+        raise HTTPException(
+            409,
+            {
+                "code": exc.reason_code.upper(),
+                "message": "Candidate runtime configuration cannot be safely pinned for certification.",
+            },
+        ) from exc
+    capability_payload = raw_worker_config.get("capabilities") or {}
+    if not capability_payload and candidate.bundle.verified_capabilities is not None:
+        capability_payload = candidate.bundle.verified_capabilities.capabilities.model_dump(mode="json")
+    capabilities = WorkerCapabilities.model_validate(capability_payload)
+    _secret_values: dict[str, str] = {}
+
+    def _add_secret_leases(values: dict[str, str]) -> None:
+        _secret_values.update(values)
+        context.secret_leases = tuple(
+            SecretLeaseRef(lease_id=f"lease/{name}", purpose=name) for name in _secret_values
+        )
+        context.secret_resolver = lambda ref: _secret_values.get(ref.purpose, "")
+
+    context = AdapterContext(workspace_path=config.get("workspace_path"), metadata={"certification": True})
+    _add_secret_leases(resolved_secret_values)
+    context.secret_refs.update(resolved_secret_refs)
+    for secret_name in ("auth_password_env", "auth_username_env"):
+        reference = config.get(secret_name)
+        if isinstance(reference, str) and reference:
+            context.secret_refs[secret_name] = reference
+    if transport == "opencode":
+        verification = OpenCodeInterfaceVerification.from_report(config.get("interface_verification") or {})
+        password_env = str(config.get("auth_password_env") or "OPENCODE_SERVER_PASSWORD")
+        username_env = str(config.get("auth_username_env") or "OPENCODE_SERVER_USERNAME")
+        password = os.getenv(password_env)
+        if not password:
+            raise ValueError(f"OpenCode secret environment {password_env!r} is not configured")
+        _add_secret_leases({"opencode_password": password, "opencode_username": os.getenv(username_env, "opencode")})
+        tool_secret = os.getenv("TOOL_SECRET")
+        if not tool_secret:
+            raise ValueError("OpenCode tool bridge secret is not configured")
+        _add_secret_leases({"tool_secret": tool_secret})
+        adapter = OpenCodeAdapter(
+            verification,
+            base_url=str(config["base_url"]),
+            worker_id=str(worker_id),
+            # Certification must resolve gateway aliases exactly like
+            # dispatch; without the governed mapper an unqualified
+            # exact_model_id can never pass readiness mapping.
+            model_mapper=_governed_opencode_model_mapper,
+            endpoints=config.get("endpoints"),
+            context=context,
+            capabilities=capabilities,
+        )
+    else:
+        adapter = adapter_for_transport(
+            transport,
+            worker_id=str(worker_id),
+            config=config,
+            context=context,
+        )
+        adapter.capabilities = capabilities
+    resolved_model_profile = None
+    if transport == "opencode":
+        profile_id = str(worker.get("model_profile_id") or "")
+        profile_row = await storage.get_model_profile(profile_id) if profile_id else None
+        if profile_row is None:
+            raise ValueError("OpenCode certification requires a persisted Model Profile")
+        approved_versions = _model_profile_from_row(profile_row).approved_versions()
+        if len(approved_versions) != 1:
+            raise ValueError("OpenCode certification requires exactly one effective approved model version")
+        from mas_core.worker_contract import ModelProfileReference
+
+        resolved_version = approved_versions[0]
+        resolved_model_profile = ModelProfileReference(
+            profile_id=profile_id,
+            version=resolved_version.version,
+            exact_model_id=resolved_version.exact_model_id,
+        )
+    return adapter, resolved_model_profile, execution_config_snapshot, transport
+
+
 @app.post("/capabilities/workers/{worker_id}/steward/candidates/{candidate_id}/certify")
 async def certify_steward_candidate(
     worker_id: UUID,
@@ -12368,109 +12497,15 @@ async def certify_steward_candidate(
             not in {"license", "licensing", "license_id", "redistribution", "redistribution_status"}
         },
     }
-    from mas_core.worker_contract import AdapterContext, ConformanceRunner, SecretLeaseRef, WorkerCapabilities
+    from mas_core.worker_contract import ConformanceRunner
     from mas_core.worker_registry.execution_lineage import (
-        WorkerExecutionLineageError,
-        build_worker_execution_config_snapshot,
-        resolve_worker_execution_config_snapshot,
         worker_execution_config_snapshot_sha256,
     )
-    from mas_core.worker_registry.runtime_adapters import (
-        OpenCodeAdapter,
-        OpenCodeInterfaceVerification,
-        adapter_for_transport,
-    )
 
-    raw_worker_config = _governance_dict(worker.get("adapter_config"))
-    transport = candidate.adapter.transport_type.lower()
     try:
-        execution_config_snapshot = build_worker_execution_config_snapshot(
-            transport,
-            raw_worker_config,
-            sandbox_profile=worker.get("sandbox_profile"),
+        adapter, resolved_model_profile, execution_config_snapshot, transport = (
+            await _build_governed_candidate_adapter(storage, worker=worker, candidate=candidate)
         )
-        config, resolved_secret_values, resolved_secret_refs = (
-            resolve_worker_execution_config_snapshot(execution_config_snapshot)
-        )
-    except WorkerExecutionLineageError as exc:
-        raise HTTPException(
-            409,
-            {
-                "code": exc.reason_code.upper(),
-                "message": "Candidate runtime configuration cannot be safely pinned for certification.",
-            },
-        ) from exc
-    try:
-        capability_payload = raw_worker_config.get("capabilities") or {}
-        if not capability_payload and candidate.bundle.verified_capabilities is not None:
-            capability_payload = candidate.bundle.verified_capabilities.capabilities.model_dump(mode="json")
-        capabilities = WorkerCapabilities.model_validate(
-            capability_payload
-        )
-        _secret_values: dict[str, str] = {}
-
-        def _add_secret_leases(values: dict[str, str]) -> None:
-            _secret_values.update(values)
-            context.secret_leases = tuple(
-                SecretLeaseRef(lease_id=f"lease/{name}", purpose=name) for name in _secret_values
-            )
-            context.secret_resolver = lambda ref: _secret_values.get(ref.purpose, "")
-        context = AdapterContext(workspace_path=config.get("workspace_path"), metadata={"certification": True})
-        _add_secret_leases(resolved_secret_values)
-        context.secret_refs.update(resolved_secret_refs)
-        for secret_name in ("auth_password_env", "auth_username_env"):
-            reference = config.get(secret_name)
-            if isinstance(reference, str) and reference:
-                context.secret_refs[secret_name] = reference
-        if transport == "opencode":
-            verification = OpenCodeInterfaceVerification.from_report(config.get("interface_verification") or {})
-            password_env = str(config.get("auth_password_env") or "OPENCODE_SERVER_PASSWORD")
-            username_env = str(config.get("auth_username_env") or "OPENCODE_SERVER_USERNAME")
-            password = os.getenv(password_env)
-            if not password:
-                raise ValueError(f"OpenCode secret environment {password_env!r} is not configured")
-            _add_secret_leases({"opencode_password": password, "opencode_username": os.getenv(username_env, "opencode")})
-            tool_secret = os.getenv("TOOL_SECRET")
-            if not tool_secret:
-                raise ValueError("OpenCode tool bridge secret is not configured")
-            _add_secret_leases({"tool_secret": tool_secret})
-            adapter = OpenCodeAdapter(
-                verification,
-                base_url=str(config["base_url"]),
-                worker_id=str(worker_id),
-                # Certification must resolve gateway aliases exactly like
-                # dispatch; without the governed mapper an unqualified
-                # exact_model_id can never pass readiness mapping.
-                model_mapper=_governed_opencode_model_mapper,
-                endpoints=config.get("endpoints"),
-                context=context,
-                capabilities=capabilities,
-            )
-        else:
-            adapter = adapter_for_transport(
-                transport,
-                worker_id=str(worker_id),
-                config=config,
-                context=context,
-            )
-            adapter.capabilities = capabilities
-        resolved_model_profile = None
-        if transport == "opencode":
-            profile_id = str(worker.get("model_profile_id") or "")
-            profile_row = await storage.get_model_profile(profile_id) if profile_id else None
-            if profile_row is None:
-                raise ValueError("OpenCode certification requires a persisted Model Profile")
-            approved_versions = _model_profile_from_row(profile_row).approved_versions()
-            if len(approved_versions) != 1:
-                raise ValueError("OpenCode certification requires exactly one effective approved model version")
-            from mas_core.worker_contract import ModelProfileReference
-
-            resolved_version = approved_versions[0]
-            resolved_model_profile = ModelProfileReference(
-                profile_id=profile_id,
-                version=resolved_version.version,
-                exact_model_id=resolved_version.exact_model_id,
-            )
         try:
             conformance = await ConformanceRunner(timeout_seconds=180.0 if transport == "opencode" else 10.0).run(
                 adapter,
@@ -13475,6 +13510,7 @@ async def advance_steward_rollout(
         raise HTTPException(409, str(exc)) from exc
     if rollout.status.value == "ACTIVE":
         try:
+            activation_diagnostics: dict[str, Any] = {}
             activated = await storage.activate_rollout_atomically(
                 rollout_id=rollout_id,
                 worker_id=worker_id,
@@ -13488,6 +13524,7 @@ async def advance_steward_rollout(
                 sample_count=rollout.sample_count,
                 comparison_metrics=rollout.comparison_metrics,
                 actor=actor,
+                diagnostics=activation_diagnostics,
             )
         except Exception as exc:
             _worker_steward_runtimes.pop(str(worker_id), None)
@@ -13502,7 +13539,11 @@ async def advance_steward_rollout(
             _worker_steward_runtimes.pop(str(worker_id), None)
             raise HTTPException(
                 409,
-                "Rollout promotion lost its compare-and-set lock or has a competing rollout",
+                {
+                    "code": "ROLLOUT_ACTIVATION_CAS_BLOCKED",
+                    "message": "Rollout promotion lost its compare-and-set lock or has a competing rollout",
+                    "blocker": str(activation_diagnostics.get("blocker") or "unknown"),
+                },
             )
         # Adapter runtimes are cached by immutable ID, so a promoted adapter
         # cannot be selected for an older run and older in-flight runs retain
@@ -13543,6 +13584,139 @@ async def advance_steward_rollout(
         steward.provenance = draft_steward.provenance
         steward.candidates[candidate_id] = draft_steward.candidates[candidate_id]
     return rollout.model_dump(mode="json")
+
+
+@app.post("/capabilities/workers/{worker_id}/steward/rollouts/{rollout_id}/shadow-sample")
+async def record_rollout_shadow_sample(
+    worker_id: UUID,
+    rollout_id: UUID,
+    request: Request,
+) -> dict[str, Any]:
+    """Execute one governed shadow probe and record one observed sample.
+
+    A sample is counted only after the certified candidate adapter passes
+    the same conformance suite used at certification (constructed through
+    the shared governed builder, so model resolution and secret leases match
+    dispatch). The persisted count increments under the rollout row lock;
+    promotion thresholds then read the durable count, never a caller claim.
+    """
+    _require_operator_identity(request)
+    actor = _authenticated_principal(request)
+    storage = _storage()
+    steward = await _steward_runtime(storage, worker_id)
+    if steward is None or str(steward.worker_id) != str(worker_id):
+        raise HTTPException(404, "Dedicated Steward Agent not found")
+    persisted_before = await storage.get_rollout_record(rollout_id)
+    if persisted_before is None:
+        raise HTTPException(404, "Persisted rollout not found")
+    persisted_rollout = _governance_dict(persisted_before)
+    try:
+        candidate_id = UUID(str(persisted_rollout.get("candidate_id") or ""))
+    except (TypeError, ValueError):
+        raise HTTPException(409, {"code": "ROLLOUT_BINDING_INVALID", "message": "persisted rollout is not bound to a governed candidate"}) from None
+    runtime_rollout = steward.rollouts.get(rollout_id)
+    candidate = steward.candidates.get(candidate_id)
+    if (
+        str(persisted_rollout.get("worker_id") or "") != str(worker_id)
+        or str(persisted_rollout.get("steward_id") or "") != str(steward.steward_id)
+        or runtime_rollout is None
+        or str(runtime_rollout.rollout_id) != str(rollout_id)
+        or str(runtime_rollout.candidate_id) != str(candidate_id)
+        or runtime_rollout.status.value != str(persisted_rollout.get("status") or "")
+        or not _rollout_runtime_matches_persisted(runtime_rollout, persisted_rollout)
+        or candidate is None
+    ):
+        _worker_steward_runtimes.pop(str(worker_id), None)
+        raise HTTPException(
+            409,
+            {
+                "code": "ROLLOUT_BINDING_INVALID",
+                "message": "persisted rollout, candidate, and steward runtime do not share one worker binding",
+            },
+        )
+    if persisted_rollout.get("status") != "SHADOW":
+        raise HTTPException(
+            409,
+            {
+                "code": "ROLLOUT_NOT_IN_SHADOW",
+                "message": "shadow samples can only be recorded while the rollout is in SHADOW",
+            },
+        )
+    from mas_core.worker_contract import ConformanceRunner
+    from mas_core.worker_registry.steward import CandidateIntakeStatus
+
+    if candidate.intake_status != CandidateIntakeStatus.APPROVED:
+        raise HTTPException(
+            409,
+            {
+                "code": "CANDIDATE_NOT_APPROVED",
+                "message": "shadow samples require an approved candidate",
+            },
+        )
+    worker = await storage.get_worker(worker_id)
+    if worker is None:
+        raise HTTPException(404, "Worker not found")
+    try:
+        adapter, resolved_model_profile, _snapshot, transport = (
+            await _build_governed_candidate_adapter(storage, worker=worker, candidate=candidate)
+        )
+        try:
+            conformance = await ConformanceRunner(
+                timeout_seconds=180.0 if transport == "opencode" else 10.0
+            ).run(
+                adapter,
+                worker_id=str(worker_id),
+                include_cancellation=True,
+                resolved_model_profile=resolved_model_profile,
+            )
+        finally:
+            await adapter.close()
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            409,
+            {
+                "code": "SHADOW_SAMPLE_EXECUTION_FAILED",
+                "message": f"Candidate adapter cannot be executed for shadow sampling: {exc}",
+            },
+        ) from exc
+    if not conformance.passed:
+        failed = [
+            str(test.name)
+            for test in conformance.tests
+            if not test.passed
+        ]
+        raise HTTPException(
+            409,
+            {
+                "code": "SHADOW_SAMPLE_NOT_PASSED",
+                "message": "shadow probe did not pass conformance; no sample recorded",
+                "failures": failed,
+            },
+        )
+    persisted_fresh = await storage.get_rollout_record(rollout_id)
+    if persisted_fresh is None:
+        _worker_steward_runtimes.pop(str(worker_id), None)
+        raise HTTPException(409, "Persisted rollout not found")
+    recorded = await storage.record_rollout_sample(
+        rollout_id,
+        worker_id=worker_id,
+        steward_id=steward.steward_id,
+        candidate_id=candidate_id,
+        actor=actor,
+        expected_rollout_snapshot=_governance_dict(persisted_fresh),
+    )
+    if recorded is None:
+        _worker_steward_runtimes.pop(str(worker_id), None)
+        raise HTTPException(409, "Rollout sample recording lost its compare-and-set lock")
+    # Publish only the durably recorded count into the runtime view.
+    published = copy.deepcopy(runtime_rollout)
+    published.sample_count = int(recorded.get("sample_count") or 0)
+    steward.rollouts[rollout_id] = published
+    return {
+        "rollout_id": str(rollout_id),
+        "status": recorded.get("status"),
+        "sample_count": recorded.get("sample_count"),
+    }
 
 
 @app.post("/capabilities/workers/{worker_id}/steward/rollouts/{rollout_id}/rollback")

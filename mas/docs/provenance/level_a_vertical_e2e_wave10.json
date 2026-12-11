@@ -1,0 +1,309 @@
+{
+  "api_project_cleanup_verified": true,
+  "cleanup": "project_scoped_cleanup_attempted",
+  "driver": {
+    "exit_code": 1,
+    "output_sha256": "04f597233789e0a045572f7f0ef9e853bb85d652faa10ffc9e8b0e91d3c7144f",
+    "result": {
+      "profile": "isolated-non-promotable-local-fixture",
+      "project_id": "5a30fa38-91a2-5045-8fb3-58e332aa271d",
+      "provider_dispatch": "local_fixture_only",
+      "schema_version": "aiat.opencode-vertical-level-a.v1",
+      "stages": {
+        "ARTIFACT_REGISTERED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "CLEANUP_VERIFIED": {
+          "evidence": {
+            "project_deleted": true
+          },
+          "status": "PASS"
+        },
+        "EVIDENCE_AVAILABLE": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "FILE_GENERATED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "HOST_CLAIMED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "HOST_CONSUMER_EXECUTED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "HOST_RESERVED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "LOCAL_MODEL_RESPONSE_RECEIVED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "MODEL_REQUEST_RESOLVED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "PROJECT_COMPLETED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "PROJECT_CREATED": {
+          "evidence": {
+            "project_id": "5a30fa38-91a2-5045-8fb3-58e332aa271d",
+            "state": "INIT"
+          },
+          "status": "PASS"
+        },
+        "RUNTIME_STARTED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "TOOL_EFFECT_PERSISTED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "TOOL_SERVICE_CALLED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "WORKER_RUN_SETTLED": {
+          "reason": "STAGE_NOT_REACHED",
+          "status": "NOT_RUN"
+        },
+        "WORKER_RUN_SUBMITTED": {
+          "reason": "SERVICE_UNAVAILABLE",
+          "status": "FAIL"
+        },
+        "WORKER_SELECTED": {
+          "evidence": {
+            "adapter_type": "opencode",
+            "evaluation_status": "approved",
+            "model_mode": "aiat_gateway",
+            "readiness": {
+              "assignment": {
+                "approval_required": false,
+                "company_id": "00000000-0000-4000-8000-000000000001",
+                "id": "0a435623-0b40-51c2-867a-00d1e2b25951",
+                "model_profile_id": null,
+                "status": "ACTIVE",
+                "worker_id": "b8c6da99-0068-4889-94a3-5f26eb5ab54b"
+              },
+              "assignment_prerequisites": {
+                "approval_satisfied": true,
+                "status_active": true,
+                "worker_id_matches_selected": true
+              },
+              "assignment_status": "ACTIVE",
+              "blocker_codes": [],
+              "budget_status": {
+                "max_concurrent_runs": "available",
+                "max_cost_usd": "available"
+              },
+              "fetch_status": {
+                "budgets": "observed",
+                "company": "observed",
+                "model_profiles": "observed",
+                "project": "observed",
+                "worker": "observed"
+              },
+              "immutable_pointers": {
+                "active_adapter_id": true,
+                "active_shell_version_id": true,
+                "active_skill_bundle_id": true
+              },
+              "model_mode": "aiat_gateway",
+              "project_state": "INIT",
+              "read_error_codes": {},
+              "sandbox": {
+                "class": "sandboxed",
+                "hardened_required": true,
+                "profile": "sandboxed",
+                "runtime_status": "not_checked",
+                "transport": "opencode",
+                "transport_status": "declared"
+              },
+              "schema_version": "aiat.worker-run-readiness.v1",
+              "status": "pass",
+              "worker_evaluation_status": "approved",
+              "worker_status": "ACTIVE"
+            },
+            "requested_permission_requirements": [
+              "repository.read",
+              "repository.write",
+              "tests.execute"
+            ],
+            "requested_tool_grants": [
+              "opencode.workspace_read",
+              "opencode.workspace_write",
+              "opencode.workspace_pytest"
+            ],
+            "sandbox_profile": "sandboxed",
+            "status": "ACTIVE",
+            "version_pin_present": true,
+            "worker_id": "b8c6da99-0068-4889-94a3-5f26eb5ab54b",
+            "worker_name": "coding_worker"
+          },
+          "status": "PASS"
+        }
+      },
+      "summary": {
+        "blocked": 0,
+        "fail": 1,
+        "not_applicable": 0,
+        "not_run": 13,
+        "pass": 3
+      },
+      "worker_name": "coding_worker",
+      "worker_run_id": null
+    }
+  },
+  "external_provider_dispatch_enabled": false,
+  "pending_worker_gate_verified": false,
+  "production_worker_gate_changed": false,
+  "reason_code": "api_acceptance_driver_failed",
+  "schema": "aiat.opencode-integrated-level-a.v1",
+  "selected_worker_id": "b8c6da99-0068-4889-94a3-5f26eb5ab54b",
+  "selected_worker_name": "coding_worker",
+  "stack": {
+    "api_url": "internal://orchestrator-api:8000",
+    "control_and_sandbox_egress": "blocked_by_internal_networks",
+    "migrations_completed": true,
+    "minio": {
+      "client_release": "RELEASE.2025-08-13T08-35-41Z",
+      "image_id": "sha256:b9e0aeb29985c9802c6ff48337706c6c8665b3fd9ef5247a0e8c972f8423166c",
+      "image_source": "upstream GitHub release binaries verified by SHA-256",
+      "server_release": "RELEASE.2025-09-07T16-13-09Z"
+    },
+    "project": "aiat-level-a-42558a231beb",
+    "provider_fixture_request_count": 11,
+    "redis_acl": {
+      "bootstrap_disabled_effective_and_persisted": true,
+      "cross_identity_commands_denied": true,
+      "repeat_initialization_verified": true,
+      "separate_router_and_toolcache_identities_verified": true,
+      "verifier_scope": "ACL GETUSER only"
+    },
+    "sandbox_runtime": "runsc",
+    "services_healthy": [
+      "postgres",
+      "redis",
+      "minio",
+      "message-router",
+      "tool-service",
+      "provider-fixture",
+      "litellm",
+      "opencode-runtime",
+      "orchestrator-api",
+      "worker-host"
+    ],
+    "worker_host": {
+      "authority": "trusted_host_equivalent_level_a_boundary",
+      "docker_socket_scope": "worker_host_only",
+      "service": "worker-host"
+    }
+  },
+  "status": "FAIL",
+  "worker_activation": {
+    "status": "ACTIVATED",
+    "steps": [
+      {
+        "detail": {
+          "assignment": "applied_and_observed"
+        },
+        "status": "PASS",
+        "step": "worker_assignment"
+      },
+      {
+        "detail": {
+          "profile": "already_approved"
+        },
+        "status": "PASS",
+        "step": "model_profile"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_documentation"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_capabilities"
+      },
+      {
+        "detail": {
+          "security_scan_status": "passed"
+        },
+        "status": "PASS",
+        "step": "candidate_security_scan"
+      },
+      {
+        "detail": {
+          "candidate_id": "0b355b59-fe03-4b2c-80f5-7b53f35b0fb1"
+        },
+        "status": "PASS",
+        "step": "candidate_generate"
+      },
+      {
+        "detail": {
+          "intake_status": "CERTIFYING"
+        },
+        "status": "PASS",
+        "step": "candidate_stage"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_certify"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_approve"
+      },
+      {
+        "detail": {
+          "rollout_id": "64791554-a8fb-4660-a7db-cbf486b25d65"
+        },
+        "status": "PASS",
+        "step": "rollout_start"
+      },
+      {
+        "detail": {
+          "samples_recorded": 10
+        },
+        "status": "PASS",
+        "step": "rollout_shadow_sample"
+      },
+      {
+        "detail": {
+          "rollout_status": "ACTIVE"
+        },
+        "status": "PASS",
+        "step": "rollout_advance"
+      },
+      {
+        "detail": {
+          "approval": "ceo_chat",
+          "verdict": "conditional"
+        },
+        "status": "PASS",
+        "step": "worker_evaluation"
+      },
+      {
+        "status": "PASS",
+        "step": "worker_activate"
+      },
+      {
+        "detail": {
+          "transport": "opencode"
+        },
+        "status": "PASS",
+        "step": "sandbox_transport"
+      }
+    ]
+  },
+  "worker_artifact_completion_blocked_verified": false,
+  "worker_image_preflight": null
+}

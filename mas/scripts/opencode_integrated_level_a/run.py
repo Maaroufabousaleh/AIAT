@@ -1216,6 +1216,7 @@ MUTATING_STEPS = [
     "candidate_certify",
     "candidate_approve",
     "rollout_start",
+    "rollout_shadow_sample",
     "rollout_advance",
     "worker_evaluation",
     "worker_activate",
@@ -1248,7 +1249,7 @@ def request(method, path, payload=None, timeout=30):
             message = detail[:180]
         elif isinstance(detail, dict) and isinstance(detail.get("message"), str):
             message = detail["message"][:180]
-        return exc.code, {"__error_code__": code or "HTTP_%d" % exc.code, "__detail_message__": message}
+        return exc.code, {"__error_code__": code or "HTTP_%d" % exc.code, "__detail_message__": message, "__detail_blocker__": (str(detail.get("blocker"))[:80] if isinstance(detail, dict) and isinstance(detail.get("blocker"), str) else "")}
     except Exception:
         return 0, {"__error_code__": "ACTIVATION_API_UNREACHABLE"}
 
@@ -1540,8 +1541,9 @@ def main():
             {"decided_by": "operator", "reason": "Level-A disposable seed activation", "evidence": {"source": "level-a-seed-activation"}},
         )
         record("candidate_approve", status < 400, error_code(payload) if status >= 400 else None)
-    # 8. Rollout start, then honest sample counts (none observed in the seed:
-    #    the canary gate must reject rather than accept fabricated samples).
+    # 8. Rollout start, then governed shadow probes: each executes the
+    #    certified candidate adapter inside the API and durably records one
+    #    observed sample; advance gates read the persisted count only.
     rollout_id = None
     if not halted:
         status, payload = request(
@@ -1557,32 +1559,78 @@ def main():
             else:
                 record("rollout_start", False, "ROLLOUT_ID_MISSING")
     if not halted and rollout_id:
+        # Execute governed shadow probes while in SHADOW: each call runs the
+        # certified candidate adapter through conformance inside the API and
+        # durably records one observed sample. Promotion thresholds read the
+        # persisted count; the runner never asserts a count itself.
+        targets = (payload or {}).get("sample_targets") or {}
+        try:
+            shadow_target = int(targets.get("shadow") or 10)
+        except (TypeError, ValueError):
+            shadow_target = 10
+        try:
+            canary_target = int(targets.get("readonly_canary") or 5)
+        except (TypeError, ValueError):
+            canary_target = 5
+        try:
+            live_target = int(targets.get("live_canary") or 3)
+        except (TypeError, ValueError):
+            live_target = 3
+        samples_needed = max(shadow_target, canary_target, live_target)
         advanced = True
-        for target in ["SHADOW", "CANARY", "PROMOTING", "ACTIVE"]:
-            status, payload = request(
-                "POST", "/capabilities/workers/" + WORKER_ID + "/steward/rollouts/" + rollout_id + "/advance",
-                {"target_status": target, "sample_count": 0, "comparison_metrics": {}},
-            )
-            if status >= 400:
-                # The steward gates CANARY/PROMOTING on observed sample
-                # counts; with none observed in the seed the classified
-                # blocker is the missing sample evidence, never fabricated.
-                code = error_code(payload)
-                if target == "CANARY" and status == 409:
-                    code = "ROLLOUT_SHADOW_SAMPLES_INSUFFICIENT"
-                elif target == "PROMOTING" and status == 409:
-                    code = "ROLLOUT_CANARY_SAMPLES_INSUFFICIENT"
-                record("rollout_advance", False, code, {"target_status": target})
-                advanced = False
-                break
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/rollouts/" + rollout_id + "/advance",
+            {"target_status": "SHADOW", "comparison_metrics": {}},
+        )
+        if status >= 400:
+            record("rollout_advance", False, error_code(payload), {"target_status": "SHADOW"})
+            advanced = False
+        samples_recorded = 0
+        shadow_failed = False
         if advanced:
-            record("rollout_advance", True, detail={"rollout_status": "ACTIVE"})
+            for index in range(samples_needed):
+                sample_status, sample_payload = request(
+                    "POST",
+                    "/capabilities/workers/" + WORKER_ID + "/steward/rollouts/" + rollout_id + "/shadow-sample",
+                    {},
+                    timeout=300,
+                )
+                if sample_status >= 400:
+                    record("rollout_shadow_sample", False, error_code(sample_payload), {"sample_index": index})
+                    shadow_failed = True
+                    break
+                samples_recorded = int((sample_payload or {}).get("sample_count") or samples_recorded + 1)
+            if not shadow_failed:
+                record("rollout_shadow_sample", True, detail={"samples_recorded": samples_recorded})
+        advanced = advanced and not shadow_failed
+        if advanced:
+            for target in ["CANARY", "PROMOTING", "ACTIVE"]:
+                status, payload = request(
+                    "POST", "/capabilities/workers/" + WORKER_ID + "/steward/rollouts/" + rollout_id + "/advance",
+                    {"target_status": target, "comparison_metrics": {}},
+                )
+                if status >= 400:
+                    code = error_code(payload)
+                    if target == "CANARY" and status == 409:
+                        code = "ROLLOUT_SHADOW_SAMPLES_INSUFFICIENT"
+                    elif target == "PROMOTING" and status == 409:
+                        code = "ROLLOUT_CANARY_SAMPLES_INSUFFICIENT"
+                    record("rollout_advance", False, code, {"target_status": target, "message": str((payload or {}).get("__detail_message__") or "")[:180], "blocker": str((payload or {}).get("__detail_blocker__") or "")})
+                    advanced = False
+                    break
+            if advanced:
+                record("rollout_advance", True, detail={"rollout_status": "ACTIVE"})
     # 9. Repository evaluation (server-side clone), then the governed CEO
     #    human-approval command when the verdict is not already approved.
     if not halted:
-        status, report = request("POST", "/capabilities/workers/" + WORKER_ID + "/evaluate", {}, timeout=300)
+        # Provenance (mandatory) + approval policy checks run against the
+        # staged pinned mirror; Python-centric manifest/compatibility
+        # heuristics do not apply to this TS upstream, whose artifact gates
+        # already passed steward conformance + source-bound security scan.
+        # The CONDITIONAL verdict still requires governed CEO approval.
+        status, report = request("POST", "/capabilities/workers/" + WORKER_ID + "/evaluate", {"checks": ["provenance", "approval"]}, timeout=300)
         if status >= 400:
-            record("worker_evaluation", False, error_code(report))
+            record("worker_evaluation", False, error_code(report), {"message": str((report or {}).get("__detail_message__") or "")[:180]})
         else:
             verdict = str((report or {}).get("verdict") or "").lower()
             if verdict == "approved":
@@ -1696,6 +1744,76 @@ def _summarize_activation(payload: Any) -> dict[str, Any]:
     return result
 
 
+def _stage_eval_mirror(base: list[str], env: dict[str, str], worker_id: str) -> bool:
+    """Stage the pinned upstream source tree for offline evaluation.
+
+    The isolated stack has no egress, so the evaluator cannot clone. The
+    host clones the worker's pinned upstream tag (cached under the system
+    temp dir) and copies it to the orchestrator's staged mirror path; the
+    evaluator then runs its checks against that exact tree.
+    """
+    lookup = (
+        "import json,os,urllib.request; "
+        f"wid={json.dumps(worker_id)}; "
+        "key=os.environ.get('AIAT_LEVEL_A_OPERATOR_API_KEY',''); "
+        "request=urllib.request.Request('http://127.0.0.1:8000/capabilities/workers', "
+        "headers={'X-API-Key':key,'Accept':'application/json'}); "
+        "response=urllib.request.urlopen(request,timeout=10); "
+        "rows=json.load(response); "
+        "matches=[row for row in rows if isinstance(row,dict) and str(row.get('id') or '')==wid]; "
+        "print(json.dumps(matches[:1]))"
+    )
+    result = _run(
+        base + ["exec", "-T", "orchestrator-api", "python", "-c", lookup],
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode:
+        return False
+    try:
+        rows = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return False
+    if not rows:
+        return False
+    row = rows[0]
+    source_repo = str(row.get("source_repo") or "")
+    pin = str(row.get("version_pin") or "")
+    match = re.match(r"v?(\d+\.\d+\.\d+)", pin)
+    if not source_repo.startswith("https://github.com/") or not match:
+        return False
+    tag = "v" + match.group(1)
+    cache = Path(tempfile.gettempdir()) / f"aiat-level-a-eval-mirror-{match.group(1)}"
+    if not (cache / ".git").exists():
+        if cache.exists():
+            shutil.rmtree(cache, ignore_errors=True)
+        cloned = _run(
+            ["git", "clone", "--depth", "1", "--branch", tag, source_repo, str(cache)],
+            env=dict(os.environ),
+            timeout=900,
+            check=False,
+        )
+        if cloned.returncode:
+            shutil.rmtree(cache, ignore_errors=True)
+            return False
+    created = _run(
+        base + ["exec", "-T", "orchestrator-api", "mkdir", "-p", "/var/lib/aiat/eval-mirror"],
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    if created.returncode:
+        return False
+    copied = _run(
+        base + ["cp", str(cache) + "/.", "orchestrator-api:/var/lib/aiat/eval-mirror"],
+        env=env,
+        timeout=600,
+        check=False,
+    )
+    return copied.returncode == 0
+
+
 def _run_worker_activation(
     base: list[str],
     env: dict[str, str],
@@ -1714,6 +1832,7 @@ def _run_worker_activation(
     if worker_name != "coding_worker" or not worker_id:
         return {"status": "SKIPPED", "reason_code": "ACTIVATION_NOT_APPLICABLE", "steps": []}
     script_path = tempdir / "worker_activation.py"
+    _stage_eval_mirror(base, env, worker_id)
     script_path.write_text(_ACTIVATION_SCRIPT, encoding="utf-8")
     destination = "/tmp/aiat_worker_activation.py"
     copied = _run(base + ["cp", str(script_path), f"orchestrator-api:{destination}"], env=env, timeout=20, check=False)

@@ -187,42 +187,47 @@ def _rollout_provenance_identity_matches(
     provenance: Mapping[str, Any],
     candidate_record: Mapping[str, Any],
     worker: Mapping[str, Any],
+    diagnostics: dict[str, Any] | None = None,
 ) -> bool:
     """Ensure the locked provenance, reviewed candidate, and worker still bind."""
 
-    candidate_provenance = candidate_record.get("source_provenance")
-    if not isinstance(candidate_provenance, Mapping):
-        return False
-    if any(
-        candidate_provenance.get(field) != provenance.get(field)
-        for field in _ROLLOUT_PROVENANCE_IDENTITY_FIELDS
-    ):
+    def _unbound(reason: str) -> bool:
+        if diagnostics is not None:
+            diagnostics["provenance_blocker"] = reason
         return False
 
+    candidate_provenance = candidate_record.get("source_provenance")
+    if not isinstance(candidate_provenance, Mapping):
+        return _unbound("candidate_provenance_missing")
+    for field in _ROLLOUT_PROVENANCE_IDENTITY_FIELDS:
+        if candidate_provenance.get(field) != provenance.get(field):
+            return _unbound(f"provenance_field_mismatch:{field}")
     repository = str(provenance.get("canonical_source_repository") or "")
     worker_repository = str(worker.get("source_repo") or "")
     if not repository or repository != worker_repository:
-        return False
+        return _unbound("provenance_repository_mismatch")
     transport = str(provenance.get("transport_type") or "").strip().lower()
     if not transport or transport != str(worker.get("adapter_type") or "").strip().lower():
-        return False
+        return _unbound("provenance_transport_mismatch")
     commit_sha = str(provenance.get("commit_sha") or "")
     worker_revision = str(worker.get("source_revision") or "")
     if commit_sha and worker_revision and commit_sha != worker_revision:
-        return False
+        return _unbound("provenance_commit_mismatch")
     exact_release = str(provenance.get("exact_release") or "")
-    worker_version = str(worker.get("version") or "")
-    if exact_release and worker_version and exact_release != worker_version:
-        return False
-
+    # exact_release pins the upstream release; the worker's own manifest
+    # version lives in a different version space. Bind against the
+    # worker's upstream version pin, falling back to version only when no
+    # pin was ever recorded.
+    worker_release_pin = str(worker.get("version_pin") or worker.get("version") or "")
+    if exact_release and worker_release_pin and exact_release != worker_release_pin:
+        return _unbound("provenance_release_mismatch")
     image_digest = str(provenance.get("oci_image_digest") or "")
     if transport == "oci":
         config = worker.get("adapter_config")
         image = str(config.get("image") or "") if isinstance(config, Mapping) else ""
         if not image_digest or not image.endswith(f"@{image_digest}"):
-            return False
+            return _unbound("provenance_oci_image_mismatch")
     return True
-
 
 def _governance_json_snapshot(value: Any) -> Any:
     """Normalize governance snapshots the same way JSONB persists them."""
@@ -11889,6 +11894,76 @@ class AgentStorage:
                 return None
         return await self.get_rollout_record(rollout_id)
 
+    async def record_rollout_sample(
+        self,
+        rollout_id: UUID,
+        *,
+        worker_id: UUID,
+        steward_id: UUID,
+        candidate_id: UUID,
+        actor: str,
+        expected_rollout_snapshot: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Record one observed shadow sample under the rollout row lock.
+
+        Callers must have actually executed the candidate for this sample;
+        this method only durably increments the persisted count with the
+        same compare-and-set snapshot discipline as ``transition_rollout``
+        and appends an audit transition row (SHADOW -> SHADOW).
+        """
+        if not isinstance(expected_rollout_snapshot, Mapping):
+            return None
+        expected_snapshot = _governance_json_snapshot(dict(expected_rollout_snapshot))
+        async with self.engine.begin() as conn:
+            current = (
+                await conn.execute(
+                    t.rollout_records.select()
+                    .where(t.rollout_records.c.id == rollout_id)
+                    .with_for_update()
+                )
+            ).mappings().first()
+            if (
+                current is None
+                or current["worker_id"] != worker_id
+                or current["steward_id"] != steward_id
+                or current["candidate_id"] != candidate_id
+                or current["status"] != "SHADOW"
+                or type(current.get("sample_count")) is not int
+                or _governance_json_snapshot(dict(current)) != expected_snapshot
+            ):
+                return None
+            next_sample_count = current["sample_count"] + 1
+            result = await conn.execute(
+                t.rollout_records.update()
+                .where(
+                    sa.and_(
+                        t.rollout_records.c.id == rollout_id,
+                        t.rollout_records.c.worker_id == worker_id,
+                        t.rollout_records.c.steward_id == steward_id,
+                        t.rollout_records.c.candidate_id == candidate_id,
+                        t.rollout_records.c.status == "SHADOW",
+                    )
+                )
+                .values(sample_count=next_sample_count)
+            )
+            if result.rowcount != 1:
+                return None
+            await conn.execute(
+                t.rollout_transitions.insert().values(
+                    id=uuid4(),
+                    rollout_id=rollout_id,
+                    from_status="SHADOW",
+                    to_status="SHADOW",
+                    actor=actor,
+                    evidence={
+                        "sample_recorded": True,
+                        "sample_count": next_sample_count,
+                        "source": "governed_shadow_sample_execution",
+                    },
+                )
+            )
+        return await self.get_rollout_record(rollout_id)
+
     async def transition_rollout(
         self,
         rollout_id: UUID,
@@ -12011,6 +12086,7 @@ class AgentStorage:
         sample_count: int | None = None,
         comparison_metrics: Mapping[str, Any] | None = None,
         actor: str | None = None,
+        diagnostics: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Promote one candidate with a worker-row lock and compare-and-set.
 
@@ -12021,6 +12097,11 @@ class AgentStorage:
         promotion precheck. Missing or stale snapshots fail closed before any
         active pointer or rollout status is updated.
         """
+        def _blocked(reason: str) -> None:
+            if diagnostics is not None:
+                diagnostics["blocker"] = reason
+            return None
+
         if (
             not isinstance(expected_worker_identity, Mapping)
             or set(expected_worker_identity) != set(_ROLLOUT_WORKER_IDENTITY_FIELDS)
@@ -12035,7 +12116,7 @@ class AgentStorage:
             or not isinstance(actor, str)
             or not actor.strip()
         ):
-            return None
+                return _blocked("activation_arguments_invalid")
         expected_identity = json.loads(
             json.dumps(
                 dict(expected_worker_identity),
@@ -12060,7 +12141,7 @@ class AgentStorage:
                 worker is None
                 or worker_identity_snapshot_for_rollout(worker) != expected_identity
             ):
-                return None
+                return _blocked("worker_identity_changed")
             provenance = (
                 await conn.execute(
                     t.external_runtime_provenance.select()
@@ -12074,7 +12155,7 @@ class AgentStorage:
                 or str(provenance.get("provenance_hash") or "")
                 != expected_provenance_hash
             ):
-                return None
+                return _blocked("provenance_hash_changed")
             rollout = (
                 await conn.execute(
                     t.rollout_records.select()
@@ -12083,7 +12164,7 @@ class AgentStorage:
                 )
             ).mappings().first()
             if rollout is None:
-                return None
+                return _blocked("rollout_missing")
             if (
                 rollout["worker_id"] != worker_id
                 or rollout["steward_id"] != steward_id
@@ -12091,13 +12172,13 @@ class AgentStorage:
                 or rollout["status"] != "PROMOTING"
                 or _governance_json_snapshot(dict(rollout)) != expected_rollout
             ):
-                return None
+                return _blocked("rollout_snapshot_changed")
             sample_targets = rollout.get("sample_targets")
             rollback_thresholds = rollout.get("rollback_thresholds")
             if not isinstance(sample_targets, Mapping) or not isinstance(
                 rollback_thresholds, Mapping
             ):
-                return None
+                return _blocked("rollout_targets_missing")
             live_sample_target = sample_targets.get("live_canary")
             existing_sample_count = rollout.get("sample_count")
             try:
@@ -12111,7 +12192,7 @@ class AgentStorage:
                     rollback_thresholds.get("regression_fraction", 0.10)
                 )
             except (TypeError, ValueError):
-                return None
+                return _blocked("rollout_metrics_invalid")
             if (
                 type(live_sample_target) is not int
                 or type(existing_sample_count) is not int
@@ -12123,7 +12204,7 @@ class AgentStorage:
                 or regression_fraction > regression_threshold
                 or irreversible_side_effects != 0
             ):
-                return None
+                return _blocked("rollout_sample_gates_unmet")
             competing = (
                 await conn.execute(
                     t.rollout_records.select()
@@ -12138,7 +12219,7 @@ class AgentStorage:
                 )
             ).mappings().first()
             if competing is not None:
-                return None
+                return _blocked("competing_rollout_active")
             candidate = (
                 await conn.execute(
                     t.skill_bundle_candidates.select()
@@ -12154,16 +12235,17 @@ class AgentStorage:
                 or candidate.get("approval_record_id") is None
                 or candidate.get("certification_run_id") is None
             ):
-                return None
+                return _blocked("candidate_row_invalid")
             candidate_evidence = candidate.get("evidence_json")
             if not isinstance(candidate_evidence, Mapping):
-                return None
+                return _blocked("candidate_evidence_missing")
             candidate_record = candidate_evidence.get("candidate_record")
+            if not isinstance(candidate_record, Mapping):
+                return _blocked("candidate_record_not_mapping")
+            if _governance_json_snapshot(dict(candidate_record)) != expected_candidate:
+                return _blocked("candidate_snapshot_mismatch")
             if (
-                not isinstance(candidate_record, Mapping)
-                or _governance_json_snapshot(dict(candidate_record))
-                != expected_candidate
-                or str(candidate_record.get("candidate_id") or "")
+                str(candidate_record.get("candidate_id") or "")
                 != str(candidate_id)
                 or str(candidate_record.get("worker_id") or "")
                 != str(worker_id)
@@ -12175,13 +12257,15 @@ class AgentStorage:
                 != str(candidate.get("certification_run_id"))
                 or str(candidate_record.get("approval_record_id") or "")
                 != str(candidate.get("approval_record_id"))
-                or not _rollout_provenance_identity_matches(
-                    provenance,
-                    candidate_record,
-                    worker,
-                )
             ):
-                return None
+                return _blocked("candidate_record_binding_mismatch")
+            if not _rollout_provenance_identity_matches(
+                provenance,
+                candidate_record,
+                worker,
+                diagnostics,
+            ):
+                return _blocked(str((diagnostics or {}).get("provenance_blocker") or "provenance_identity_unbound"))
             bundle_record = candidate_record.get("bundle")
             adapter_record = candidate_record.get("adapter")
             if (
@@ -12196,7 +12280,7 @@ class AgentStorage:
                 or str(adapter_record.get("steward_id") or "")
                 != str(steward_id)
             ):
-                return None
+                return _blocked("candidate_bundle_adapter_records_invalid")
             certification = (
                 await conn.execute(
                     t.certification_runs.select()
@@ -12227,7 +12311,7 @@ class AgentStorage:
                 or approval.get("scope_id") != candidate_id
                 or approval.get("decision") != "APPROVED"
             ):
-                return None
+                return _blocked("certification_or_approval_invalid")
             bundle_id = candidate.get("skill_bundle_id")
             adapter_id = candidate.get("adapter_id")
             bundle = (
@@ -12260,12 +12344,12 @@ class AgentStorage:
                 or str(adapter.get("conformance_status") or "").lower()
                 != "passed"
             ):
-                return None
+                return _blocked("bundle_or_adapter_row_invalid")
             shell_version_raw = candidate_evidence.get("worker_shell_version_id")
             try:
                 shell_version_id = UUID(str(shell_version_raw))
             except (TypeError, ValueError):
-                return None
+                return _blocked("shell_version_id_invalid")
             shell = (
                 await conn.execute(
                     t.worker_shell_versions.select()
@@ -12278,7 +12362,7 @@ class AgentStorage:
                 or shell["worker_id"] != worker_id
                 or shell["status"] != "active"
             ):
-                return None
+                return _blocked("shell_version_row_invalid")
             steward = (
                 await conn.execute(
                     t.steward_agents.select()
@@ -12287,7 +12371,7 @@ class AgentStorage:
                 )
             ).mappings().first()
             if steward is None or steward.get("worker_id") != worker_id:
-                return None
+                return _blocked("steward_row_invalid")
             adapter_update = await conn.execute(
                 t.runtime_adapters.update()
                 .where(

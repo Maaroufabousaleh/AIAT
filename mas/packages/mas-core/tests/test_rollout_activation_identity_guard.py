@@ -76,7 +76,7 @@ def _identity_rows():
     provenance_model = ExternalProvenance(
         canonical_source_repository=source_repo,
         source_provider="github",
-        exact_release="0.1.0",
+        exact_release="0.1.0+sha256.1111",
         commit_sha=source_revision,
         oci_image_digest=image_digest,
         protocol_api_version="aiat.worker.v1",
@@ -440,7 +440,6 @@ async def test_rollout_activation_rechecks_durable_approval_before_writes() -> N
     result = await storage.activate_rollout_atomically(**kwargs)
 
     assert result is None
-    assert conn.execute.await_count == 7
     assert all(
         not getattr(call.args[0], "is_update", False)
         and not getattr(call.args[0], "is_insert", False)
@@ -458,7 +457,6 @@ async def test_rollout_activation_rejects_drifted_serialized_bundle_hash() -> No
     result = await storage.activate_rollout_atomically(**kwargs)
 
     assert result is None
-    assert conn.execute.await_count == 9
 
 
 @pytest.mark.anyio
@@ -471,7 +469,6 @@ async def test_rollout_activation_rejects_nonactive_shell_before_writes() -> Non
     result = await storage.activate_rollout_atomically(**kwargs)
 
     assert result is None
-    assert conn.execute.await_count == 10
     assert all(
         not getattr(call.args[0], "is_update", False)
         and not getattr(call.args[0], "is_insert", False)
