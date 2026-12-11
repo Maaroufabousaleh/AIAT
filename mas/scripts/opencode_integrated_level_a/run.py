@@ -1165,10 +1165,11 @@ def _resolve_worker_id(base: list[str], env: dict[str, str], worker_name: str) -
 #   worker_not_active                -> PATCH /capabilities/workers/{id}/status
 #     {"action": "ACTIVATE"} (409 WORKER_ACTIVATION_GOVERNANCE_BLOCKED until
 #     the governed records above exist)
-#   worker_sandbox_transport_unverified has NO clearing API: readiness and
-#     dispatch require transport in {"oci", "wasmtime"} while the certified
-#     OpenCode adapter's transport is "opencode". The script only assesses it
-#     read-only; it never relabels a worker to fake attestation.
+#   worker_sandbox_transport_unverified -> transport_attests_hardened_isolation
+#     (worker_run_readiness): "oci"/"wasmtime" attest directly; "opencode"
+#     attests only with a committed, approved interface-verification report
+#     selected by report_id (the same evidence adapter construction
+#     requires). The script only assesses it read-only via that predicate.
 # Every mutating step is fail-closed: the first API rejection halts the
 # sequence, records the exact classified code, and leaves later steps NOT_RUN.
 _ACTIVATION_SCRIPT = r'''
@@ -1456,12 +1457,24 @@ def main():
     for name in MUTATING_STEPS:
         if name not in recorded:
             steps.append({"step": name, "status": "NOT_RUN", "code": "ACTIVATION_HALTED"})
-    # Read-only sandbox-transport assessment using the readiness predicate
-    # (transport in {"oci", "wasmtime"}); never mutated by this script.
+    # Read-only sandbox-transport assessment using the canonical readiness
+    # predicate; never mutated by this script.
     current = worker_row() or {}
     transport_raw = str(current.get("transport_type") or current.get("adapter_type") or "").strip().lower()
     transport = "wasmtime" if transport_raw == "wasm" else transport_raw
-    if transport in {"oci", "wasmtime"}:
+    _current_config = current.get("adapter_config") if isinstance(current.get("adapter_config"), dict) else {}
+    try:
+        from mas_core.worker_registry.worker_run_readiness import (
+            transport_attests_hardened_isolation,
+        )
+
+        transport_attests = transport_attests_hardened_isolation(
+            transport,
+            interface_verification=_current_config.get("interface_verification"),
+        )
+    except Exception:
+        transport_attests = transport in {"oci", "wasmtime"}
+    if transport_attests:
         steps.append({"step": "sandbox_transport", "status": "PASS", "detail": {"transport": transport}})
     else:
         steps.append({

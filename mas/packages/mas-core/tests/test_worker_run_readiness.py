@@ -174,6 +174,45 @@ def test_wasm_transport_alias_matches_wasmtime_readiness_contract() -> None:
     assert report["blockers"] == []
 
 
+def test_opencode_transport_with_approved_interface_report_is_declared() -> None:
+    inputs = _inputs()
+    worker = dict(inputs["worker"])
+    worker.update(
+        {
+            "adapter_type": "opencode",
+            "adapter_config": {
+                "interface_verification": {"report_id": "opencode-phase0b-1.17.13"}
+            },
+        }
+    )
+    inputs["worker"] = worker
+
+    report = evaluate_worker_run_readiness(**inputs)
+
+    assert report["status"] == "pass"
+    assert report["checks"]["sandbox"]["transport_status"] == "declared"
+    assert report["blockers"] == []
+
+
+def test_opencode_transport_without_approved_interface_report_is_unverified() -> None:
+    for adapter_config in (
+        {"interface_verification": {"report_id": "opencode-phase0b-pending"}},
+        {"interface_verification": {"report_id": "opencode-phase0b-missing"}},
+        {},
+    ):
+        inputs = _inputs()
+        worker = dict(inputs["worker"])
+        worker.update({"adapter_type": "opencode", "adapter_config": adapter_config})
+        inputs["worker"] = worker
+
+        report = evaluate_worker_run_readiness(**inputs)
+
+        codes = {item["code"] for item in report["blockers"]}
+        assert report["status"] == "blocked"
+        assert report["checks"]["sandbox"]["transport_status"] == "not_checked"
+        assert "worker_sandbox_transport_unverified" in codes
+
+
 def test_hardened_readiness_fails_closed_for_unknown_transport_and_invalid_policy() -> None:
     inputs = _inputs()
     worker = dict(inputs["worker"])

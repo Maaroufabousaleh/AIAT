@@ -161,8 +161,8 @@ from mas_core.worker_registry.steward import CompatibilityMatrix, operational_pr
 from mas_core.worker_registry.worker_run_readiness import (
     DISPATCHABLE_PROJECT_STATES,
     DISPATCHABLE_WORKER_STATUSES,
-    HARDENED_SANDBOX_TRANSPORTS,
     TERMINAL_PROJECT_STATES,
+    transport_attests_hardened_isolation,
 )
 from mas_core.workflow import (
     GateName,
@@ -15096,7 +15096,11 @@ async def _dispatch_worker_run(
                 "message": "The worker sandbox policy is invalid and cannot be evaluated safely.",
             },
         ) from exc
-    if requires_hardened_isolation and adapter_transport not in HARDENED_SANDBOX_TRANSPORTS:
+    _dispatch_adapter_config = worker.get("adapter_config") if isinstance(worker.get("adapter_config"), Mapping) else {}
+    if requires_hardened_isolation and not transport_attests_hardened_isolation(
+        adapter_transport,
+        interface_verification=_dispatch_adapter_config.get("interface_verification"),
+    ):
         if adapter_transport == "process":
             code = "WORKER_SANDBOX_PROCESS_TRANSPORT_UNSUPPORTED"
             message = "A direct process adapter cannot enforce this worker's required isolation."

@@ -78,6 +78,58 @@ def canonical_worker_adapter_transport(value: Any) -> str:
     return "wasmtime" if transport == "wasm" else transport
 
 
+def _worker_interface_verification(worker: Mapping[str, Any] | None) -> Any:
+    if not isinstance(worker, Mapping):
+        return None
+    config = worker.get("adapter_config")
+    return config.get("interface_verification") if isinstance(config, Mapping) else None
+
+
+def _opencode_interface_verification_approved(configured: Any) -> bool:
+    """Return True only for a committed, approved OpenCode interface report.
+
+    This is the same evidence ``OpenCodeAdapter`` construction requires:
+    ``OpenCodeInterfaceVerification.from_report`` loads the committed
+    Phase 0B fixture selected by ``report_id`` and ``approved`` is true only
+    when that fixture carries an APPROVED record. Inline claims, unknown
+    report IDs, and pending reports never attest.
+    """
+    if not isinstance(configured, Mapping):
+        return False
+    try:
+        from .runtime_adapters import OpenCodeInterfaceVerification
+
+        return OpenCodeInterfaceVerification.from_report(dict(configured)).approved
+    except Exception:
+        return False
+
+
+def transport_attests_hardened_isolation(
+    transport: Any,
+    *,
+    interface_verification: Any = None,
+) -> bool:
+    """Return whether *transport* attests the required hardened isolation.
+
+    ``oci`` and ``wasmtime`` name execution substrates that enforce
+    isolation themselves. ``opencode`` names the certified remote OpenCode
+    adapter protocol instead: its execution substrate is attested
+    equivalently but separably — deployment pins the OpenCode runtime
+    service to the canonical sandboxed runtime (runsc), tool effects are
+    mediated by the tool service rather than the untrusted runtime, and
+    the adapter can only be constructed against a committed, approved
+    interface-verification report. It therefore attests hardened isolation
+    only when that evidence is present. The hardened sandbox-class checks
+    beside every transport check remain the profile-side attestation, so
+    this never widens admission on transport alone.
+    """
+    canonical = canonical_worker_adapter_transport(transport)
+    if canonical in HARDENED_SANDBOX_TRANSPORTS:
+        return True
+    if canonical == "opencode":
+        return _opencode_interface_verification_approved(interface_verification)
+    return False
+
 
 def _decimal(value: Any) -> Decimal | None:
     if value is None or isinstance(value, bool):
@@ -251,7 +303,10 @@ def worker_run_registry_blocker(
     if requires_hardened_isolation:
         if transport == "process":
             return "worker_sandbox_process_transport_unsupported"
-        if transport not in HARDENED_SANDBOX_TRANSPORTS:
+        if not transport_attests_hardened_isolation(
+            transport,
+            interface_verification=_worker_interface_verification(worker),
+        ):
             return "worker_sandbox_transport_unverified"
 
     if not worker_execution_transport_supported(transport):
@@ -398,7 +453,10 @@ def evaluate_worker_run_readiness(
                     "a direct process adapter cannot enforce the required worker isolation",
                 )
             )
-        elif sandbox_transport in HARDENED_SANDBOX_TRANSPORTS:
+        elif transport_attests_hardened_isolation(
+            sandbox_transport,
+            interface_verification=_worker_interface_verification(worker),
+        ):
             sandbox_transport_status = "declared"
         else:
             sandbox_transport_status = "not_checked"
@@ -571,4 +629,5 @@ __all__ = [
     "evaluate_worker_run_readiness",
     "worker_run_project_scope_blocker",
     "worker_run_registry_blocker",
+    "transport_attests_hardened_isolation",
 ]

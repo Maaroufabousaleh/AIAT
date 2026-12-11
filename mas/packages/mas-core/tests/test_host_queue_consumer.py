@@ -1013,7 +1013,7 @@ async def test_queue_consumer_rejects_direct_process_for_hardened_worker() -> No
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "transport",
-    ["http", "mcp", "opencode", "openhands_agent_server", "firecracker", "native"],
+    ["http", "mcp", "openhands_agent_server", "firecracker", "native"],
 )
 async def test_queue_consumer_rejects_unverified_hardened_transport_before_resolve(
     transport: str,
@@ -1034,6 +1034,78 @@ async def test_queue_consumer_rejects_unverified_hardened_transport_before_resol
         }
     )
     storage.set_adapter_transport(transport)
+    bindings = _Bindings(_binding())
+    resolver_calls: list[PinnedWorkerAdapter] = []
+
+    summaries = await _consumer(
+        storage,
+        bindings,
+        lambda pins: resolver_calls.append(pins),
+    ).consume_once()
+
+    assert summaries[0].state == "QUEUED"
+    assert summaries[0].reason_code == "worker_sandbox_transport_unverified"
+    assert resolver_calls == []
+    assert storage.run["state"] == "QUEUED"
+    assert storage.mutation_calls == []
+
+
+def _opencode_hardened_worker(*, approved: bool) -> dict[str, object]:
+    adapter_config: dict[str, object] = {
+        "execution_policy": {
+            "trust": "untrusted",
+            "formats": ["oci", "linux"],
+            "minimum_isolation": "sandboxed",
+        }
+    }
+    if approved:
+        adapter_config["interface_verification"] = {
+            "report_id": "opencode-phase0b-1.17.13"
+        }
+    return {
+        "source_repo": "https://example.invalid/worker",
+        "adapter_type": "opencode",
+        "sandbox_profile": "sandboxed",
+        "adapter_config": adapter_config,
+    }
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_executes_opencode_with_approved_interface_report() -> None:
+    storage = _MemoryStorage()
+    storage.worker.update(_opencode_hardened_worker(approved=True))
+    storage.set_adapter_transport("opencode")
+    bindings = _Bindings(_binding())
+    worker_calls: list[str] = []
+
+    async def local_worker(request, _adapter):
+        worker_calls.append(str(request.run_id))
+        return WorkerResult(
+            run_id=request.run_id,
+            worker_id=request.worker_id,
+            success=True,
+            output={"private": RESULT_MARKER},
+        )
+
+    adapter = NativeWorkerAdapter(local_worker, worker_id=str(WORKER_ID))
+    adapter.runtime_type = "opencode"  # type: ignore[assignment]
+    _tag_adapter(adapter, storage)
+
+    summaries = await _consumer(
+        storage, bindings, lambda _pins: adapter
+    ).consume_once()
+
+    assert summaries[0].state == "SUCCEEDED"
+    assert summaries[0].reason_code is None
+    assert worker_calls == [str(RUN_ID)]
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_rejects_opencode_without_approved_interface_report() -> None:
+    storage = _MemoryStorage()
+    storage.worker.update(_opencode_hardened_worker(approved=False))
+    storage.set_adapter_transport("opencode")
     bindings = _Bindings(_binding())
     resolver_calls: list[PinnedWorkerAdapter] = []
 

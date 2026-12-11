@@ -33,8 +33,8 @@ from .host_executor import (
 )
 from .run_host_binding import RunHostBindingIdentity, WorkerRunHostBindingService
 from .worker_run_readiness import (
-    HARDENED_SANDBOX_TRANSPORTS,
     canonical_worker_adapter_transport,
+    transport_attests_hardened_isolation,
     worker_run_project_scope_blocker,
 )
 
@@ -334,7 +334,15 @@ class HostQueueConsumer:
                 # certify a host runtime, but that decision is only enforced by
                 # adapters that launch through a supported sandbox runtime.
                 raise _RunRejected("worker_sandbox_process_transport_unsupported")
-            if transport not in HARDENED_SANDBOX_TRANSPORTS:
+            _host_adapter_config = (
+                worker.get("adapter_config")
+                if isinstance(worker.get("adapter_config"), Mapping)
+                else {}
+            )
+            if not transport_attests_hardened_isolation(
+                transport,
+                interface_verification=_host_adapter_config.get("interface_verification"),
+            ):
                 raise _RunRejected("worker_sandbox_transport_unverified")
 
         if not worker_execution_transport_supported(transport):
