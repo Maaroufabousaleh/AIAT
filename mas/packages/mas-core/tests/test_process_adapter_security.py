@@ -12,6 +12,7 @@ import pytest
 from mas_core.worker_contract import (
     AdapterContext,
     EventType,
+    SecretLeaseRef,
     WorkerCancellation,
     WorkerResult,
     WorkerRunRequest,
@@ -19,6 +20,16 @@ from mas_core.worker_contract import (
 )
 from mas_core.worker_contract.controller import WorkerRunController
 from mas_core.worker_registry.runtime_adapters import ProcessAdapter
+
+def _lease_kwargs(values: dict[str, str]) -> dict:
+    resolved = {f"lease/{name}": value for name, value in values.items()}
+    return {
+        "secret_leases": tuple(
+            SecretLeaseRef(lease_id=lease_id, purpose=lease_id.removeprefix("lease/"))
+            for lease_id in resolved
+        ),
+        "secret_resolver": lambda ref: resolved[ref.lease_id],
+    }
 
 
 def _environment_probe() -> str:
@@ -64,7 +75,7 @@ def _bidirectional_tool_worker() -> str:
 async def test_process_adapter_does_not_inherit_parent_or_context_secrets(monkeypatch) -> None:
     monkeypatch.setenv("AIAT_PARENT_ENV_CANARY", "parent-secret")
     monkeypatch.setenv("AIAT_CONTEXT_ENV_CANARY", "parent-context-secret")
-    context = AdapterContext(secrets={"tool_secret": "context-secret"})
+    context = AdapterContext(**_lease_kwargs({"tool_secret": "context-secret"}))
     adapter = ProcessAdapter(
         [sys.executable, "-c", _environment_probe()],
         worker_id="process-environment-worker",
@@ -84,7 +95,7 @@ async def test_process_adapter_does_not_inherit_parent_or_context_secrets(monkey
 
     assert isinstance(result, WorkerResult)
     assert result.output == {"parent": None, "context": None, "explicit": None}
-    assert context.secrets == {"tool_secret": "context-secret"}
+    assert await context.resolve_secret("tool_secret") == "context-secret"
     assert "context-secret" not in repr(context)
 
 
@@ -130,7 +141,7 @@ async def test_process_adapter_redacts_known_secret_values_from_results() -> Non
         ],
         worker_id="process-redaction-worker",
         environment={"AIAT_PROCESS_TOKEN": "process-secret"},
-        context=AdapterContext(secrets={"tool_secret": "context-secret"}),
+        context=AdapterContext(**_lease_kwargs({"tool_secret": "context-secret"})),
     )
 
     try:

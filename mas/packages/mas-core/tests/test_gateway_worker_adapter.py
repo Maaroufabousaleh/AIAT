@@ -258,10 +258,12 @@ def test_gateway_worker_adapter_rejects_non_finite_temperature(temperature: floa
 
 
 def test_gateway_transport_factory_uses_aiat_owned_secret_boundary() -> None:
-    from mas_core.worker_contract import AdapterContext
+    from mas_core.worker_contract import AdapterContext, SecretLeaseRef
 
-    context = AdapterContext()
-    context.secrets["environment:LLM_API_KEY"] = "synthetic-gateway-key"
+    context = AdapterContext(
+        secret_leases=(SecretLeaseRef(lease_id="lease/environment:LLM_API_KEY", purpose="environment:LLM_API_KEY"),),
+        secret_resolver=lambda ref: "synthetic-gateway-key",
+    )
     adapter = adapter_for_transport(
         "aiat_gateway",
         worker_id="gateway-worker",

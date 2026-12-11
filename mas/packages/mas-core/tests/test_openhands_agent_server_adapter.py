@@ -17,6 +17,7 @@ import mas_core.worker_registry.openhands_agent_server_adapter as adapter_module
 from mas_core.worker_contract import (
     AdapterContext,
     ModelProfileReference,
+    SecretLeaseRef,
     WorkerAdapter,
     WorkerCancellation,
     WorkerPause,
@@ -36,6 +37,16 @@ from mas_core.worker_registry.openhands_agent_server_adapter import (
     issue_openhands_certification_authorization,
 )
 from mas_core.worker_registry.runtime_adapters import adapter_for_transport
+
+def _lease_kwargs(values: dict[str, str]) -> dict:
+    resolved = {f"lease/{name}": value for name, value in values.items()}
+    return {
+        "secret_leases": tuple(
+            SecretLeaseRef(lease_id=lease_id, purpose=lease_id.removeprefix("lease/"))
+            for lease_id in resolved
+        ),
+        "secret_resolver": lambda ref: resolved[ref.lease_id],
+    }
 
 COMMIT = "4c1237f391fe394e9f67505fe3a0bd2d81f84188"
 IMAGE_DIGEST = "sha256:36f847d1dfbbbdce90052437b06a3c6e76b8a54683228182eaf73085f03fcd97"
@@ -106,7 +117,7 @@ def make_adapter(
     )
     context = AdapterContext(
         workspace_path=str(workspace),
-        secrets={"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"},
+        **_lease_kwargs({"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"}),
         metadata={
             "openhands_agent_profile_id": PROFILE_ID,
             "openhands_mcp_profile_ref": "aiat-mcp-profile-test",
@@ -270,7 +281,7 @@ async def test_certification_rotates_pinned_server_redacted_grant_readback(tmp_p
     workspace.mkdir()
     context = AdapterContext(
         workspace_path=str(workspace),
-        secrets={"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"},
+        **_lease_kwargs({"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"}),
         metadata={
             "openhands_agent_profile_id": PROFILE_ID,
             "openhands_mcp_profile_ref": "aiat-mcp-profile-test",
@@ -430,7 +441,7 @@ async def test_certification_lifecycle_rotates_preconfigured_grant_per_run(tmp_p
         ),
         context=AdapterContext(
             workspace_path=str(workspace),
-            secrets={"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"},
+            **_lease_kwargs({"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"}),
             metadata={
                 "openhands_agent_profile_id": PROFILE_ID,
                 "openhands_mcp_profile_ref": "aiat-mcp-profile-test",
@@ -530,7 +541,7 @@ def test_pending_report_cannot_construct_executable_adapter() -> None:
             verification(approved=False),
             base_url="http://openhands.test",
             worker_id="candidate",
-            context=AdapterContext(secrets={"openhands_session_api_key": "secret"}),
+            context=AdapterContext(**_lease_kwargs({"openhands_session_api_key": "secret"})),
         )
 
 
@@ -539,7 +550,7 @@ def _certification_context(tmp_path: Path) -> AdapterContext:
     workspace.mkdir(exist_ok=True)
     return AdapterContext(
         workspace_path=str(workspace),
-        secrets={"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"},
+        **_lease_kwargs({"openhands_session_api_key": "session-secret-test", "tool_secret": "tool-secret-test"}),
         metadata={
             "openhands_agent_profile_id": PROFILE_ID,
             "openhands_mcp_profile_ref": "aiat-mcp-profile-test",
@@ -700,7 +711,9 @@ def test_invalid_factory_context_does_not_burn_certification_authorization(tmp_p
     )
     invalid_context = _certification_context(tmp_path)
     invalid_context.metadata["openhands_certification_controller_run_id"] = "32594885185"
-    invalid_context.secrets.pop("openhands_session_api_key")
+    invalid_context.secret_leases = tuple(
+        lease for lease in invalid_context.secret_leases if lease.purpose != "openhands_session_api_key"
+    )
     with pytest.raises(ValueError, match="session API key"):
         OpenHandsAgentServerAdapter.for_certification(
             pending,
@@ -880,7 +893,7 @@ def test_transport_factory_rejects_inline_openhands_approval_claim(tmp_path: Pat
             },
             context=AdapterContext(
                 workspace_path=str(tmp_path),
-                secrets={"openhands_session_api_key": "session-secret-test"},
+                **_lease_kwargs({"openhands_session_api_key": "session-secret-test"}),
             ),
         )
 
@@ -896,7 +909,7 @@ def test_transport_factory_rejects_noncanonical_openhands_report_ref(tmp_path: P
             },
             context=AdapterContext(
                 workspace_path=str(tmp_path),
-                secrets={"openhands_session_api_key": "session-secret-test"},
+                **_lease_kwargs({"openhands_session_api_key": "session-secret-test"}),
             ),
         )
 
@@ -920,7 +933,7 @@ async def test_transport_factory_resolves_repository_relative_interface_report(t
         },
         context=AdapterContext(
             workspace_path=str(tmp_path),
-            secrets={"openhands_session_api_key": "session-secret-test"},
+            **_lease_kwargs({"openhands_session_api_key": "session-secret-test"}),
         ),
     )
     assert isinstance(adapter, OpenHandsAgentServerAdapter)
@@ -953,7 +966,7 @@ async def test_transport_factory_resolves_source_ref_from_api_image_evidence_roo
         },
         context=AdapterContext(
             workspace_path=str(tmp_path),
-            secrets={"openhands_session_api_key": "session-secret-test"},
+            **_lease_kwargs({"openhands_session_api_key": "session-secret-test"}),
         ),
     )
     assert Path(str(captured["report"])) == report_path
@@ -981,7 +994,7 @@ async def test_transport_factory_accepts_absolute_source_report_ref(
         config={"base_url": "http://openhands.test", "interface_verification_ref": str(report_path)},
         context=AdapterContext(
             workspace_path=str(tmp_path),
-            secrets={"openhands_session_api_key": "session-secret-test"},
+            **_lease_kwargs({"openhands_session_api_key": "session-secret-test"}),
         ),
     )
     assert Path(str(captured["report"])) == report_path

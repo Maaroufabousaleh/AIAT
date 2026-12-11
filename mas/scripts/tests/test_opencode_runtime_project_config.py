@@ -25,7 +25,56 @@ SOURCE_FILES = (
     "packages/opencode/src/config/config.ts",
     "packages/opencode/src/config/paths.ts",
     "packages/opencode/src/plugin/index.ts",
+    "packages/opencode/src/snapshot/index.ts",
+    "packages/core/src/util/effect-flock.ts",
+    "packages/core/src/global.ts",
 )
+
+
+def test_candidate_snapshot_and_flock_path_joins_are_mitigated_by_image_pins() -> None:
+    source = _candidate_source()
+    snapshot = source["packages/opencode/src/snapshot/index.ts"]
+    flock = source["packages/core/src/util/effect-flock.ts"]
+    global_paths = source["packages/core/src/global.ts"]
+
+    # Primary Semgrep confirmed defects: the project ID (read from
+    # repository-controlled project metadata) is interpolated into the
+    # snapshot gitdir without path-segment validation. The AIAT image
+    # disables snapshots in its managed config, so this path is unreachable.
+    assert 'path.join(Global.Path.data, "snapshot", ctx.project.id' in snapshot
+    entrypoint = (REPO_ROOT / "mas/infra/docker/opencode-entrypoint.sh").read_text()
+    assert '"snapshot": false' in entrypoint
+
+    # Transpiled-scan path-join rows: EffectFlock accepts a caller-supplied
+    # dir that escapes the lock root, but joins only a hashed lockfile name
+    # and fixed meta/heartbeat names beneath it. No AIAT-serving caller
+    # passes dir; the image additionally pins the XDG state root (which
+    # global.ts derives the lock root from) so a future HOME override
+    # cannot silently relocate it into the project workspace.
+    assert "const lockRoot = path.join(global.state, \"locks\")" in flock
+    assert "const lockDir = dir ?? lockRoot" in flock
+    assert 'path.join(lockDir, Hash.fast(key) + ".lock")' in flock
+    assert 'path.join(xdgState!, app)' in global_paths
+
+    dockerfile = (REPO_ROOT / "mas/infra/docker/Dockerfile.opencode").read_text()
+    assert "XDG_STATE_HOME=/tmp/home/.local/state" in dockerfile
+    assert "XDG_DATA_HOME=/tmp/home/.local/share" in dockerfile
+
+    # Neither canonical Compose service may redirect HOME/XDG roots; the
+    # Dockerfile pins are the only source of these values.
+    for path in (
+        REPO_ROOT / "mas/infra/compose/docker-compose.yml",
+        REPO_ROOT / "mas/infra/compose/level-a-opencode-integrated.yml",
+    ):
+        document = yaml.safe_load(path.read_text())
+        environment = document["services"]["opencode-runtime"].get("environment") or {}
+        if isinstance(environment, list):
+            explicit = dict(item.split("=", 1) for item in environment if "=" in item)
+        else:
+            explicit = environment
+        assert "XDG_STATE_HOME" not in explicit
+        assert "XDG_DATA_HOME" not in explicit
+        assert "HOME" not in explicit
 
 
 def _candidate_source() -> dict[str, str]:

@@ -11361,7 +11361,7 @@ async def _certified_worker_adapter(
     superseded versions while a rollout is in progress.  Mutable worker
     configuration is never used to reconstruct a governed runtime.
     """
-    from mas_core.worker_contract import AdapterContext, WorkerCapabilities
+    from mas_core.worker_contract import AdapterContext, SecretLeaseRef, WorkerCapabilities
     from mas_core.worker_registry.execution_lineage import (
         SHELL_EXECUTION_LINEAGE_KEY,
         WorkerExecutionLineageError,
@@ -11484,13 +11484,21 @@ async def _certified_worker_adapter(
             or "/workspace"
         ),
     )
+    _secret_values: dict[str, str] = {}
+
+    def _add_secret_leases(values: dict[str, str]) -> None:
+        _secret_values.update(values)
+        context.secret_leases = tuple(
+            SecretLeaseRef(lease_id=f"lease/{name}", purpose=name) for name in _secret_values
+        )
+        context.secret_resolver = lambda ref: _secret_values.get(ref.purpose, "")
     context = AdapterContext(
         workspace_path=config.get("workspace_path"),
         tool_dispatcher=_worker_tool_dispatcher(storage, worker),
         artifact_registrar=artifact_registrar,
         metadata={"worker_id": str(worker_id)},
     )
-    context.secrets.update(resolved_secret_values)
+    _add_secret_leases(resolved_secret_values)
     context.secret_refs.update(resolved_secret_refs)
     for secret_name in ("auth_password_env", "auth_username_env"):
         reference = config.get(secret_name)
@@ -11508,7 +11516,7 @@ async def _certified_worker_adapter(
             tool_secret = os.getenv("TOOL_SECRET")
             if not tool_secret:
                 raise ValueError("OpenCode tool bridge requires TOOL_SECRET from the secret boundary")
-            context.secrets.update(
+            _add_secret_leases(
                 {
                     "opencode_password": password,
                     "opencode_username": os.getenv(username_env, "opencode"),
@@ -12339,7 +12347,7 @@ async def certify_steward_candidate(
             not in {"license", "licensing", "license_id", "redistribution", "redistribution_status"}
         },
     }
-    from mas_core.worker_contract import AdapterContext, ConformanceRunner, WorkerCapabilities
+    from mas_core.worker_contract import AdapterContext, ConformanceRunner, SecretLeaseRef, WorkerCapabilities
     from mas_core.worker_registry.execution_lineage import (
         WorkerExecutionLineageError,
         build_worker_execution_config_snapshot,
@@ -12378,8 +12386,16 @@ async def certify_steward_candidate(
         capabilities = WorkerCapabilities.model_validate(
             capability_payload
         )
+        _secret_values: dict[str, str] = {}
+
+        def _add_secret_leases(values: dict[str, str]) -> None:
+            _secret_values.update(values)
+            context.secret_leases = tuple(
+                SecretLeaseRef(lease_id=f"lease/{name}", purpose=name) for name in _secret_values
+            )
+            context.secret_resolver = lambda ref: _secret_values.get(ref.purpose, "")
         context = AdapterContext(workspace_path=config.get("workspace_path"), metadata={"certification": True})
-        context.secrets.update(resolved_secret_values)
+        _add_secret_leases(resolved_secret_values)
         context.secret_refs.update(resolved_secret_refs)
         for secret_name in ("auth_password_env", "auth_username_env"):
             reference = config.get(secret_name)
@@ -12392,11 +12408,11 @@ async def certify_steward_candidate(
             password = os.getenv(password_env)
             if not password:
                 raise ValueError(f"OpenCode secret environment {password_env!r} is not configured")
-            context.secrets.update({"opencode_password": password, "opencode_username": os.getenv(username_env, "opencode")})
+            _add_secret_leases({"opencode_password": password, "opencode_username": os.getenv(username_env, "opencode")})
             tool_secret = os.getenv("TOOL_SECRET")
             if not tool_secret:
                 raise ValueError("OpenCode tool bridge secret is not configured")
-            context.secrets["tool_secret"] = tool_secret
+            _add_secret_leases({"tool_secret": tool_secret})
             adapter = OpenCodeAdapter(
                 verification,
                 base_url=str(config["base_url"]),

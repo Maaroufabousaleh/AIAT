@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import re
 import time
@@ -28,15 +29,16 @@ from mas_core.worker_contract import (
     AdapterContext,
     ArtifactKind,
     BaseWorkerAdapter,
+    CancelReceipt,
     CancellationMode,
     CheckpointMode,
     MemoryMode,
     ModelMode,
+    SecretLeaseRef,
     StreamingMode,
     ToolMode,
     WorkerArtifact,
     WorkerCancellation,
-    WorkerCancellationReceipt,
     WorkerCapabilities,
     WorkerError,
     WorkerHealth,
@@ -58,6 +60,39 @@ from mas_core.worker_contract.openhands_model import (
     OPENHANDS_WIRE_MODEL_ID,
     is_expected_wire_model,
 )
+
+def _secret_lease_for(context: AdapterContext, *names: str) -> SecretLeaseRef | None:
+    for name in names:
+        lease = context.secret_lease(name)
+        if lease is not None:
+            return lease
+    return None
+
+
+async def _resolve_context_secret(
+    context: AdapterContext, *names: str, default: str = ""
+) -> str:
+    """Resolve the first matching lease at the execution boundary."""
+
+    lease = _secret_lease_for(context, *names)
+    if lease is None:
+        return default
+    return await context.resolve_secret(lease)
+
+
+def _resolve_context_secret_sync(context: AdapterContext, *names: str) -> str | None:
+    """Best-effort sync resolution for constructors; None defers to async."""
+
+    lease = _secret_lease_for(context, *names)
+    if lease is None or lease.is_expired() or context.secret_resolver is None:
+        return None
+    value = context.secret_resolver(lease)
+    if inspect.isawaitable(value):
+        close = getattr(value, "close", None)
+        if callable(close):
+            close()
+        return None
+    return str(value)
 
 DEFAULT_ENDPOINTS: dict[str, str] = {
     "health": "/health",
@@ -383,9 +418,9 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
             raise ValueError("OpenHands adapter requires an approved interface verification report")
         if not base_url or not urlsplit(base_url).scheme:
             raise ValueError("OpenHands Agent Server base URL is required")
-        session_key = str(context.secrets.get("openhands_session_api_key") or "")
-        if not session_key:
+        if _secret_lease_for(context, "openhands_session_api_key") is None:
             raise ValueError("OpenHands requires a session API key from the AIAT secret boundary")
+        session_key = _resolve_context_secret_sync(context, "openhands_session_api_key") or ""
         if certification_mode:
             context.metadata.update(
                 {
@@ -1180,17 +1215,25 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
         return not self._certification_mode
 
     async def _get_client(self) -> httpx.AsyncClient:
+        session_key = await _resolve_context_secret(
+            self.context, "openhands_session_api_key", default=self._session_key
+        )
+        if session_key:
+            self._session_key = session_key
         if self._client is not None:
-            self._client.headers.setdefault("X-Session-API-Key", self._session_key)
+            if session_key:
+                self._client.headers["X-Session-API-Key"] = session_key
             self._client.headers.setdefault("Accept", "application/json")
             return self._client
         if self._owned_client is None:
             self._owned_client = httpx.AsyncClient(
                 base_url=self.base_url,
-                headers={"X-Session-API-Key": self._session_key, "Accept": "application/json"},
+                headers={"X-Session-API-Key": session_key, "Accept": "application/json"},
                 timeout=httpx.Timeout(self.timeout_seconds, connect=min(self.timeout_seconds, 10.0)),
                 follow_redirects=False,
             )
+        elif session_key:
+            self._owned_client.headers["X-Session-API-Key"] = session_key
         return self._owned_client
 
     async def _json(
@@ -1284,7 +1327,9 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
         checks["aiat_tool_bridge_settings_key_pinned"] = settings_key.startswith(_OPENHANDS_MCP_SERVER_KEY_PREFIX)
         if not checks["aiat_tool_bridge_settings_key_pinned"]:
             blockers.append("OpenHands requires a disposable aiat-openhands-* MCP settings key")
-        checks["aiat_tool_bridge_signing_secret"] = bool(self.context.secrets.get("tool_secret"))
+        checks["aiat_tool_bridge_signing_secret"] = bool(
+            await _resolve_context_secret(self.context, "tool_secret")
+        )
         if not checks["aiat_tool_bridge_signing_secret"]:
             blockers.append("OpenHands requires an AIAT bridge signing secret from the secret boundary")
         configured_model = str(self.context.metadata.get("openhands_model_id") or "")
@@ -1420,7 +1465,7 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
             if not isinstance(headers, dict) or "X-AIAT-OpenHands-Grant" not in headers:
                 raise RuntimeError("preconfigured OpenHands MCP settings does not contain the AIAT grant header")
             raw_grant = headers["X-AIAT-OpenHands-Grant"]
-            signing_secret = str(self.context.secrets.get("tool_secret") or "")
+            signing_secret = await _resolve_context_secret(self.context, "tool_secret")
             grant = None
             # The pinned Agent Server intentionally masks secret-bearing
             # headers in GET /api/settings.  The certification controller has
@@ -1552,7 +1597,7 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
             )
             return
         issued_at = int(time.time())
-        signing_secret = str(self.context.secrets.get("tool_secret") or "")
+        signing_secret = await _resolve_context_secret(self.context, "tool_secret")
         grant = issue_openhands_tool_grant(
             signing_secret,
             worker_id=self.worker_id,
@@ -2070,7 +2115,10 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
         try:
             async with websockets.connect(ws_url) as socket:
                 self._diagnostic_for(request.run_id)["event_stream_status"] = "CONNECTED"
-                await socket.send(json.dumps({"type": "auth", "session_api_key": self._session_key}))
+                session_key = await _resolve_context_secret(
+                    self.context, "openhands_session_api_key", default=self._session_key
+                )
+                await socket.send(json.dumps({"type": "auth", "session_api_key": session_key}))
                 async for message in socket:
                     if request.run_id in self._stop_events:
                         break
@@ -2500,7 +2548,7 @@ class OpenHandsAgentServerAdapter(BaseWorkerAdapter):
         )
         await super().resume(request)
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt:
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt:
         conversation_id = self._conversation_by_run.get(request.run_id)
         if conversation_id:
             endpoint = "conversation_interrupt" if request.force else "conversation_pause"

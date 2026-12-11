@@ -1,0 +1,137 @@
+{
+  "boundaries": {
+    "external_runtime_model": "deterministic file worker session record (durable runtime analogue)",
+    "reconcile_semantics": "WorkerRunController.reconcile (controller.py:537) is a read-only runtime observation: it queries the durable binding, calls adapter.reconcile, records the observation on the binding, and never transitions canonical state. Canonical settlement after restart is an explicit orchestrator decision; this harness performs it once via controller.transition(expected=RUNNING) and probes that a repeat is a no-op.",
+    "redis_role": "stack parity with the Level-A compose profile; not on the controller/storage path"
+  },
+  "cleanup": {
+    "cleanup_verified": true,
+    "leftover_containers": [],
+    "prefix": "aiat-restart-recon-1d040e6545",
+    "workdir_removed": true
+  },
+  "containers": {
+    "ports": {
+      "postgres": 57225,
+      "redis": 47965
+    },
+    "postgres": "aiat-restart-recon-1d040e6545-pg",
+    "postgres_image": "pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b",
+    "redis": "aiat-restart-recon-1d040e6545-redis",
+    "redis_image": "redis:7.2-alpine@sha256:05a97a479bc73de66f087dc05b569010772880f778cc8671fa6b8aadee32e5c6"
+  },
+  "defects": [],
+  "finished_at": "2026-12-11T02:59:15.753086+00:00",
+  "prefix": "aiat-restart-recon-1d040e6545",
+  "reason": null,
+  "scenario": {
+    "artifact_sha256_before_kill": {
+      "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/report.json": "56b477ef7d728f315c287727b6e52c04ca7d7a456bdca10c668c19fd80a60ef5",
+      "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/worker.log": "fbde6791095ef938e8019cb57177f500ca7e9545432f990c3b3a95c1d157caaa"
+    },
+    "binding_before_kill": {
+      "attempt_count": 0,
+      "runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+      "runtime_type": "deterministic-file",
+      "status": "RUNNING"
+    },
+    "canonical_state_before_restart": "RUNNING",
+    "event_count_before_restart": 1,
+    "final": {
+      "artifact_sha256_after_phase2": {
+        "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/report.json": "56b477ef7d728f315c287727b6e52c04ca7d7a456bdca10c668c19fd80a60ef5",
+        "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/worker.log": "fbde6791095ef938e8019cb57177f500ca7e9545432f990c3b3a95c1d157caaa"
+      },
+      "binding_row_count": 1,
+      "binding_runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+      "binding_status": "SUCCEEDED",
+      "canonical_state": "SUCCEEDED",
+      "event_count": 1,
+      "result_artifact_uris": [
+        "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/report.json",
+        "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/worker.log"
+      ],
+      "session_artifact_uris": [
+        "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/report.json",
+        "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/worker.log"
+      ],
+      "session_execution_count": 1,
+      "session_sha256_after_phase2": "18258ea9d14d686d1415b50c1c518c725e07e6620c35b927cb37a7428542b8de",
+      "terminal_transition_count_running_to_succeeded": 1,
+      "transition_count": 5
+    },
+    "kill": {
+      "events_before_kill": [
+        {
+          "stage": "registered",
+          "worker_registry_id": "4457168d-7dab-48e1-b975-222194c416c3"
+        },
+        {
+          "execute_invocations": 1,
+          "runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+          "stage": "session_ready"
+        }
+      ],
+      "kill_signal": "SIGKILL",
+      "worker_exit_code": -9,
+      "worker_output_tail": "",
+      "worker_pid": 1227162
+    },
+    "migration_version": "0048_worker_run_retry_lineage",
+    "phase2": {
+      "events": [
+        {
+          "adapter_execute_invocations": 0,
+          "adapter_execute_invocations_after": 0,
+          "binding_runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+          "binding_status_before_settle_lookup": "SUCCEEDED",
+          "canonical_state_after_reconcile": "RUNNING",
+          "observed_details": {
+            "artifact_refs": [
+              {
+                "kind": "report",
+                "mime_type": "application/json",
+                "name": "report.json",
+                "sha256": "56b477ef7d728f315c287727b6e52c04ca7d7a456bdca10c668c19fd80a60ef5",
+                "size_bytes": 112,
+                "uri": "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/report.json"
+              },
+              {
+                "kind": "log",
+                "mime_type": "text/plain",
+                "name": "worker.log",
+                "sha256": "fbde6791095ef938e8019cb57177f500ca7e9545432f990c3b3a95c1d157caaa",
+                "size_bytes": 84,
+                "uri": "file-session://file-session-595192b8-d22b-4ec7-ab9f-fce0327effea/worker.log"
+              }
+            ],
+            "execution_count": 1,
+            "output": {
+              "fixture": true,
+              "outcome": "SUCCEEDED"
+            },
+            "session_present": true,
+            "source": "file_session"
+          },
+          "observed_runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+          "observed_status": "SUCCEEDED",
+          "observed_terminal": true,
+          "second_reconcile_runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+          "second_reconcile_status": "SUCCEEDED",
+          "settled_state": "SUCCEEDED",
+          "settlement_repeat_returned_none": true,
+          "stage": "phase2_done"
+        }
+      ],
+      "exit_code": 0,
+      "output_tail": ""
+    },
+    "run_id": "595192b8-d22b-4ec7-ab9f-fce0327effea",
+    "runtime_run_id": "file-session-595192b8-d22b-4ec7-ab9f-fce0327effea",
+    "session_sha256_before_kill": "18258ea9d14d686d1415b50c1c518c725e07e6620c35b927cb37a7428542b8de",
+    "transition_count_before_restart": 4
+  },
+  "schema_version": "aiat.worker-restart-reconciliation.v1",
+  "started_at": "2026-12-11T02:58:19.540423+00:00",
+  "status": "pass"
+}

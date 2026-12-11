@@ -15,11 +15,22 @@ from mas_core.worker_contract import (
     AdapterContext,
     ConformanceRunner,
     EventType,
+    SecretLeaseRef,
     WorkerCapabilities,
     WorkerRunController,
     WorkerRunRequest,
     WorkerToolResponse,
 )
+
+def _lease_kwargs(values: dict[str, str]) -> dict:
+    resolved = {f"lease/{name}": value for name, value in values.items()}
+    return {
+        "secret_leases": tuple(
+            SecretLeaseRef(lease_id=lease_id, purpose=lease_id.removeprefix("lease/"))
+            for lease_id in resolved
+        ),
+        "secret_resolver": lambda ref: resolved[ref.lease_id],
+    }
 from mas_core.worker_registry import runtime_adapters
 from mas_core.worker_registry.runtime_adapters import OCIAdapter, ProcessAdapter
 
@@ -300,7 +311,7 @@ def test_oci_process_command_is_networkless_mountless_and_receives_no_secrets() 
         worker_id=WORKER_REGISTRY_ID,
         sandbox_profile="trusted",
         trusted_worker=True,
-        context=AdapterContext(secrets={"provider_key": "must-not-enter-command"}),
+        context=AdapterContext(**_lease_kwargs({"provider_key": "must-not-enter-command"})),
         bidirectional_tool_protocol=True,
     )
 
@@ -309,7 +320,8 @@ def test_oci_process_command_is_networkless_mountless_and_receives_no_secrets() 
     assert "/var/run/docker.sock" not in adapter.command
     assert "must-not-enter-command" not in " ".join(adapter.command)
     assert adapter.environment == {}
-    assert adapter.context.secrets == {"provider_key": "must-not-enter-command"}
+    assert adapter.context.secret_lease("provider_key") is not None
+    assert "must-not-enter-command" not in repr(adapter.context)
     assert adapter.command[-1] == image
     assert adapter.command[0] == "docker"
 
@@ -327,7 +339,7 @@ async def test_oci_launcher_uses_resolved_cli_with_shell_free_argv_and_no_enviro
         lambda executable: str(docker_cli) if executable == "docker" else None,
     )
     monkeypatch.setenv("AIAT_PARENT_ENV_CANARY", "parent-value-must-not-leak")
-    context = AdapterContext(secrets={"tool_secret": "context-value-must-not-leak"})
+    context = AdapterContext(**_lease_kwargs({"tool_secret": "context-value-must-not-leak"}))
     adapter = OCIAdapter(
         "local.registry/aiat/worker@sha256:" + "b" * 64,
         worker_id=WORKER_REGISTRY_ID,

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib
+import inspect
 import json
 import logging
 import math
@@ -34,16 +35,17 @@ from mas_core.sandbox_policy import (
 from mas_core.worker_contract import (
     AdapterContext,
     BaseWorkerAdapter,
+    CancelReceipt,
     CancellationMode,
     CheckpointMode,
     EventType,
     MemoryMode,
     ModelMode,
     NativeWorkerAdapter,
+    SecretLeaseRef,
     StreamingMode,
     ToolMode,
     WorkerCancellation,
-    WorkerCancellationReceipt,
     WorkerCapabilities,
     WorkerError,
     WorkerEvent,
@@ -56,6 +58,7 @@ from mas_core.worker_contract import (
     WorkerToolRequest,
     WorkerToolResponse,
     WorkerUsage,
+    cancel_idempotency_key,
     issue_opencode_tool_grant,
 )
 from mas_core.worker_registry.firecracker import FirecrackerLaunchSpec
@@ -184,8 +187,61 @@ def _copy_explicit_process_environment(
             raise ValueError("process environment keys and values must be valid strings")
     return dict(environment)
 
+def _secret_lease_for(context: AdapterContext, *names: str) -> SecretLeaseRef | None:
+    for name in names:
+        lease = context.secret_lease(name)
+        if lease is not None:
+            return lease
+    return None
 
-def _process_secret_values(
+
+async def _resolve_context_secret(
+    context: AdapterContext, *names: str, default: str = ""
+) -> str:
+    """Resolve the first matching lease at the execution boundary."""
+
+    lease = _secret_lease_for(context, *names)
+    if lease is None:
+        return default
+    return await context.resolve_secret(lease)
+
+
+def _resolve_context_secret_sync(
+    context: AdapterContext, *names: str
+) -> str | None:
+    """Best-effort synchronous lease resolution for sync constructors.
+
+    Returns ``None`` when no lease exists, no resolver is configured, or
+    the resolver is asynchronous (callers must then resolve lazily in an
+    async execution-boundary method).
+    """
+
+    lease = _secret_lease_for(context, *names)
+    if lease is None or lease.is_expired() or context.secret_resolver is None:
+        return None
+    value = context.secret_resolver(lease)
+    if inspect.isawaitable(value):
+        close = getattr(value, "close", None)
+        if callable(close):
+            close()
+        return None
+    return str(value)
+
+
+def _stale_cancel_receipt(adapter: BaseWorkerAdapter, request: WorkerCancellation) -> CancelReceipt:
+    return CancelReceipt(
+        run_id=request.run_id,
+        accepted=False,
+        terminal=False,
+        runtime_status="RUNNING",
+        adapter_id=adapter.worker_id,
+        requested_at=request.requested_at,
+        idempotency_key=cancel_idempotency_key(request.run_id),
+        details={"reason": "stale attempt cancellation ignored"},
+    )
+
+
+async def _process_secret_values(
     environment: Mapping[str, str],
     context: AdapterContext,
 ) -> tuple[str, ...]:
@@ -196,9 +252,15 @@ def _process_secret_values(
         for key, value in environment.items()
         if value and _PROCESS_SECRET_KEY_RE.search(key)
     }
-    # ProcessAdapter never copies context.secrets into the child environment,
-    # but scrub compatible bootstrap values if a runtime echoes one back.
-    values.update(value for value in context.secrets.values() if value)
+    # ProcessAdapter never copies lease values into the child environment,
+    # but scrub resolved lease values if a runtime echoes one back.
+    for lease in context.secret_leases:
+        try:
+            value = await context.resolve_secret(lease)
+        except Exception:
+            continue
+        if value:
+            values.add(value)
     return tuple(sorted(values, key=len, reverse=True))
 
 
@@ -235,7 +297,7 @@ class ProcessAdapter(BaseWorkerAdapter):
     controller can deliver that response after normal grant checks and tool
     mediation. The default remains the legacy one-request/one-result mode.
     ``environment`` is an explicit child-environment allowlist.  It is never
-    merged with the parent environment or ``AdapterContext.secrets``.
+    merged with the parent environment or resolved secret leases.
     """
 
     runtime_type = "process"
@@ -359,7 +421,7 @@ class ProcessAdapter(BaseWorkerAdapter):
             env=dict(self.environment),
         )
         self._processes[request.run_id] = process
-        secret_values = _process_secret_values(self.environment, self.context)
+        secret_values = await _process_secret_values(self.environment, self.context)
         payload = json.dumps(request.model_dump(mode="json"), separators=(",", ":")) + "\n"
         cancellation_requested = request.run_id in self._cancel_requested
         if cancellation_requested:
@@ -590,15 +652,9 @@ class ProcessAdapter(BaseWorkerAdapter):
             await asyncio.gather(timeout_task, return_exceptions=True)
         await super().deliver_tool_response(response)
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt:
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt:
         if not self._cancellation_matches_active_attempt(request):
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
-                accepted=False,
-                terminal=False,
-                runtime_status="RUNNING",
-                details={"reason": "stale attempt cancellation ignored"},
-            )
+            return _stale_cancel_receipt(self, request)
         # Record intent before looking up the process.  This closes the
         # start/cancel race where the adapter has accepted a run but the
         # subprocess has not yet been created.
@@ -626,11 +682,15 @@ class ProcessAdapter(BaseWorkerAdapter):
                 await asyncio.wait_for(asyncio.shield(process.wait()), timeout=1.0)
             except TimeoutError:
                 return receipt
-            return WorkerCancellationReceipt(
+            return CancelReceipt(
                 run_id=request.run_id,
                 accepted=True,
                 terminal=True,
                 runtime_status="CANCELLED",
+                adapter_id=self.worker_id,
+                requested_at=request.requested_at,
+                idempotency_key=cancel_idempotency_key(request.run_id),
+                terminal_state="CANCELLED",
                 details={"signal": "TERM", "process_returncode": process.returncode},
             )
         return receipt
@@ -833,15 +893,9 @@ class HTTPAdapter(BaseWorkerAdapter):
             })
         return {"success": True, "output": data}
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt:
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt:
         if not self._cancellation_matches_active_attempt(request):
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
-                accepted=False,
-                terminal=False,
-                runtime_status="RUNNING",
-                details={"reason": "stale attempt cancellation ignored"},
-            )
+            return _stale_cancel_receipt(self, request)
         client = await self._get_client()
         endpoint = self.endpoints["cancel"].format(run_id=request.run_id)
         try:
@@ -916,15 +970,9 @@ class MCPAdapter(BaseWorkerAdapter):
             return final or {"success": True, "output": result}
         return result
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt:
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt:
         if not self._cancellation_matches_active_attempt(request):
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
-                accepted=False,
-                terminal=False,
-                runtime_status="RUNNING",
-                details={"reason": "stale attempt cancellation ignored"},
-            )
+            return _stale_cancel_receipt(self, request)
         await self.client.cancel(request.model_dump(mode="json"))
         return await super().cancel(request)
 
@@ -1440,6 +1488,18 @@ class GatewayWorkerAdapter(NativeWorkerAdapter):
     async def start(self, request: WorkerRunRequest) -> Any:
         """Start an owned gateway client before accepting the worker run."""
 
+        # Resolve the gateway credential at the execution boundary when the
+        # factory could not (async resolver); sync resolvers already
+        # populated the config at construction.
+        if self.context is not None and _secret_lease_for(
+            self.context, "llm_api_key", "LLM_API_KEY", "environment:llm_api_key", "environment:LLM_API_KEY"
+        ) is not None:
+            api_key = await _resolve_context_secret(
+                self.context, "llm_api_key", "LLM_API_KEY", "environment:llm_api_key", "environment:LLM_API_KEY"
+            )
+            config = getattr(self.gateway_client, "_config", None)
+            if config is not None and api_key:
+                config.api_key = api_key
         if self._owns_gateway_client and not self._gateway_started:
             starter = getattr(self.gateway_client, "start", None)
             if callable(starter):
@@ -2025,11 +2085,12 @@ class OpenCodeAdapter(HTTPAdapter):
         context.metadata.setdefault("opencode_runtime_workspace_root", "/workspace")
         # A literal password in adapter configuration is never accepted.  A
         # deployment injects this value through the secret boundary into the
-        # AdapterContext; tests may use the same explicit secret mapping.
-        username = str(context.secrets.get("opencode_username") or "opencode")
-        password = str(context.secrets.get("opencode_password") or "")
-        if not password:
+        # AdapterContext as a lease; it is resolved here (sync resolver) or
+        # lazily in _get_client at the execution boundary.
+        if _secret_lease_for(context, "opencode_password") is None:
             raise ValueError("OpenCode requires a password from the AIAT secret boundary")
+        username = _resolve_context_secret_sync(context, "opencode_username") or "opencode"
+        password = _resolve_context_secret_sync(context, "opencode_password") or ""
         self._auth_username = username
         self._auth_password = password
         self._session_by_run: dict[UUID, str] = {}
@@ -2061,7 +2122,7 @@ class OpenCodeAdapter(HTTPAdapter):
             timeout_seconds=float(kwargs.pop("timeout_seconds", 60.0)),
             **kwargs,
         )
-        if self._client is not None:
+        if self._client is not None and self._auth_password:
             # Even an injected transport (used by certification tests) must
             # carry the same native Basic Auth boundary as the owned client.
             self._client.auth = httpx.BasicAuth(self._auth_username, self._auth_password)
@@ -2073,10 +2134,19 @@ class OpenCodeAdapter(HTTPAdapter):
         return "[REDACTED]" if value else ""
 
     async def _get_client(self) -> httpx.AsyncClient:
+        username = await _resolve_context_secret(
+            self.context, "opencode_username", default=self._auth_username or "opencode"
+        )
+        password = await _resolve_context_secret(
+            self.context, "opencode_password", default=self._auth_password
+        )
+        self._auth_username, self._auth_password = username, password
+        if self._client is not None:
+            self._client.auth = httpx.BasicAuth(username, password)
         if self._client is None and self._owned_client is None:
             self._owned_client = httpx.AsyncClient(
                 base_url=self.base_url,
-                auth=httpx.BasicAuth(self._auth_username, self._auth_password),
+                auth=httpx.BasicAuth(username, password),
                 headers=self.headers,
                 timeout=httpx.Timeout(self.timeout_seconds, connect=min(self.timeout_seconds, 10.0)),
                 follow_redirects=False,
@@ -2317,7 +2387,7 @@ class OpenCodeAdapter(HTTPAdapter):
             # OpenCode, so its next request carries the newly issued grant
             # without changing the permission name pinned into the session.
             issued_at = int(time.time())
-            signing_secret = str(self.context.secrets.get("tool_secret") or "")
+            signing_secret = await _resolve_context_secret(self.context, "tool_secret")
             execution_claim_fence = request.execution_claim_fence
             grant = issue_opencode_tool_grant(
                 signing_secret,
@@ -2962,15 +3032,9 @@ class OpenCodeAdapter(HTTPAdapter):
         if response.status_code not in {200, 204, 404}:
             response.raise_for_status()
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt:
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt:
         if not self._cancellation_matches_active_attempt(request):
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
-                accepted=False,
-                terminal=False,
-                runtime_status="RUNNING",
-                details={"reason": "stale attempt cancellation ignored"},
-            )
+            return _stale_cancel_receipt(self, request)
         if self._terminal_status.get(request.run_id) is not None:
             return await BaseWorkerAdapter.cancel(self, request)
         # Publish cancellation intent before any network await so session
@@ -2979,11 +3043,14 @@ class OpenCodeAdapter(HTTPAdapter):
         self._cancelled.add(request.run_id)
         session_id = self._session_by_run.get(request.run_id) or request.runtime_run_id
         if session_id is not None and not re.fullmatch(r"ses[a-zA-Z0-9_-]+", session_id):
-            return WorkerCancellationReceipt(
+            return CancelReceipt(
                 run_id=request.run_id,
                 accepted=False,
                 terminal=False,
                 runtime_status="UNKNOWN",
+                adapter_id=self.worker_id,
+                requested_at=request.requested_at,
+                idempotency_key=cancel_idempotency_key(request.run_id),
                 details={"reason": "invalid OpenCode runtime binding for cancellation"},
             )
         if session_id:
@@ -3120,14 +3187,12 @@ def adapter_for_transport(
     if normalized in {"aiat_gateway", "gateway"}:
         from mas_core.llm_gateway.models import LLMConfig
 
-        context_secrets = context.secrets if context is not None else {}
-        api_key = (
-            context_secrets.get("llm_api_key")
-            or context_secrets.get("LLM_API_KEY")
-            or context_secrets.get("environment:llm_api_key")
-            or context_secrets.get("environment:LLM_API_KEY")
-            or ""
-        )
+        api_key = ""
+        if context is not None:
+            # Sync fast path; async resolvers defer to GatewayWorkerAdapter.start.
+            api_key = _resolve_context_secret_sync(
+                context, "llm_api_key", "LLM_API_KEY", "environment:llm_api_key", "environment:LLM_API_KEY"
+            ) or ""
         gateway_config = LLMConfig(
             gateway_url=str(config.get("gateway_url") or "http://litellm:4000"),
             default_model=str(config.get("default_model") or "auto"),

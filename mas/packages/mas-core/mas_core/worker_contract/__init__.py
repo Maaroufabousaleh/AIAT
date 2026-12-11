@@ -9,9 +9,13 @@ components.
 from .adapters import (
     AdapterContext,
     BaseWorkerAdapter,
+    CancelReceipt,
     NativeWorkerAdapter,
+    SecretLeaseRef,
     WorkerAdapter,
     WorkerStartCancelled,
+    cancel_idempotency_key,
+    normalize_cancel_receipt,
 )
 from .conformance import ConformanceReport, ConformanceRunner, ConformanceTestResult
 from .controller import (
@@ -84,7 +88,7 @@ __all__ = [
     "AdapterContext",
     "ArtifactKind",
     "BaseWorkerAdapter",
-    "CapabilityRequirement",
+    "CancelReceipt",
     "WorkerCapabilityRequirement",
     "CancellationMode",
     "CheckpointMode",
@@ -99,6 +103,7 @@ __all__ = [
     "ModelMode",
     "ModelProfileReference",
     "NativeWorkerAdapter",
+    "SecretLeaseRef",
     "ProtocolNegotiationError",
     "ProtocolNegotiationResult",
     "ProtocolVersion",
@@ -136,6 +141,8 @@ __all__ = [
     "WorkerUsage",
     "WorkspaceMode",
     "negotiate_protocol",
+    "cancel_idempotency_key",
+    "normalize_cancel_receipt",
     "issue_opencode_tool_grant",
     "verify_opencode_tool_grant",
 ]

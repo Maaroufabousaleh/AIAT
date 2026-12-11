@@ -25,6 +25,7 @@ from mas_core.sandbox_policy import canonical_sandbox_class
 from mas_core.worker_contract import (
     AdapterContext,
     ModelProfileReference,
+    SecretLeaseRef,
     WorkerCancellation,
     WorkerPause,
     WorkerResume,
@@ -703,10 +704,14 @@ async def certify(
     workspace_path = workspace or "/workspace/project"
     context = AdapterContext(
         workspace_path=workspace_path,
-        secrets={
+        secret_leases=(
+            SecretLeaseRef(lease_id="lease/openhands_session_api_key", purpose="openhands_session_api_key"),
+            SecretLeaseRef(lease_id="lease/tool_secret", purpose="tool_secret"),
+        ),
+        secret_resolver=lambda ref: {
             "openhands_session_api_key": os.environ["OPENHANDS_SESSION_API_KEY"],
             "tool_secret": os.environ["AIAT_TOOL_SECRET"],
-        },
+        }[ref.purpose],
         metadata={
             # The profile UUID is materialized by the disposable Agent Server
             # and supplied as a run-scoped workflow output.  It is not a

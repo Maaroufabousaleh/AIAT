@@ -29,6 +29,7 @@ from mas_core.worker_contract import (
     ConformanceRunner,
     EventType,
     NativeWorkerAdapter,
+    SecretLeaseRef,
     WorkerCancellation,
     WorkerCapabilities,
     WorkerEvent,
@@ -46,6 +47,16 @@ from mas_core.worker_contract.conformance import (
     DETERMINISTIC_FILE_CONFORMANCE_DECLARATION,
     attach_deterministic_file_conformance_case,
 )
+
+def _lease_kwargs(values: dict[str, str]) -> dict:
+    resolved = {f"lease/{name}": value for name, value in values.items()}
+    return {
+        "secret_leases": tuple(
+            SecretLeaseRef(lease_id=lease_id, purpose=lease_id.removeprefix("lease/"))
+            for lease_id in resolved
+        ),
+        "secret_resolver": lambda ref: resolved[ref.lease_id],
+    }
 from mas_core.worker_registry.runtime_adapters import (
     CrewAIAdapter,
     LangGraphAdapter,
@@ -137,10 +148,10 @@ def _opencode_adapter_for_test(
         worker_id=worker_id,
         client=client,
         context=AdapterContext(
-            secrets={
+            **_lease_kwargs({
                 "opencode_password": "test-password",
                 "tool_secret": "test-tool-secret",
-            }
+            })
         ),
     )
     return adapter, client
@@ -572,7 +583,7 @@ async def test_opencode_session_adapter_maps_live_lifecycle_and_basic_auth() -> 
         base_url="http://opencode.test",
         worker_id="opencode-test",
         client=client,
-        context=AdapterContext(secrets={"opencode_username": "aiat", "opencode_password": "test-password", "tool_secret": "test-tool-secret"}),
+        context=AdapterContext(**_lease_kwargs({"opencode_username": "aiat", "opencode_password": "test-password", "tool_secret": "test-tool-secret"})),
     )
     request = WorkerRunRequest(
         idempotency_key="opencode-session-test",
@@ -1100,7 +1111,7 @@ async def test_opencode_reconcile_uses_durable_session_after_adapter_restart() -
         base_url="http://opencode.test",
         worker_id="opencode-test",
         client=client,
-        context=AdapterContext(secrets={"opencode_password": "test-password"}),
+        context=AdapterContext(**_lease_kwargs({"opencode_password": "test-password"})),
     )
 
     try:
@@ -1170,10 +1181,10 @@ async def test_opencode_bridge_refreshes_expiring_grant_with_same_name() -> None
         worker_id="opencode-test",
         client=httpx.AsyncClient(base_url="http://opencode.test", transport=httpx.MockTransport(handler)),
         context=AdapterContext(
-            secrets={
+            **_lease_kwargs({
                 "opencode_password": "test-password",
                 "tool_secret": "test-tool-secret",
-            }
+            })
         ),
     )
     request = WorkerRunRequest(

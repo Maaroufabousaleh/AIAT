@@ -8,8 +8,19 @@ import json
 import httpx
 import pytest
 
-from mas_core.worker_contract import AdapterContext, WorkerRunRequest
+from mas_core.worker_contract import AdapterContext, SecretLeaseRef, WorkerRunRequest
 from mas_core.worker_registry.runtime_adapters import OpenCodeAdapter, OpenCodeInterfaceVerification
+
+
+def _lease_kwargs(values: dict[str, str]) -> dict:
+    resolved = {f"lease/{name}": value for name, value in values.items()}
+    return {
+        "secret_leases": tuple(
+            SecretLeaseRef(lease_id=lease_id, purpose=lease_id.removeprefix("lease/"))
+            for lease_id in resolved
+        ),
+        "secret_resolver": lambda ref: resolved[ref.lease_id],
+    }
 
 
 @pytest.mark.asyncio
@@ -62,7 +73,7 @@ async def test_opencode_task_template_markers_are_sent_as_plain_prompt_text() ->
         worker_id="opencode-prompt-boundary-test",
         client=client,
         context=AdapterContext(
-            secrets={"opencode_username": "aiat", "opencode_password": "test-password"}
+            **_lease_kwargs({"opencode_username": "aiat", "opencode_password": "test-password"})
         ),
     )
     request = WorkerRunRequest(

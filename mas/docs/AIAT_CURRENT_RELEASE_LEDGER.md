@@ -117,6 +117,41 @@ Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**
 the FAILED_UNREPRODUCIBLE scan sign-off; native host, Kata proof,
 provider dispatch, YouTrack ACTIVE, KMS/DR remain external).
 
+## Development wave 3 update — 2026-12-11
+
+Baseline `ca73acd1`. Verified this wave:
+
+- Secret-lease migration complete: `runtime_adapters.py`,
+  `openhands_agent_server_adapter.py`, orchestrator `main.py` secret
+  sites (5), and `openhands_live_certify.py` now use purpose-named
+  `SecretLeaseRef` leases resolved at the execution boundary;
+  `.secrets` raw-map usage is 0 in production paths (deprecated
+  accessor remains for compatibility). `CancelReceipt`/
+  `SecretLeaseRef` exported from `worker_contract/__init__.py`.
+  Slice tests pass with `-W error::DeprecationWarning` (mas-core
+  adapter/governance slices; orchestrator steward/artifact/dispatch
+  suites green).
+- Restart reconciliation proof (disposable Postgres/Redis, torn
+  down): WorkerRun killed mid-flight (SIGKILL) reconciles after
+  restart to exactly one terminal settlement with artifact/session
+  hashes unchanged (`provenance/worker_restart_reconciliation.json`
+  pass; `scripts/check_restart_reconciliation.py`).
+- Scanner rows (6 open, gate still blocked): AIAT-side mitigations
+  applied + test-pinned (snapshot path-join entrypoint disabled,
+  `XDG_STATE_HOME` pinned in `Dockerfile.opencode`); remaining
+  defects are upstream candidate source — remediation requires a
+  re-certification revision (new snapshot, image rebuild, re-scan).
+  No dispositions changed.
+- Static release ledger re-verified with supplied digest refs:
+  **61 pass / 0 fail / 3 not-in-scope**, pending evidence now 3
+  (`coding_worker`, `tester`, `aiat_deterministic_file_worker`
+  security_scan_status — same human-gated FAILED_UNREPRODUCIBLE
+  sign-off family). Note: static image_provenance depends on
+  `*_IMAGE_REF` env supply; OMNIROUTE/LITELLM digest pins added to
+  the untracked dev `mas/infra/compose/.env`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
