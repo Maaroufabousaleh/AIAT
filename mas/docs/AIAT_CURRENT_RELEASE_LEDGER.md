@@ -391,6 +391,25 @@ evidence + bounded tool timeout. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 13 update — 2026-12-11
+
+Baseline `40fc45f0`. Evidence run (tool-service logs captured):
+the `workspace_pytest` call never becomes a tool-service effect
+(only the earlier `opencode.workspace_write` persisted); stall
+is deterministic at fixture-call 42 across runs (rate collapses
+to ~130s/call after call 36 — retry-like). Timeout audit: tool
+path is bounded throughout (`_run_sandboxed_process(timeout=30)`,
+MCP tool-call 60s, adapter poll bounded by request timeout) — no
+unbounded await. Two candidates: (1) driver race — dispatch
+`timeout_seconds` equals the 1200s poll budget, so even a
+timeout settlement is unobservable; (2) MCP tool-bridge delivery
+of `workspace_pytest` after the first write (needs request-level
+tool logging), or fixture-script exhaustion at call 42. No
+product code changed this wave. Evidence:
+`provenance/level_a_vertical_e2e_wave13.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

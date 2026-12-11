@@ -2527,7 +2527,7 @@ def run_profile(
                 log_excerpt = ""
                 try:
                     logs = _run(
-                        base + ["logs", "--tail", "1000", "orchestrator-api", "worker-host"],
+                        base + ["logs", "--tail", "1000", "orchestrator-api", "worker-host", "tool-service"],
                         env=env,
                         timeout=60,
                         check=False,
@@ -2549,6 +2549,9 @@ def run_profile(
                                 "binding",
                                 "reservation",
                                 "claim",
+                                "sandbox",
+                                "pytest",
+                                "session",
                                 "host_",
                                 "rejected",
                             )
