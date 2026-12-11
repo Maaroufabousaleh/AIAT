@@ -11,7 +11,34 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
+import warnings
 from typing import TYPE_CHECKING, Any
+
+# Deprecation-window removal criteria (deprecate -> proof -> delete):
+# remove create_adapter, ExternalWorkerAdapter, ForkedWorkerAdapter and
+# _load_external_class once the inventory AST proof in
+# mas/scripts/check_runtime_adapter_inventory.py and
+# test_legacy_factory_has_no_indexed_service_caller shows zero production
+# callers outside this module for a full deprecation window, and
+# manifest-driven construction (autogen/letta/microsoft/wrapper/fork) is
+# served by runtime_adapters / direct constructors. Do not add new callers.
+FACTORY_REMOVAL_CRITERIA = (
+    "will be removed after the deprecation window once the zero-caller AST "
+    "proof (check_runtime_adapter_inventory.py / "
+    "test_legacy_factory_has_no_indexed_service_caller) shows no production "
+    "callers outside adapter_factory.py and manifest-driven construction is "
+    "served by runtime_adapters / direct constructors; do not add new callers"
+)
+
+
+def _warn_factory_deprecated(entrypoint: str) -> None:
+    warnings.warn(
+        f"{entrypoint} is deprecated and {FACTORY_REMOVAL_CRITERIA}.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,6 +84,7 @@ def create_adapter(
     AgentBase or Epsilon runtime adapter
         Instantiated agent ready for use.
     """
+    _warn_factory_deprecated("create_adapter")
     mode = manifest.integration.isolation_mode
     entrypoint = manifest.integration.adapter_entrypoint
 
@@ -161,6 +189,7 @@ def _load_external_class(module_path: str, mirror_path: Path) -> type:
     Supports dotted module paths like 'foo.bar.baz' → foo/bar/baz.py or
     foo/bar/baz/__init__.py.
     """
+    _warn_factory_deprecated("_load_external_class")
     import importlib.util
 
     parts = module_path.rsplit(".", 1)
@@ -231,6 +260,7 @@ class ExternalWorkerAdapter:
         mirror_path: Path,
         **kwargs: Any,
     ) -> None:
+        _warn_factory_deprecated("ExternalWorkerAdapter")
         self.manifest = manifest
         self.config = config
         self.mirror_path = mirror_path
@@ -315,6 +345,7 @@ class ForkedWorkerAdapter(ExternalWorkerAdapter):
         patch_config: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        _warn_factory_deprecated("ForkedWorkerAdapter")
         super().__init__(**kwargs)
         self._patch_config = patch_config or {}
         self._patches_applied: list[str] = []

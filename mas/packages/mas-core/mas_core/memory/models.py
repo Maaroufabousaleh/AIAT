@@ -1819,6 +1819,7 @@ worker_artifacts = sa.Table(
     sa.Column("trace_id", sa.Text()),
     sa.Column("span_id", sa.Text()),
     sa.Column("created_at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False),
+    sa.UniqueConstraint("run_id", "uri", "sha256", name="uq_worker_artifact_run_uri_sha256")
 )
 
 worker_usage_records = sa.Table(
@@ -1837,6 +1838,7 @@ worker_usage_records = sa.Table(
     sa.Column("trace_id", sa.Text()),
     sa.Column("span_id", sa.Text()),
     sa.Column("created_at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False),
+    sa.UniqueConstraint("run_id", name="uq_worker_usage_run_id")
 )
 
 hiring_pipeline_stages = sa.Table(

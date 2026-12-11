@@ -145,6 +145,24 @@ def test_machine_readable_inventory_preserves_current_legacy_reachability() -> N
 
     factory = modules["mas/packages/mas-core/mas_core/worker_registry/adapter_factory.py"]
     assert factory["exists"] is True
+    assert factory["disposition"] == "deprecated_window"
+    assert factory["entrypoints"] == [
+        "create_adapter",
+        "ExternalWorkerAdapter",
+        "ForkedWorkerAdapter",
+        "_load_external_class",
+    ]
+    assert "zero-caller AST" in factory["removal_criteria"]
+    assert any(
+        "zero-caller AST proof" in obligation
+        for obligation in factory["proof_obligations"]
+    )
+    factory_source = (
+        MAS_ROOT / "packages/mas-core/mas_core/worker_registry/adapter_factory.py"
+    ).read_text(encoding="utf-8")
+    assert "DeprecationWarning" in factory_source
+    for entrypoint in factory["entrypoints"]:
+        assert f'_warn_factory_deprecated("{entrypoint}")' in factory_source
     # The package initializer has only a descriptive module-list entry; the
     # existing AST characterization above is the assertion for no production
     # ``create_adapter()`` caller.

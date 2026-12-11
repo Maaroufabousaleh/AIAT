@@ -14509,6 +14509,90 @@ class AgentStorage:
                 )
         return values
 
+    async def create_worker_artifact_idempotent(
+        self,
+        *,
+        run_id: UUID,
+        artifact_id: int | None,
+        kind: str,
+        uri: str,
+        sha256: str,
+        size_bytes: int | None,
+        metadata: dict[str, Any] | None = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert-or-return-existing for one declared run artifact.
+
+        Race-safe via the ``(run_id, uri, sha256)`` unique constraint:
+        concurrent replays serialize on the index, exactly one row is
+        stored, and every caller returns that row.  The trace span is
+        recorded only when this call actually inserted the row.
+        """
+        uri = uri.strip()
+        sha256 = sha256.strip().lower()
+        trace_id = trace_id or current_trace_id()
+        effective_span_id = (span_id or current_span_id() or new_span_id()) if trace_id else span_id
+        created_at_value = datetime.now(tz=UTC)
+        values = {
+            "id": uuid4(),
+            "run_id": run_id,
+            "artifact_id": artifact_id,
+            "kind": kind,
+            "uri": uri,
+            "sha256": sha256,
+            "size_bytes": size_bytes,
+            "metadata": metadata or {},
+            "trace_id": trace_id,
+            "span_id": effective_span_id,
+            "created_at": created_at_value,
+        }
+        async with self.engine.begin() as conn:
+            stmt = (
+                pg_insert(t.worker_artifacts)
+                .values(**values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        t.worker_artifacts.c.run_id,
+                        t.worker_artifacts.c.uri,
+                        t.worker_artifacts.c.sha256,
+                    ]
+                )
+                .returning(t.worker_artifacts)
+            )
+            row = await self._mapping_first(await conn.execute(stmt))
+            if row is None:
+                existing = (
+                    await conn.execute(
+                        t.worker_artifacts.select().where(
+                            sa.and_(
+                                t.worker_artifacts.c.run_id == run_id,
+                                t.worker_artifacts.c.uri == uri,
+                                t.worker_artifacts.c.sha256 == sha256,
+                            )
+                        )
+                    )
+                ).mappings().first()
+                return dict(existing) if existing is not None else values
+            if trace_id:
+                await self._insert_native_trace_span_tx(
+                    conn,
+                    trace_id=trace_id,
+                    span_id=new_span_id(),
+                    parent_span_id=effective_span_id,
+                    source_kind="audit",
+                    operation=f"artifact.{kind}",
+                    service="worker_evidence",
+                    status="success",
+                    started_at=created_at_value,
+                    ended_at=created_at_value,
+                    attributes={
+                        "kind": kind,
+                        "size_bytes": size_bytes or 0,
+                    },
+                )
+        return dict(row)
+
     async def list_worker_artifacts(self, run_id: UUID, *, limit: int = 1_000) -> list[dict[str, Any]]:
         q = (
             t.worker_artifacts.select()
@@ -14548,6 +14632,58 @@ class AgentStorage:
                     },
                 )
         return values
+
+    async def create_worker_usage_idempotent(self, *, run_id: UUID, usage: dict[str, Any]) -> dict[str, Any]:
+        """Insert-or-return-existing for the run's single usage record.
+
+        Race-safe via the ``(run_id)`` unique constraint: concurrent
+        replays serialize on the index, exactly one row is stored, and
+        every caller returns that row (a replay carrying different totals
+        returns the stored row unchanged).  The trace span is recorded
+        only when this call actually inserted the row.
+        """
+        trace_id = usage.get("trace_id") or current_trace_id()
+        effective_span_id = (usage.get("span_id") or current_span_id() or new_span_id()) if trace_id else usage.get("span_id")
+        created_at_value = datetime.now(tz=UTC)
+        values = {"id": uuid4(), "run_id": run_id, "prompt_tokens": usage.get("prompt_tokens", 0), "completion_tokens": usage.get("completion_tokens", 0), "total_tokens": usage.get("total_tokens", 0), "cost_usd": usage.get("cost_usd", 0), "duration_ms": usage.get("duration_ms", 0), "resource_json": usage.get("resource_json") or {}, "provider_id": usage.get("provider_id"), "exact_model_id": usage.get("exact_model_id"), "trace_id": trace_id, "span_id": effective_span_id, "created_at": created_at_value}
+        async with self.engine.begin() as conn:
+            stmt = (
+                pg_insert(t.worker_usage_records)
+                .values(**values)
+                .on_conflict_do_nothing(index_elements=[t.worker_usage_records.c.run_id])
+                .returning(t.worker_usage_records)
+            )
+            row = await self._mapping_first(await conn.execute(stmt))
+            if row is None:
+                existing = (
+                    await conn.execute(
+                        t.worker_usage_records.select().where(
+                            t.worker_usage_records.c.run_id == run_id
+                        )
+                    )
+                ).mappings().first()
+                return dict(existing) if existing is not None else values
+            if trace_id:
+                duration_ms = usage.get("duration_ms") or 0
+                await self._insert_native_trace_span_tx(
+                    conn,
+                    trace_id=trace_id,
+                    span_id=new_span_id(),
+                    parent_span_id=effective_span_id,
+                    source_kind="model",
+                    operation=usage.get("exact_model_id") or "worker.model",
+                    service="worker_evidence",
+                    status="success",
+                    started_at=created_at_value - timedelta(milliseconds=float(duration_ms or 0)),
+                    ended_at=created_at_value,
+                    duration_ms=duration_ms,
+                    attributes={
+                        "run_id": str(run_id),
+                        "prompt_tokens": usage.get("prompt_tokens", 0),
+                        "completion_tokens": usage.get("completion_tokens", 0),
+                    },
+                )
+        return dict(row)
 
     async def list_worker_usage(self, run_id: UUID, *, limit: int = 1_000) -> list[dict[str, Any]]:
         q = (

@@ -177,6 +177,44 @@ Baseline `6c1603b7`. Verified this wave:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 5 update — 2026-12-11
+
+Baseline `ccdff9df`. Verified this wave:
+
+- Migration `0049_worker_evidence_idempotency`: unique
+  `(run_id, uri, sha256)` for worker artifacts and `(run_id)` for
+  usage records; pre-existing duplicates archived to
+  `*_duplicate_archive` tables (never silently dropped), kept row =
+  earliest `(created_at, id)`. `create_*_idempotent` storage APIs
+  (ON CONFLICT race-safe) + reconciler `APPEND_EVIDENCE` action
+  backfills only run-declared refs. Disposable-PG verified:
+  sequential/concurrent replay single-row, migration up/down/up
+  clean, single alembic head. 20 checker head pins updated to 0049.
+  NOTE: live deploy DB still at 0045 — applying 0046–0049 requires
+  the supervised deploy-update window.
+- adapter_factory deprecation window opened: warnings on all factory
+  entrypoints, inventory disposition `deprecated_window` with
+  removal criteria (zero-caller AST proof + elapsed window). No
+  behavior change; manifest modes still construct.
+- Deploy credential defect repaired (live stack): deploy
+  `ROUTER_SECRET` ≠ `AGENT_TOKEN_SECRET` made every
+  orchestrator→router publish fail 401 "Invalid publisher
+  credential" (CEO chat broken on deploy). Aligned secrets
+  (deploy `.env` ROUTER_SECRET := AGENT_TOKEN_SECRET value; shared
+  `mas/infra/compose/.env` aligned likewise — compose interpolation
+  sources these from shell/project env, operators must export the
+  aligned pair at launch), recreated orchestrator + message-router.
+  Verified: `POST /ceo/message` 200 with entry_id, zero 401s;
+  **hiring-board spec passes end-to-end on deploy (21s)** —
+  candidate evaluation (GitHub clone via deploy egress) + CEO
+  approval leg both complete. Both previously-remaining Playwright
+  failures (hiring-board, user-journeys) are now closed: hiring by
+  this repair, user-journeys by the wave-2 spec scoping fix.
+  Deploy `.env` backup retained at `.env.bak-wave5` (roll back by
+  restoring it and recreating the two services together).
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

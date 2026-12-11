@@ -32,7 +32,33 @@ MODULES: tuple[dict[str, Any], ...] = (
         "family": "legacy",
         "classes": ("ExternalWorkerAdapter", "ForkedWorkerAdapter"),
         "module_names": ("adapter_factory",),
-        "disposition": "deprecate_after_dependency_proof",
+        "disposition": "deprecated_window",
+        "entrypoints": (
+            "create_adapter",
+            "ExternalWorkerAdapter",
+            "ForkedWorkerAdapter",
+            "_load_external_class",
+        ),
+        "removal_criteria": (
+            "Remove only after the deprecation window once the zero-caller AST "
+            "proof shows no production create_adapter/ExternalWorkerAdapter/"
+            "ForkedWorkerAdapter/_load_external_class callers outside "
+            "adapter_factory.py and manifest-driven autogen/letta/microsoft/"
+            "wrapper/fork construction is served by runtime_adapters / "
+            "direct constructors; do not add new callers."
+        ),
+        "proof_obligations": (
+            "zero-caller AST proof: no production create_adapter call "
+            "(test_legacy_factory_has_no_indexed_service_caller; AST scan in "
+            "this script's _ast_reference_facts over mas_core production roots)",
+            "no production ExternalWorkerAdapter/ForkedWorkerAdapter/"
+            "_load_external_class references outside adapter_factory.py",
+            "DeprecationWarning asserted on create_adapter and "
+            "ExternalWorkerAdapter construction in test_external_worker_adapter.py",
+            "manifest-driven autogen/letta/microsoft/wrapper/fork modes still "
+            "construct via create_adapter during the window (no behavior change)",
+            "deprecation window elapsed with no new production factory callers",
+        ),
     },
     {
         "path": "mas/packages/mas-core/mas_core/worker_registry/langgraph_adapter.py",
@@ -294,6 +320,9 @@ def build_report() -> dict[str, Any]:
                 "family": spec["family"],
                 "classes": list(spec["classes"]),
                 "disposition": spec["disposition"],
+                "entrypoints": list(spec.get("entrypoints", ())),
+                "removal_criteria": spec.get("removal_criteria", ""),
+                "proof_obligations": list(spec.get("proof_obligations", ())),
                 "exists": (REPOSITORY_ROOT / module_path).is_file(),
                 "production_reference_paths": _paths("production_reference")
                 + _paths("production_dynamic_or_factory_reference"),

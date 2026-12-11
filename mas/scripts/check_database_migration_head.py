@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 MAS_ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = MAS_ROOT / "migrations" / "versions"
-EXPECTED_MIGRATION_HEAD = "0048_worker_run_retry_lineage"
+EXPECTED_MIGRATION_HEAD = "0049_worker_evidence_idempotency"
 CHECK_SCHEMA = "aiat.database-migration-head-check.v1"
 
 

@@ -185,6 +185,44 @@ class FakeSettlementStorage:
     ) -> list[dict[str, Any]]:
         return [dict(u) for u in self.usage.get(run_id, [])[:limit]]
 
+    async def create_worker_artifact_idempotent(
+        self,
+        *,
+        run_id: UUID,
+        artifact_id: int | None,
+        kind: str,
+        uri: str,
+        sha256: str,
+        size_bytes: int | None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append(("create_worker_artifact_idempotent", run_id, sha256))
+        rows = self.artifacts.setdefault(run_id, [])
+        for row in rows:
+            if row.get("uri") == uri and row.get("sha256") == sha256:
+                return dict(row)
+        stored = {
+            "sha256": sha256,
+            "uri": uri,
+            "kind": kind,
+            "size_bytes": size_bytes,
+            "metadata": dict(metadata or {}),
+            "artifact_id": artifact_id,
+        }
+        rows.append(stored)
+        return dict(stored)
+
+    async def create_worker_usage_idempotent(
+        self, *, run_id: UUID, usage: dict[str, Any]
+    ) -> dict[str, Any]:
+        self.calls.append(("create_worker_usage_idempotent", run_id))
+        rows = self.usage.setdefault(run_id, [])
+        if rows:
+            return dict(rows[0])
+        stored = dict(usage)
+        rows.append(stored)
+        return dict(stored)
+
     async def get_reservation(
         self, reservation_id: UUID
     ) -> dict[str, Any] | None:
@@ -349,7 +387,7 @@ async def test_terminal_run_with_complete_evidence_releases_binding() -> None:
     assert storage.reservations[reservation_id]["state"] == "RELEASED"
 
 
-async def test_missing_declared_artifact_blocks_settlement() -> None:
+async def test_missing_declared_artifact_is_appended_then_settled_next_pass() -> None:
     storage = FakeSettlementStorage()
     run_id, binding_id, reservation_id = storage.add_pair(
         run_state="SUCCEEDED",
@@ -358,22 +396,34 @@ async def test_missing_declared_artifact_blocks_settlement() -> None:
         reservation_state="COMMITTED",
     )
     storage.record_evidence(run_id, artifact_shas=("a" * 64,), usage_rows=1)
+    reconciler = _reconciler(storage)
 
-    report = await _reconciler(storage).reconcile(apply=True)
+    report = await reconciler.reconcile(apply=True)
 
     finding = report.findings[0]
     assert finding.classification is SettlementClassification.PARTIAL_ARTIFACT_MISSING
-    assert finding.action is SettlementAction.NONE
+    assert finding.action is SettlementAction.APPEND_EVIDENCE
+    assert finding.applied is True
     assert finding.missing_artifact_refs == ("b" * 64,)
     assert finding.expected_artifacts == 2
     assert finding.recorded_artifacts == 1
-    # Evidence is never invented and capacity is not freed over the gap.
+    # Only the declared missing ref was appended; capacity is not freed
+    # over the gap in the same pass.
+    assert [a["sha256"] for a in storage.artifacts[run_id]] == ["a" * 64, "b" * 64]
     assert storage.bindings[binding_id]["state"] == "COMMITTED"
     assert storage.reservations[reservation_id]["state"] == "COMMITTED"
-    assert storage.calls == []
+    assert storage.calls == [
+        ("create_worker_artifact_idempotent", run_id, "b" * 64)
+    ]
+
+    second = await reconciler.reconcile(apply=True)
+    assert second.findings[0].action is SettlementAction.RELEASE_BINDING
+    assert second.findings[0].applied is True
+    assert storage.bindings[binding_id]["state"] == "RELEASED"
+    assert storage.reservations[reservation_id]["state"] == "RELEASED"
 
 
-async def test_unrecorded_usage_blocks_settlement() -> None:
+async def test_unrecorded_usage_is_appended_then_settled_next_pass() -> None:
     storage = FakeSettlementStorage()
     run_id, binding_id, _ = storage.add_pair(
         run_state="SUCCEEDED",
@@ -382,16 +432,29 @@ async def test_unrecorded_usage_blocks_settlement() -> None:
         reservation_state="COMMITTED",
     )
     storage.record_evidence(run_id, artifact_shas=("a" * 64,), usage_rows=0)
+    reconciler = _reconciler(storage)
 
-    report = await _reconciler(storage).reconcile(apply=True)
+    report = await reconciler.reconcile(apply=True)
 
     finding = report.findings[0]
     assert finding.classification is SettlementClassification.USAGE_UNRECORDED
-    assert finding.action is SettlementAction.NONE
+    assert finding.action is SettlementAction.APPEND_EVIDENCE
+    assert finding.applied is True
     assert finding.usage_expected is True
     assert finding.usage_recorded is False
+    # The declared usage -- and nothing else -- was appended; settlement
+    # is deferred to a later pass.
+    assert len(storage.usage[run_id]) == 1
+    assert storage.usage[run_id][0]["prompt_tokens"] == 3
+    assert storage.usage[run_id][0]["completion_tokens"] == 4
+    assert storage.usage[run_id][0]["total_tokens"] == 7
     assert storage.bindings[binding_id]["state"] == "COMMITTED"
-    assert storage.calls == []
+    assert storage.calls == [("create_worker_usage_idempotent", run_id)]
+
+    second = await reconciler.reconcile(apply=True)
+    assert second.findings[0].action is SettlementAction.RELEASE_BINDING
+    assert second.findings[0].applied is True
+    assert storage.bindings[binding_id]["state"] == "RELEASED"
 
 
 async def test_binding_for_missing_run_is_orphaned_and_released() -> None:
@@ -587,21 +650,22 @@ async def test_apply_is_idempotent_across_mixed_batch() -> None:
     reconciler = _reconciler(storage)
 
     first = await reconciler.reconcile(apply=True)
-    assert first.applied_count == 4
+    # Four settlements plus the evidence append for the blocked unit.
+    assert first.applied_count == 5
     assert first.counts[SettlementClassification.PARTIAL_ARTIFACT_MISSING.value] == 1
-    calls_after_first = list(storage.calls)
+    assert [a["sha256"] for a in storage.artifacts[blocked_run]] == ["b" * 64]
 
+    # Second pass: evidence is complete, so the formerly blocked unit is
+    # settled by the terminal-run release and nothing is appended again.
     second = await reconciler.reconcile(apply=True)
-    assert second.applied_count == 0
-    assert second.settleable_count == 0
-    assert storage.calls == calls_after_first
-    # The evidence-blocked unit remains visible and untouched on every run.
-    remaining = [
-        f
-        for f in second.findings
-        if f.classification is SettlementClassification.PARTIAL_ARTIFACT_MISSING
-    ]
-    assert len(remaining) == 1
+    assert second.applied_count == 1
+    assert second.counts[SettlementClassification.PARTIAL_ARTIFACT_MISSING.value] == 0
+    calls_after_second = list(storage.calls)
+
+    third = await reconciler.reconcile(apply=True)
+    assert third.applied_count == 0
+    assert third.settleable_count == 0
+    assert storage.calls == calls_after_second
 
 
 async def test_batch_is_bounded_and_validated() -> None:
@@ -693,3 +757,96 @@ async def test_expire_generation_mismatch_surfaces_per_finding_and_batch_continu
     assert storage.bindings[expired_binding_id]["state"] == "ASSIGNED"
     assert second.applied is True
     assert storage.bindings[released_binding_id]["state"] == "RELEASED"
+
+
+async def test_missing_evidence_dry_run_appends_nothing() -> None:
+    storage = FakeSettlementStorage()
+    run_id, binding_id, _ = storage.add_pair(
+        run_state="SUCCEEDED",
+        result=_result(shas=("a" * 64,), usage=True),
+        binding_state="COMMITTED",
+        reservation_state="COMMITTED",
+    )
+    storage.record_evidence(run_id, artifact_shas=(), usage_rows=0)
+    before = storage.snapshot()
+
+    report = await _reconciler(storage).reconcile()  # dry-run is the default
+
+    finding = report.findings[0]
+    assert finding.classification is SettlementClassification.PARTIAL_ARTIFACT_MISSING
+    assert finding.action is SettlementAction.APPEND_EVIDENCE
+    assert finding.applied is False
+    assert report.settleable_count == 1
+    assert storage.calls == []
+    assert storage.snapshot() == before
+    assert storage.bindings[binding_id]["state"] == "COMMITTED"
+
+
+async def test_unbackfillable_declared_artifact_stays_report_only() -> None:
+    storage = FakeSettlementStorage()
+    run_id, binding_id, _ = storage.add_pair(
+        run_state="SUCCEEDED",
+        result={"artifacts": [{"sha256": "not-a-digest", "uri": "file:///out/x.txt"}]},
+        binding_state="COMMITTED",
+        reservation_state="COMMITTED",
+    )
+    storage.record_evidence(run_id, artifact_shas=(), usage_rows=0)
+
+    report = await _reconciler(storage).reconcile(apply=True)
+
+    finding = report.findings[0]
+    assert finding.classification is SettlementClassification.PARTIAL_ARTIFACT_MISSING
+    assert finding.action is SettlementAction.NONE
+    assert finding.applied is False
+    assert "sha256" in finding.detail
+    # Nothing invented, nothing settled.
+    assert storage.artifacts[run_id] == []
+    assert storage.bindings[binding_id]["state"] == "COMMITTED"
+    assert storage.calls == []
+
+
+async def test_backfill_copies_only_declared_values() -> None:
+    storage = FakeSettlementStorage()
+    declared_artifact = {
+        "sha256": "C" * 64,
+        "uri": "file:///out/report.txt",
+        "kind": "report",
+        "size_bytes": 123,
+        "metadata": {"source": "fixture"},
+    }
+    run_id, _, _ = storage.add_pair(
+        run_state="SUCCEEDED",
+        result={
+            "artifacts": [declared_artifact],
+            "usage": {
+                "prompt_tokens": 5,
+                "completion_tokens": 6,
+                "total_tokens": 11,
+                "provider": "fixture-provider",
+                "exact_model_id": "fixture-model",
+                "cpu_seconds": 1.5,
+            },
+        },
+        binding_state="COMMITTED",
+        reservation_state="COMMITTED",
+    )
+    storage.record_evidence(run_id, artifact_shas=(), usage_rows=0)
+
+    report = await _reconciler(storage).reconcile(apply=True)
+
+    finding = report.findings[0]
+    assert finding.action is SettlementAction.APPEND_EVIDENCE
+    assert finding.applied is True
+    (stored_artifact,) = storage.artifacts[run_id]
+    # sha matches the declared digest (normalized to the stored lower-case
+    # form); kind/size/metadata pass through exactly as declared.
+    assert stored_artifact["sha256"] == "c" * 64
+    assert stored_artifact["uri"] == "file:///out/report.txt"
+    assert stored_artifact["kind"] == "report"
+    assert stored_artifact["size_bytes"] == 123
+    assert stored_artifact["metadata"] == {"source": "fixture"}
+    (stored_usage,) = storage.usage[run_id]
+    assert stored_usage["provider_id"] == "fixture-provider"
+    assert stored_usage["exact_model_id"] == "fixture-model"
+    assert stored_usage["resource_json"] == {"cpu_seconds": 1.5}
+    assert stored_usage["total_tokens"] == 11

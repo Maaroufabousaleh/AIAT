@@ -15,15 +15,20 @@ backed by durable evidence:
 * expired ``RESERVED`` leases expired through the fenced per-reservation
   expiry, then their ``ASSIGNED`` bindings released.
 
-It never invents artifacts or usage: when a terminal run's persisted result
-declares artifacts/usage that are not recorded, the finding is reported and
-left untouched for an explicit repair decision, because
-``create_worker_artifact``/``create_worker_usage`` are plain inserts with no
-idempotency key.  Dry-run is the default; ``apply=False`` mutates nothing.
+Missing declared evidence is backfilled, never invented: when a terminal
+run's persisted result declares artifacts/usage that are not recorded, the
+``apply`` path appends exactly those declared refs through the idempotent
+``create_worker_artifact_idempotent``/``create_worker_usage_idempotent``
+inserts (unique on ``(run_id, uri, sha256)`` / ``(run_id)``), and the
+binding/reservation settlement is deferred to a later pass once a fresh
+scan sees the evidence complete.  A declared ref without a valid sha256
+and URI cannot be backfilled without inventing content, so it stays
+report-only.  Dry-run is the default; ``apply=False`` mutates nothing.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -70,6 +75,7 @@ class SettlementAction(StrEnum):
     RELEASE_RESERVATION = "release-reservation"
     EXPIRE_RESERVATION = "expire-reservation"
     EXPIRE_AND_RELEASE_BINDING = "expire-and-release-binding"
+    APPEND_EVIDENCE = "append-evidence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +199,22 @@ class SettlementStoragePort(Protocol):
         self, run_id: UUID, *, limit: int
     ) -> list[Mapping[str, Any]]: ...
 
+    async def create_worker_artifact_idempotent(
+        self,
+        *,
+        run_id: UUID,
+        artifact_id: int | None,
+        kind: str,
+        uri: str,
+        sha256: str,
+        size_bytes: int | None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Mapping[str, Any]: ...
+
+    async def create_worker_usage_idempotent(
+        self, *, run_id: UUID, usage: dict[str, Any]
+    ) -> Mapping[str, Any]: ...
+
     async def get_reservation(
         self, reservation_id: UUID
     ) -> Mapping[str, Any] | None: ...
@@ -272,13 +294,18 @@ def _evidence_snapshot(
     run: Mapping[str, Any] | None,
     artifacts: list[Mapping[str, Any]],
     usage: list[Mapping[str, Any]],
-) -> tuple[int, int, tuple[str, ...], bool, bool]:
-    """Compare result-declared evidence with durable rows.  Read-only."""
+) -> tuple[int, int, tuple[str, ...], bool, bool, tuple[Mapping[str, Any], ...]]:
+    """Compare result-declared evidence with durable rows.  Read-only.
+
+    Also returns the declared artifact entries that are missing durable
+    rows, so classification can tell backfillable refs (valid sha256 +
+    URI) from refs that could only be appended by inventing content.
+    """
     if run is None or str(run.get("state") or "") not in _EVIDENCE_RUN_STATES:
-        return 0, 0, (), False, False
+        return 0, 0, (), False, False, ()
     result = run.get("result_json")
     if not isinstance(result, Mapping):
-        return 0, 0, (), False, False
+        return 0, 0, (), False, False, ()
     recorded_shas = {
         str(row.get("sha256") or "").strip().lower()
         for row in artifacts
@@ -290,6 +317,7 @@ def _evidence_snapshot(
     declared = result.get("artifacts")
     expected = [a for a in declared if isinstance(a, Mapping)] if isinstance(declared, list) else []
     missing: list[str] = []
+    missing_declared: list[Mapping[str, Any]] = []
     matched = 0
     for artifact in expected:
         sha = str(artifact.get("sha256") or "").strip().lower()
@@ -298,9 +326,86 @@ def _evidence_snapshot(
             matched += 1
         else:
             missing.append(sha or uri or "unidentified")
+            missing_declared.append(artifact)
     usage_declared = result.get("usage")
     usage_expected = isinstance(usage_declared, Mapping) and bool(usage_declared)
-    return len(expected), matched, tuple(missing), usage_expected, len(usage) > 0
+    return (
+        len(expected),
+        matched,
+        tuple(missing),
+        usage_expected,
+        len(usage) > 0,
+        tuple(missing_declared),
+    )
+
+
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _normalized_declared_artifact(
+    declared: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Declared ref ready for an idempotent append, or ``None`` when the
+    ref carries no usable identity.  Only declared values pass through:
+    sha256 must be a 64-hex digest (normalized lower-case, matching the
+    stored form) and the URI must be present -- ``worker_artifacts``
+    requires both, and neither may be invented here.
+    """
+    sha = str(declared.get("sha256") or "").strip().lower()
+    uri = str(declared.get("uri") or "").strip()
+    if not _SHA256_RE.fullmatch(sha) or not uri:
+        return None
+    size = declared.get("size_bytes")
+    metadata = declared.get("metadata")
+    artifact_id = declared.get("artifact_id")
+    return {
+        "artifact_id": (
+            artifact_id
+            if isinstance(artifact_id, int) and not isinstance(artifact_id, bool)
+            else None
+        ),
+        "kind": str(declared.get("kind") or "other"),
+        "uri": uri,
+        "sha256": sha,
+        "size_bytes": (
+            size
+            if isinstance(size, int) and not isinstance(size, bool) and size >= 0
+            else None
+        ),
+        "metadata": dict(metadata) if isinstance(metadata, Mapping) else {},
+    }
+
+
+def _declared_usage_row(declared: Mapping[str, Any]) -> dict[str, Any]:
+    """Translate a result-declared usage mapping to a storage usage row.
+
+    ``WorkerResult.usage`` names the provider ``provider`` and carries
+    cpu/memory flat; the durable row uses ``provider_id`` and nests them
+    in ``resource_json`` (the same translation the controller applies).
+    """
+    resource = declared.get("resource_json")
+    if isinstance(resource, Mapping):
+        resource_json = dict(resource)
+    else:
+        resource_json = {
+            key: declared[key]
+            for key in ("cpu_seconds", "memory_bytes")
+            if declared.get(key) is not None
+        }
+    row: dict[str, Any] = {
+        "prompt_tokens": declared.get("prompt_tokens", 0),
+        "completion_tokens": declared.get("completion_tokens", 0),
+        "total_tokens": declared.get("total_tokens", 0),
+        "cost_usd": declared.get("cost_usd", 0),
+        "duration_ms": declared.get("duration_ms", 0),
+        "resource_json": resource_json,
+        "provider_id": declared.get("provider_id") or declared.get("provider"),
+        "exact_model_id": declared.get("exact_model_id"),
+    }
+    for key in ("trace_id", "span_id"):
+        if declared.get(key):
+            row[key] = declared[key]
+    return row
 
 
 def classify_settlement(
@@ -332,9 +437,14 @@ def classify_settlement(
         metadata = reservation.get("metadata")
         if isinstance(metadata, Mapping):
             run_id = _as_uuid(metadata.get("run_id"))
-    expected, recorded, missing_refs, usage_expected, usage_recorded = (
-        _evidence_snapshot(run, artifacts, usage)
-    )
+    (
+        expected,
+        recorded,
+        missing_refs,
+        usage_expected,
+        usage_recorded,
+        missing_declared,
+    ) = _evidence_snapshot(run, artifacts, usage)
     evidence = {
         "expected_artifacts": expected,
         "recorded_artifacts": recorded,
@@ -373,20 +483,34 @@ def classify_settlement(
 
     def evidence_block() -> ReconciliationFinding | None:
         if missing_refs:
+            backfillable = all(
+                _normalized_declared_artifact(declared) is not None
+                for declared in missing_declared
+            )
+            if backfillable:
+                return finding(
+                    SettlementClassification.PARTIAL_ARTIFACT_MISSING,
+                    "declared_artifacts_not_recorded",
+                    SettlementAction.APPEND_EVIDENCE,
+                    "result declares artifacts with no durable worker_artifacts row; "
+                    "apply appends the declared refs idempotently and defers "
+                    "settlement to a later pass (never invents content)",
+                )
             return finding(
                 SettlementClassification.PARTIAL_ARTIFACT_MISSING,
                 "declared_artifacts_not_recorded",
                 SettlementAction.NONE,
-                "result declares artifacts with no durable worker_artifacts row; "
-                "refusing to settle or invent evidence",
+                "result declares artifacts without a usable sha256/URI and no "
+                "durable worker_artifacts row; refusing to settle or invent evidence",
             )
         if usage_expected and not usage_recorded:
             return finding(
                 SettlementClassification.USAGE_UNRECORDED,
                 "declared_usage_not_recorded",
-                SettlementAction.NONE,
+                SettlementAction.APPEND_EVIDENCE,
                 "result declares usage with no durable worker_usage_records row; "
-                "refusing to settle or invent usage",
+                "apply appends the declared usage idempotently and defers "
+                "settlement to a later pass (never invents usage)",
             )
         return None
 
@@ -611,7 +735,13 @@ class SettlementReconciler:
         reservations = list(reservations[:batch_size])
 
         findings: list[ReconciliationFinding] = []
-        snapshots: list[tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]] = []
+        snapshots: list[
+            tuple[
+                Mapping[str, Any] | None,
+                Mapping[str, Any] | None,
+                Mapping[str, Any] | None,
+            ]
+        ] = []
         for binding in bindings:
             reservation_id = _as_uuid(binding.get("reservation_id"))
             reservation = (
@@ -619,13 +749,13 @@ class SettlementReconciler:
                 if reservation_id is not None
                 else None
             )
-            finding = await self._classify(binding, reservation, now=now)
+            finding, run = await self._classify(binding, reservation, now=now)
             findings.append(finding)
-            snapshots.append((binding, reservation))
+            snapshots.append((binding, reservation, run))
         for reservation in reservations:
-            finding = await self._classify(None, reservation, now=now)
+            finding, run = await self._classify(None, reservation, now=now)
             findings.append(finding)
-            snapshots.append((None, reservation))
+            snapshots.append((None, reservation, run))
 
         if apply:
             findings = await self._apply(findings, snapshots)
@@ -646,7 +776,7 @@ class SettlementReconciler:
         reservation: Mapping[str, Any] | None,
         *,
         now: datetime,
-    ) -> ReconciliationFinding:
+    ) -> tuple[ReconciliationFinding, Mapping[str, Any] | None]:
         run_id: UUID | None = None
         if binding is not None:
             run_id = _as_uuid(binding.get("run_id"))
@@ -660,25 +790,34 @@ class SettlementReconciler:
         if run is not None and run_id is not None:
             artifacts = await self._storage.list_worker_artifacts(run_id, limit=MAX_BATCH_SIZE)
             usage = await self._storage.list_worker_usage(run_id, limit=MAX_BATCH_SIZE)
-        return classify_settlement(
-            binding=binding,
-            reservation=reservation,
-            run=run,
-            artifacts=list(artifacts),
-            usage=list(usage),
-            now=now,
+        return (
+            classify_settlement(
+                binding=binding,
+                reservation=reservation,
+                run=run,
+                artifacts=list(artifacts),
+                usage=list(usage),
+                now=now,
+            ),
+            run,
         )
 
     async def _apply(
         self,
         findings: list[ReconciliationFinding],
-        snapshots: list[tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]],
+        snapshots: list[
+            tuple[
+                Mapping[str, Any] | None,
+                Mapping[str, Any] | None,
+                Mapping[str, Any] | None,
+            ]
+        ],
     ) -> list[ReconciliationFinding]:
         # Expiry is per-reservation and fenced inside _apply_one, so each
         # finding settles (or fails) independently in batch order.
         settled: list[ReconciliationFinding] = []
-        for finding, (binding, reservation) in zip(findings, snapshots, strict=True):
-            settled.append(await self._apply_one(finding, binding, reservation))
+        for finding, (binding, reservation, run) in zip(findings, snapshots, strict=True):
+            settled.append(await self._apply_one(finding, binding, reservation, run))
         return settled
 
     async def _apply_one(
@@ -686,12 +825,56 @@ class SettlementReconciler:
         finding: ReconciliationFinding,
         binding: Mapping[str, Any] | None,
         reservation: Mapping[str, Any] | None,
+        run: Mapping[str, Any] | None = None,
     ) -> ReconciliationFinding:
         action = finding.action
         if action is SettlementAction.NONE:
             return finding
         try:
-            if action is SettlementAction.COMMIT_BINDING:
+            if action is SettlementAction.APPEND_EVIDENCE:
+                if finding.run_id is None or run is None:
+                    return _with_detail(finding, "missing run for evidence append")
+                result = run.get("result_json")
+                if not isinstance(result, Mapping):
+                    return _with_detail(finding, "missing declared result for evidence append")
+                missing_refs = set(finding.missing_artifact_refs)
+                declared = result.get("artifacts")
+                if isinstance(declared, list) and missing_refs:
+                    for entry in declared:
+                        if not isinstance(entry, Mapping):
+                            continue
+                        ref = str(entry.get("sha256") or "").strip().lower() or str(
+                            entry.get("uri") or ""
+                        ).strip()
+                        if ref not in missing_refs:
+                            continue
+                        normalized = _normalized_declared_artifact(entry)
+                        if normalized is None:
+                            return _with_detail(
+                                finding,
+                                "declared artifact lacks a usable sha256/URI; "
+                                "refusing to invent evidence",
+                            )
+                        await self._storage.create_worker_artifact_idempotent(
+                            run_id=finding.run_id,
+                            artifact_id=normalized["artifact_id"],
+                            kind=normalized["kind"],
+                            uri=normalized["uri"],
+                            sha256=normalized["sha256"],
+                            size_bytes=normalized["size_bytes"],
+                            metadata=normalized["metadata"],
+                        )
+                if finding.usage_expected and not finding.usage_recorded:
+                    usage_declared = result.get("usage")
+                    if not isinstance(usage_declared, Mapping) or not usage_declared:
+                        return _with_detail(
+                            finding, "missing declared usage for evidence append"
+                        )
+                    await self._storage.create_worker_usage_idempotent(
+                        run_id=finding.run_id,
+                        usage=_declared_usage_row(usage_declared),
+                    )
+            elif action is SettlementAction.COMMIT_BINDING:
                 owner = _owner(binding)
                 if finding.run_id is None or owner is None:
                     return _with_detail(finding, "missing binding owner/run for commit")
@@ -804,6 +987,34 @@ class AgentStorageSettlementPort:
         self, run_id: UUID, *, limit: int
     ) -> list[Mapping[str, Any]]:
         return await self._storage.list_worker_usage(run_id, limit=limit)
+
+    async def create_worker_artifact_idempotent(
+        self,
+        *,
+        run_id: UUID,
+        artifact_id: int | None,
+        kind: str,
+        uri: str,
+        sha256: str,
+        size_bytes: int | None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Mapping[str, Any]:
+        return await self._storage.create_worker_artifact_idempotent(
+            run_id=run_id,
+            artifact_id=artifact_id,
+            kind=kind,
+            uri=uri,
+            sha256=sha256,
+            size_bytes=size_bytes,
+            metadata=metadata,
+        )
+
+    async def create_worker_usage_idempotent(
+        self, *, run_id: UUID, usage: dict[str, Any]
+    ) -> Mapping[str, Any]:
+        return await self._storage.create_worker_usage_idempotent(
+            run_id=run_id, usage=usage
+        )
 
     async def get_reservation(
         self, reservation_id: UUID

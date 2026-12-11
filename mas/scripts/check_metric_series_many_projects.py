@@ -56,7 +56,7 @@ from mas_core.observability.metrics import (  # noqa: E402
 from mas_core.workflow.states import ProjectState  # noqa: E402
 
 CHECK_SCHEMA = "aiat.metric-series-many-project-certification.v1"
-EXPECTED_MIGRATION = "0048_worker_run_retry_lineage"
+EXPECTED_MIGRATION = "0049_worker_evidence_idempotency"
 PROJECT_PREFIX = "aiat-cert-metric-many-project-v1-"
 PROJECT_PREFIX_PATTERN = f"{PROJECT_PREFIX}%"
 FIXTURE_CREATED_BY = "aiat-metric-evidence-fixture"
