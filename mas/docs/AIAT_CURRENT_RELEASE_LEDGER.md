@@ -346,6 +346,30 @@ next gate). Evidence: `provenance/level_a_vertical_e2e_wave10.json`.
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 11 update — 2026-12-11
+
+Baseline `2c35b8a9`. Submission 503 root-caused from captured
+orchestrator logs: `budget_reservations` rows were inserted with
+the requested `run_id` before the run row existed (FK
+`budget_reservations_run_id_fkey`) — a submission-ordering defect
+in both queued and inline modes. Fix: reserve unattached
+(nullable FK), then `attach_budget_reservations_to_run`
+backfills linkage after creation (idempotent-replay safe); coded
+budget/schema errors unchanged, no catch-all. Regression test
+pins the FK shape. Second defect: orchestrator-background
+internal claim raced the worker-host consumer —
+`AIAT_EXTERNAL_WORKER_HOST_ID` delegation now leaves queued runs
+for the external host. Driver progression: activation ✓,
+`WORKER_SELECTED` ✓, **`WORKER_RUN_SUBMITTED` ✓**,
+`MODEL_REQUEST_RESOLVED` ✓, `LOCAL_MODEL_RESPONSE_RECEIVED` ✓,
+`TOOL_SERVICE_CALLED` ✓, `RUNTIME_STARTED` ✓ — then
+`WORKER_RUN_SETTLED` FAIL `WORKER_RUN_TIMEOUT` (host execution
+stall sub-cause not yet evidenced; next gate). Evidence:
+`provenance/level_a_vertical_e2e_wave11.json` (log excerpts
+captured, secret-safe).
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

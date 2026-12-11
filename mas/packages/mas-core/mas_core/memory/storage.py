@@ -7505,6 +7505,33 @@ class AgentStorage:
             ).mappings().first()
         return dict(refreshed) if refreshed is not None else None
 
+    async def attach_budget_reservations_to_run(
+        self,
+        reservation_ids: list[UUID],
+        *,
+        run_id: UUID,
+    ) -> None:
+        """Link previously reserved budgets to their durable WorkerRun row.
+
+        Reservations are recorded before the run row exists (budget
+        admission precedes queue insertion), so they are stored with a null
+        ``run_id`` — the FK requires the run row. Once dispatch creates the
+        run, this backfills the linkage for still-unattached reservations.
+        """
+        if not reservation_ids:
+            return
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                t.budget_reservations.update()
+                .where(
+                    sa.and_(
+                        t.budget_reservations.c.id.in_(reservation_ids),
+                        t.budget_reservations.c.run_id.is_(None),
+                    )
+                )
+                .values(run_id=run_id)
+            )
+
     async def list_budget_reservations(
         self,
         *,

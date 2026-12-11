@@ -394,6 +394,7 @@ services:
       MINIO_BUCKET: mas-agents
       WORKERS_DIR: /app/workers
       AIAT_LOCAL_HOST_QUEUE_ENABLED: "false"
+      AIAT_EXTERNAL_WORKER_HOST_ID: aiat-level-a-host
       AIAT_ALLOW_EXTERNAL_PROVIDER_DISPATCH: "false"
       AIAT_LEVEL_A_API_URL: http://127.0.0.1:8000
       AIAT_LEVEL_A_OPERATOR_API_KEY: ${AIAT_LEVEL_A_OPERATOR_KEY:?runner must generate an ephemeral operator key}

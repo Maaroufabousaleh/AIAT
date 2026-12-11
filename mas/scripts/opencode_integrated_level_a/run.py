@@ -2522,6 +2522,27 @@ def run_profile(
                 )
                 driver_result = _run_driver(base, env, driver, values, worker_id, worker_name)
                 fixture_calls = _fixture_request_count(base, env)
+                log_excerpt = ""
+                try:
+                    logs = _run(
+                        base + ["logs", "--tail", "300", "orchestrator-api", "worker-host"],
+                        env=env,
+                        timeout=60,
+                        check=False,
+                    )
+                    interesting = [
+                        line.strip()[:200]
+                        for line in (logs.stdout or "").splitlines()
+                        if any(
+                            token in line
+                            for token in ("ERROR", "Traceback", "Exception", "Error:", "error")
+                        )
+                    ]
+                    log_excerpt = str(
+                        _safe_driver_result("\n".join(interesting[-40:]), set(values.values()))
+                    )
+                except Exception:
+                    log_excerpt = ""
                 stack["provider_fixture_request_count"] = fixture_calls
                 driver_status, driver_reason, worker_artifact_partial = _classify_driver_result(
                     driver_result,
@@ -2540,6 +2561,7 @@ def run_profile(
                     **({"reason_code": driver_reason} if driver_reason else {}),
                     pending_worker_gate_verified=_pending_worker_gate_verified(driver_result),
                     worker_artifact_completion_blocked_verified=worker_artifact_partial,
+                    orchestrator_log_excerpt=log_excerpt,
                     api_project_cleanup_verified=_api_project_cleanup_verified(driver_result),
                 )
                 if driver_result["exit_code"] not in {0, 2}:

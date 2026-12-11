@@ -628,6 +628,8 @@ class _DispatchStorage:
         self.reservations: list[dict[str, object]] = []
         self.settlements: list[dict[str, object]] = []
         self.snapshots: list[dict[str, object]] = []
+        self.created_run_ids: set[object] = set()
+        self.attach_calls: list[dict[str, object]] = []
 
     async def get_worker(self, worker_id: UUID):
         if worker_id != WORKER_ID:
@@ -644,9 +646,22 @@ class _DispatchStorage:
         return None
 
     async def reserve_budget(self, **kwargs):
+        # Simulate budget_reservations.run_id FK: the run row must exist
+        # before a reservation may reference it.
+        if kwargs.get("run_id") is not None and kwargs["run_id"] not in self.created_run_ids:
+            raise RuntimeError(
+                'insert or update on table "budget_reservations" violates '
+                'foreign key constraint "budget_reservations_run_id_fkey"'
+            )
         reservation = {"id": uuid4(), **kwargs}
         self.reservations.append(reservation)
         return reservation
+
+    async def attach_budget_reservations_to_run(self, reservation_ids, *, run_id):
+        self.attach_calls.append({"reservation_ids": list(reservation_ids), "run_id": run_id})
+        for reservation in self.reservations:
+            if reservation["id"] in reservation_ids:
+                reservation["run_id"] = run_id
 
     async def settle_budget_reservation(
         self, reservation_id, *, state, amount=None, metadata=None
@@ -663,6 +678,7 @@ class _DispatchStorage:
     async def create_worker_run(self, **kwargs):
         if self.fail_at == "create":
             raise RuntimeError("create failed")
+        self.created_run_ids.add(kwargs["run_id"])
         return {"id": kwargs["run_id"], "state": "QUEUED"}
 
     async def claim_worker_run(self, **_kwargs):
@@ -793,6 +809,39 @@ async def test_selected_worker_capability_schema_validates_task_input_before_adm
     }
     adapter_factory.assert_awaited_once()
 
+
+
+@pytest.mark.anyio
+async def test_queued_submission_reserves_budgets_before_run_row_exists(
+    client, monkeypatch
+) -> None:
+    """Regression: budget reservations must not FK-reference the run row
+    before dispatch creates it (budget_reservations_run_id_fkey)."""
+    import orchestrator_api.main as main
+
+    storage = _DispatchStorage()
+    _patch_storage(storage)
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    response = await client.post(
+        "/workers/runs",
+        json={
+            "worker_id": str(WORKER_ID),
+            "idempotency_key": "budget-fk-ordering",
+            "task_type": "research.collect",
+            "dispatch_mode": "queued",
+        },
+    )
+
+    assert response.status_code == 202, response.text
+    run_id = storage.created_run_ids.pop()
+    assert storage.attach_calls == [
+        {
+            "reservation_ids": [row["id"] for row in storage.reservations],
+            "run_id": run_id,
+        }
+    ]
+    assert all(row["run_id"] == run_id for row in storage.reservations)
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("reference_keyword", ["$ref", "$dynamicRef", "$recursiveRef"])

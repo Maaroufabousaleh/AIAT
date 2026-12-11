@@ -14897,7 +14897,10 @@ async def _reserve_worker_run_budgets(
                 idempotency_key=f"worker-run:{worker_id}:{request.idempotency_key}:{budget_key}",
                 project_id=project_id,
                 worker_id=worker_id,
-                run_id=request.run_id,
+                # The run row does not exist yet and budget_reservations.run_id
+                # is a foreign key; reserve unattached and backfill the
+                # linkage after dispatch creates the run.
+                run_id=None,
                 metadata={"task_type": request.task_type, "source": "worker_dispatch"},
             )
             if reservation is not None:
@@ -14946,6 +14949,19 @@ async def _settle_worker_run_budgets(
                 "worker_budget_settlement_failed",
                 extra={"reservation_id": str(reservation_id), "state": reservation_state},
             )
+
+
+async def _attach_worker_run_budgets(
+    storage: Any,
+    reservations: list[tuple[UUID, str]],
+    *,
+    run_id: UUID,
+) -> None:
+    """Backfill run linkage on pre-creation budget reservations."""
+    attach = getattr(storage, "attach_budget_reservations_to_run", None)
+    if not reservations or not inspect.iscoroutinefunction(attach):
+        return
+    await attach([reservation_id for reservation_id, _ in reservations], run_id=run_id)
 
 
 async def _settle_host_queue_run_budgets(storage: Any, summary: Any) -> None:
@@ -15534,6 +15550,9 @@ async def _dispatch_worker_run(
                     "status_url": f"/workers/runs/{canonical_run_id}",
                     "events_url": f"/workers/runs/{canonical_run_id}/events",
                 }
+            await _attach_worker_run_budgets(
+                storage, budget_reservations, run_id=canonical_run_id
+            )
             if local_host_enabled:
                 host_runtime = getattr(app.state, "local_host_queue_runtime", None)
                 if host_runtime is not None:
@@ -15544,6 +15563,20 @@ async def _dispatch_worker_run(
                             "local_host_run_initial_placement_deferred",
                             extra={"run_id": str(canonical_run_id), "error": type(exc).__name__},
                         )
+                return {
+                    "run_id": str(queued["id"]),
+                    "state": str(queued.get("state") or "QUEUED"),
+                    "dispatch_mode": "queued",
+                    "accepted": {"run_id": str(queued["id"]), "idempotency_key": req.idempotency_key, "initial_state": str(queued.get("state") or "QUEUED")},
+                    "status_url": f"/workers/runs/{queued['id']}",
+                    "events_url": f"/workers/runs/{queued['id']}/events",
+                    "host_binding_url": f"/workers/runs/{queued['id']}/host-binding",
+                    "tool_effects_url": f"/workers/runs/{queued['id']}/tool-effects",
+                }
+            if os.getenv("AIAT_EXTERNAL_WORKER_HOST_ID"):
+                # An external worker-host consumer owns queued execution
+                # (it creates the durable host binding and claims the run);
+                # claiming here would bypass that governed path entirely.
                 return {
                     "run_id": str(queued["id"]),
                     "state": str(queued.get("state") or "QUEUED"),
@@ -15600,6 +15633,7 @@ async def _dispatch_worker_run(
     # A concurrent idempotent replay returns the already-canonical run ID.
     # It must not settle reservations owned by the first execution attempt.
     if outcome.run_id == request.run_id:
+        await _attach_worker_run_budgets(storage, budget_reservations, run_id=outcome.run_id)
         await _settle_worker_run_budgets(
             storage,
             budget_reservations,
