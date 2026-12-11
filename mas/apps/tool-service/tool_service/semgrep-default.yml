@@ -12,3 +12,17 @@ rules:
     severity: WARNING
     message: Avoid exec on untrusted input.
     pattern: exec(...)
+
+  - id: aiat-generic-hardcoded-secret
+    languages:
+      - generic
+    severity: WARNING
+    message: Possible hardcoded credential assignment in scanned text.
+    pattern-regex: "(?i)(api[_-]?key|password|secret|token)\\s*[:=]\\s*[^\\s]{8,}"
+
+  - id: aiat-generic-private-key
+    languages:
+      - generic
+    severity: WARNING
+    message: Private key material detected in scanned text.
+    pattern-regex: "BEGIN [A-Z ]*PRIVATE KEY"
