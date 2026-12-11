@@ -99,8 +99,35 @@ function parseFacadeCall(call, facadeName) {
   }
 }
 
+function describeReplyShape(message, raw) {
+  // Keys/types only — never values or payloads.
+  const shape = {
+    content_kind: Array.isArray(message?.content) ? "array" : typeof message?.content,
+    raw_length: raw.length,
+    parsed: null,
+    top_keys: [],
+    item_types: [],
+  };
+  if (Array.isArray(message?.content)) {
+    shape.item_types = message.content
+      .slice(0, 4)
+      .map((part) => (part && typeof part === "object" ? Object.keys(part).slice(0, 4).join(",") : typeof part));
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    shape.parsed = Array.isArray(parsed) ? "array" : typeof parsed;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      shape.top_keys = Object.keys(parsed).slice(0, 12);
+    }
+  } catch {
+    shape.parsed = "unparseable";
+  }
+  return shape;
+}
+
 function parseToolReply(message) {
   const raw = contentText(message.content);
+  console.log(`FIXTURE_SHAPE ${JSON.stringify(describeReplyShape(message, raw))}`);
   if (!raw || Buffer.byteLength(raw) > maxToolReplyBytes) return { valid: false, success: false };
   try {
     const response = JSON.parse(raw);
@@ -181,6 +208,17 @@ export function normalizeRequest(payload) {
   };
 }
 
+function canonicalStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalStringify(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function operationForRequest(normalized) {
   if (normalized.duplicateCallId || normalized.duplicateToolReplyId) {
     return { kind: "invalid_history" };
@@ -191,11 +229,39 @@ function operationForRequest(normalized) {
     if (!recorded) return { kind: "tool_call", operation };
     if (
       recorded.toolName !== operation.toolName ||
-      JSON.stringify(recorded.arguments) !== JSON.stringify(operation.arguments)
-    ) return { kind: "invalid_history" };
+      canonicalStringify(recorded.arguments) !== canonicalStringify(operation.arguments)
+    ) {
+      console.log(
+        `FIXTURE_SHAPE ${JSON.stringify({
+          kind: "arguments_mismatch",
+          operation_id: operation.id,
+          recorded_tool: recorded.toolName,
+          recorded_argument_keys: Object.keys(recorded.arguments ?? {}),
+          expected_argument_keys: Object.keys(operation.arguments),
+        })}`,
+      );
+      return { kind: "invalid_history" };
+    }
     const reply = normalized.toolReplies.get(operation.id);
     if (!reply) return { kind: "ambiguous_history" };
     if (!reply.valid || !reply.success || !toolReplyMatches(operation, reply)) {
+      const result = reply?.response?.result ?? {};
+      console.log(
+        `FIXTURE_SHAPE ${JSON.stringify({
+          kind: "reply_mismatch",
+          operation_id: operation.id,
+          valid: reply?.valid ?? false,
+          success: reply?.success ?? false,
+          tool_name_match: reply?.response?.tool_name === operation.toolName,
+          path_match: result.path === operation.arguments.path,
+          bytes_match:
+            operation.toolName === "opencode.workspace_write"
+              ? result.bytes_written === Buffer.byteLength(operation.arguments.content)
+              : null,
+          certification_status: typeof result.certification_status === "string" ? result.certification_status : null,
+          exit_code: Number.isInteger(result.exit_code) ? result.exit_code : null,
+        })}`,
+      );
       return { kind: "tool_failed" };
     }
   }

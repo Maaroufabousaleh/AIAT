@@ -2541,7 +2541,7 @@ def run_profile(
                 log_excerpt = ""
                 try:
                     logs = _run(
-                        base + ["logs", "--tail", "1000", "orchestrator-api", "worker-host", "tool-service"],
+                        base + ["logs", "--tail", "1000", "orchestrator-api", "worker-host", "tool-service", "provider-fixture"],
                         env=env,
                         timeout=60,
                         check=False,
@@ -2567,6 +2567,7 @@ def run_profile(
                                 "pytest",
                                 "session",
                                 "opencode_mcp_tool",
+                                "FIXTURE_SHAPE",
                                 "host_",
                                 "rejected",
                             )
@@ -2575,10 +2576,14 @@ def run_profile(
                     # MCP tool-call lines are the primary execution trace:
                     # retain up to 200 ahead of the general 60-line excerpt.
                     tool_lines = [
-                        line for line in interesting if "opencode_mcp_tool" in line
+                        line
+                        for line in interesting
+                        if "opencode_mcp_tool" in line or "FIXTURE_SHAPE" in line
                     ][-200:]
                     general_lines = [
-                        line for line in interesting if "opencode_mcp_tool" not in line
+                        line
+                        for line in interesting
+                        if "opencode_mcp_tool" not in line and "FIXTURE_SHAPE" not in line
                     ][-60:]
                     log_excerpt = "\n".join(
                         str(_safe_driver_result(line, set(values.values())))

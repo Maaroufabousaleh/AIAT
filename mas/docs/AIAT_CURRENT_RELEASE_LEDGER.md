@@ -456,6 +456,28 @@ exercised in situ (stall precedes pytest). Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 16 update — 2026-12-11
+
+Baseline `f29bccad`. Captured reply shape at the fixture parse
+point is a clean `ToolResponse` — envelope hypothesis ruled out.
+Fixture canonical (key-sorted) recorded-arguments comparison
+applied (strict field validation unchanged) with keys/booleans
+diagnostics. Decisive diagnostic: the reply the fixture sees
+has `success=false` with no `result.path/bytes_written` although
+the registry logged `success=true` for write #1 — calls after
+the first are denied **before** `registry.execute`, at the MCP
+bridge claim gate (`validate_worker_run_claim`,
+`opencode_mcp.py`), producing denied ToolResponses the fixture
+correctly rejects (`tool_failed` 409 loop → honest TIMED_OUT).
+Prime suspect: grant-token claim identity defaults
+(`claim_owner=None`, `attempt_count=0`) vs the durable host
+claim (`aiat-local-host:<host>`, attempt ≥1) minted in the
+external-host path. Next gate: name the exact denial
+`error_code`, then fix claim-identity propagation. Evidence:
+`provenance/level_a_vertical_e2e_wave16.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

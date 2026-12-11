@@ -1,0 +1,391 @@
+{
+  "api_project_cleanup_verified": true,
+  "cleanup": "project_scoped_cleanup_attempted",
+  "driver": {
+    "exit_code": 1,
+    "output_sha256": "353bcbcad03b7107bbd0086e7fc4a9a13340a30d46d18fb29bf206acf5fa3331",
+    "result": {
+      "profile": "isolated-non-promotable-local-fixture",
+      "project_id": "b400c0aa-8158-5833-a3e0-227418048dd0",
+      "provider_dispatch": "local_fixture_only",
+      "schema_version": "aiat.opencode-vertical-level-a.v1",
+      "stages": {
+        "ARTIFACT_REGISTERED": {
+          "evidence": {
+            "artifacts": []
+          },
+          "reason": "ARTIFACT_READBACK_INCOMPLETE",
+          "status": "FAIL"
+        },
+        "CLEANUP_VERIFIED": {
+          "evidence": {
+            "project_deleted": true
+          },
+          "status": "PASS"
+        },
+        "EVIDENCE_AVAILABLE": {
+          "evidence": {
+            "artifact_ids": [],
+            "artifact_ref_count": 0,
+            "completion_policy_reason": "PROJECT_EVIDENCE_POLICY_INCOMPLETE",
+            "policy_id": "software_delivery",
+            "required_checks_pass": false,
+            "schema_version": "aiat.project-evidence-package.v1",
+            "status": "incomplete"
+          },
+          "reason": "PROJECT_ARTIFACTS_NOT_LINKED_IN_EVIDENCE",
+          "status": "FAIL"
+        },
+        "FILE_GENERATED": {
+          "evidence": {
+            "files": [],
+            "required_files": [
+              "README.md",
+              "expenses.py",
+              "sample_expenses.csv",
+              "test_expenses.py"
+            ],
+            "sha256": {}
+          },
+          "reason": "EXPECTED_ARTIFACT_CONTENT_MISSING",
+          "status": "FAIL"
+        },
+        "HOST_CLAIMED": {
+          "evidence": {
+            "binding_state": "RELEASED",
+            "observed_run_states": [
+              "CLAIMED",
+              "DISPATCHING",
+              "READY",
+              "RUNNING",
+              "TIMED_OUT",
+              "VALIDATING"
+            ]
+          },
+          "status": "PASS"
+        },
+        "HOST_CONSUMER_EXECUTED": {
+          "evidence": {
+            "binding_state": "RELEASED",
+            "claim_preceded_running": true,
+            "claim_transition_id": "593c5be3-b996-41f9-9232-a3d6a5fde507",
+            "dispatch_transition_id": "ee2cba34-fa07-497a-a726-2ff36df98e2b",
+            "host_binding_id": "53c11f3c-2145-4f28-abaf-e7cb4b604d15",
+            "host_health_corroboration": "NOT_OBSERVED",
+            "host_id": "aiat-level-a-host-e7722e550d25",
+            "reservation_id": "90600fc9-8137-4759-9e07-147acf2d2734",
+            "reservation_state": "RELEASED",
+            "running_transition_actor": "worker-run-controller",
+            "running_transition_id": "6e330e43-b980-48c5-82fe-c4edc3d002c6"
+          },
+          "status": "PASS"
+        },
+        "HOST_RESERVED": {
+          "evidence": {
+            "binding_state": "RELEASED",
+            "host_binding_id": "53c11f3c-2145-4f28-abaf-e7cb4b604d15",
+            "host_id": "aiat-level-a-host-e7722e550d25",
+            "reservation_state": "RELEASED"
+          },
+          "status": "PASS"
+        },
+        "LOCAL_MODEL_RESPONSE_RECEIVED": {
+          "evidence": {
+            "message_events_observed": true
+          },
+          "status": "PASS"
+        },
+        "MODEL_REQUEST_RESOLVED": {
+          "evidence": {
+            "snapshot_id": "754b3b57-3a7e-4845-81bc-264fe2fe4033"
+          },
+          "status": "PASS"
+        },
+        "PROJECT_COMPLETED": {
+          "evidence": {
+            "completion_policy_ready": false,
+            "completion_policy_reason": "PROJECT_EVIDENCE_POLICY_INCOMPLETE",
+            "completion_policy_status": "incomplete",
+            "evidence_chain_passed": false,
+            "required_next_action": "project.workflow_milestones",
+            "state": "INIT"
+          },
+          "reason": "PROJECT_WORKFLOW_COMPLETION_REQUIRES_ITS_GOVERNED_MILESTONES",
+          "status": "BLOCKED"
+        },
+        "PROJECT_CREATED": {
+          "evidence": {
+            "project_id": "b400c0aa-8158-5833-a3e0-227418048dd0",
+            "state": "INIT"
+          },
+          "status": "PASS"
+        },
+        "RUNTIME_STARTED": {
+          "evidence": {
+            "accepted_event_observed": true,
+            "event_count": 143
+          },
+          "status": "PASS"
+        },
+        "TOOL_EFFECT_PERSISTED": {
+          "evidence": {
+            "completed_effect_count": 0,
+            "expected_effect_count": 0
+          },
+          "reason": "PYTEST_EFFECT_NOT_COMPLETED",
+          "status": "FAIL"
+        },
+        "TOOL_SERVICE_CALLED": {
+          "evidence": {
+            "effect_count": 1,
+            "tool_names": [
+              "opencode.workspace_write"
+            ]
+          },
+          "status": "PASS"
+        },
+        "WORKER_RUN_SETTLED": {
+          "evidence": {
+            "run_id": "b70fc4c3-dce0-4c30-95cb-9af7551429e2",
+            "state": "TIMED_OUT"
+          },
+          "reason": "WORKER_RUN_TIMED_OUT",
+          "status": "FAIL"
+        },
+        "WORKER_RUN_SUBMITTED": {
+          "evidence": {
+            "dispatch_mode": "queued",
+            "run_id": "b70fc4c3-dce0-4c30-95cb-9af7551429e2",
+            "state": "QUEUED"
+          },
+          "status": "PASS"
+        },
+        "WORKER_SELECTED": {
+          "evidence": {
+            "adapter_type": "opencode",
+            "evaluation_status": "approved",
+            "model_mode": "aiat_gateway",
+            "readiness": {
+              "assignment": {
+                "approval_required": false,
+                "company_id": "00000000-0000-4000-8000-000000000001",
+                "id": "0a435623-0b40-51c2-867a-00d1e2b25951",
+                "model_profile_id": null,
+                "status": "ACTIVE",
+                "worker_id": "7a0750de-14d8-4e32-95e5-4f8523dfacd4"
+              },
+              "assignment_prerequisites": {
+                "approval_satisfied": true,
+                "status_active": true,
+                "worker_id_matches_selected": true
+              },
+              "assignment_status": "ACTIVE",
+              "blocker_codes": [],
+              "budget_status": {
+                "max_concurrent_runs": "available",
+                "max_cost_usd": "available"
+              },
+              "fetch_status": {
+                "budgets": "observed",
+                "company": "observed",
+                "model_profiles": "observed",
+                "project": "observed",
+                "worker": "observed"
+              },
+              "immutable_pointers": {
+                "active_adapter_id": true,
+                "active_shell_version_id": true,
+                "active_skill_bundle_id": true
+              },
+              "model_mode": "aiat_gateway",
+              "project_state": "INIT",
+              "read_error_codes": {},
+              "sandbox": {
+                "class": "sandboxed",
+                "hardened_required": true,
+                "profile": "sandboxed",
+                "runtime_status": "not_checked",
+                "transport": "opencode",
+                "transport_status": "declared"
+              },
+              "schema_version": "aiat.worker-run-readiness.v1",
+              "status": "pass",
+              "worker_evaluation_status": "approved",
+              "worker_status": "ACTIVE"
+            },
+            "requested_permission_requirements": [
+              "repository.read",
+              "repository.write",
+              "tests.execute"
+            ],
+            "requested_tool_grants": [
+              "opencode.workspace_read",
+              "opencode.workspace_write",
+              "opencode.workspace_pytest"
+            ],
+            "sandbox_profile": "sandboxed",
+            "status": "ACTIVE",
+            "version_pin_present": true,
+            "worker_id": "7a0750de-14d8-4e32-95e5-4f8523dfacd4",
+            "worker_name": "coding_worker"
+          },
+          "status": "PASS"
+        }
+      },
+      "summary": {
+        "blocked": 1,
+        "fail": 5,
+        "not_applicable": 0,
+        "not_run": 0,
+        "pass": 11
+      },
+      "worker_name": "coding_worker",
+      "worker_run_id": "b70fc4c3-dce0-4c30-95cb-9af7551429e2"
+    }
+  },
+  "external_provider_dispatch_enabled": false,
+  "orchestrator_log_excerpt": "provider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":429,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"error\",\"error_code\",\"cached\",\"circui\nprovider-fixture-1  | FIXTURE_SHAPE {\"kind\":\"reply_mismatch\",\"operation_id\":\"aiat-fixture-write-source-v1\",\"valid\":true,\"success\":false,\"tool_name_match\":true,\"path_match\":false,\"bytes_match\":false,\"certification_status\"\ntool-service-1      | {\"event\": \"opencode_mcp_tool_completed\", \"trace_id\": \"381aa7f2f0b1476d8d4420821614582c\", \"tool_name\": \"opencode.workspace_write\", \"duration_ms\": 14, \"success\": true, \"error_code\": \"\", \"level\": \"info\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"opencode.workspace_pytest\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T09:48:24.482558Z\", \"service\": \"\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"review.start_session\", \"group\": \"review\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T09:48:24.483226Z\", \"service\": \"tool-servi\norchestrator-api-1  | {\"event\": \"Worker sandbox_evaluator created (id=5f55b239-1301-46b6-b6d2-bd6c889c1d38 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved\norchestrator-api-1  | {\"event\": \"Seeding complete: 40 created, 0 updated, 0 skipped, 0 errors\", \"level\": \"info\", \"logger\": \"mas_core.worker_registry.seeder\", \"timestamp\": \"2026-12-11T09:48:49.219524Z\", \"service\": \"orches\norchestrator-api-1  | {\"event\": \"worker_update_monitor_failed\", \"job_id\": \"f4b00df7-4f98-4eed-897d-25ee8c7de6c8\", \"error\": \"git ls-remote -- https://github.com/anomalyco/opencode 1.17.13 failed: fatal: unable to access '\norchestrator-api-1  | {\"event\": \"worker_update_monitor_failed\", \"job_id\": \"5c270af6-9d20-4894-a821-ed14f21ec600\", \"error\": \"git ls-remote -- https://github.com/anomalyco/opencode 1.17.13 failed: fatal: unable to access '\norchestrator-api-1  | {\"event\": \"worker_update_monitor_failed\", \"job_id\": \"32fef321-4701-47ad-ad58-c48a28edda94\", \"error\": \"git ls-remote -- https://github.com/Maaroufabousaleh/AIAT 0.1.1 failed: fatal: unable to access \norchestrator-api-1  | {\"event\": \"steward_update_monitor_completed\", \"jobs\": [{\"job_id\": \"f4b00df7-4f98-4eed-897d-25ee8c7de6c8\", \"status\": \"error\", \"candidate_id\": null, \"error\": \"git ls-remote -- https://github.com/anoma\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"mail.cancel_queued\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T09:48:24.485990Z\", \"service\": \"tool-se\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"identity.session.create\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T09:48:24.486285Z\", \"service\": \"to\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"identity.session.use\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T09:48:24.486327Z\", \"service\": \"tool-\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"identity.session.revoke\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T09:48:24.486357Z\", \"service\": \"to\ntool-service-1      | {\"event\": \"StreamableHTTP session manager started\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \"timestamp\": \"2026-12-11T09:48:24.511211Z\", \"service\": \"tool-service\"}\ntool-service-1      | {\"event\": \"StreamableHTTP session manager started\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \"timestamp\": \"2026-12-11T09:48:24.511456Z\", \"service\": \"tool-service\"}\ntool-service-1      | {\"event\": \"Created new transport with session ID: 0797777c05134221adc68e2cf8e2a09c\", \"trace_id\": \"13b3d0b069bc4681adc90d95f9315f48\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 25108ba47cbd47459d283148eca44bb5\", \"trace_id\": \"30a1850c92f047fb9bb44ab475545fb4\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 589c40afd3c34164813025c26028e2f6\", \"trace_id\": \"7cf5335a3cae4ae08f0386f55ca15c2b\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 7d5cd503820046cf97527e45322a36ec\", \"trace_id\": \"c457e99ffe1f423481aafa44596a8446\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: a5eeb2e0892a4f89bd7221013a461e1a\", \"trace_id\": \"f23c184792e34d3597a6b6880d873f5b\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 0c283c357dd5438d8287774ced53b0e1\", \"trace_id\": \"b6cc054a8b4443d6b9ca292b2ed8e38b\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: a74074f51ca34dbebdfa3ab158f6aeee\", \"trace_id\": \"5f5eb2c843e745058805418ab96103b3\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 0d1583bb05bd40c5af667e3376093387\", \"trace_id\": \"92ea3e04a2a240aca8811c9dab469fce\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 226a981d8b3942b59e46d0f1506e90e1\", \"trace_id\": \"f97c39435b7b4b07aecbc60abbbcc904\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: b5d14619823945069dba437c45cf0a34\", \"trace_id\": \"816cb65adf06418c876eb9b8019ed1d9\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: dacbe90f717c4f4d90eeaf9649585f86\", \"trace_id\": \"97f5c9978ce44ff6ac6837c3ba8ef401\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 9c518d83bbe9480cb50ab2fd446c88b1\", \"trace_id\": \"381aa7f2f0b1476d8d4420821614582c\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 34696c0890e84200938d3e5fe7cc8cdb\", \"trace_id\": \"4055a07ff493422e98a5cf9b40a4a155\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 167e189eb84e4fb89f8a156c7617208c\", \"trace_id\": \"8c7e669481294381991f3fde7f320485\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 13ee62afc42d49dc8cf5656570d4c917\", \"trace_id\": \"795c040133ff4425862e5a88c30aacde\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", ",
+  "pending_worker_gate_verified": false,
+  "production_worker_gate_changed": false,
+  "reason_code": "api_acceptance_driver_failed",
+  "schema": "aiat.opencode-integrated-level-a.v1",
+  "selected_worker_id": "7a0750de-14d8-4e32-95e5-4f8523dfacd4",
+  "selected_worker_name": "coding_worker",
+  "stack": {
+    "api_url": "internal://orchestrator-api:8000",
+    "control_and_sandbox_egress": "blocked_by_internal_networks",
+    "migrations_completed": true,
+    "minio": {
+      "client_release": "RELEASE.2025-08-13T08-35-41Z",
+      "image_id": "sha256:62ae5d5ce8efb4572fcfbf24364385cf3e686e371b38fac87397a3f0ba5cff36",
+      "image_source": "upstream GitHub release binaries verified by SHA-256",
+      "server_release": "RELEASE.2025-09-07T16-13-09Z"
+    },
+    "project": "aiat-level-a-a4736bb382ab",
+    "provider_fixture_request_count": 39,
+    "redis_acl": {
+      "bootstrap_disabled_effective_and_persisted": true,
+      "cross_identity_commands_denied": true,
+      "repeat_initialization_verified": true,
+      "separate_router_and_toolcache_identities_verified": true,
+      "verifier_scope": "ACL GETUSER only"
+    },
+    "sandbox_runtime": "runsc",
+    "services_healthy": [
+      "postgres",
+      "redis",
+      "minio",
+      "message-router",
+      "tool-service",
+      "provider-fixture",
+      "litellm",
+      "opencode-runtime",
+      "orchestrator-api",
+      "worker-host"
+    ],
+    "worker_host": {
+      "authority": "trusted_host_equivalent_level_a_boundary",
+      "docker_socket_scope": "worker_host_only",
+      "service": "worker-host"
+    }
+  },
+  "status": "FAIL",
+  "worker_activation": {
+    "status": "ACTIVATED",
+    "steps": [
+      {
+        "detail": {
+          "assignment": "applied_and_observed"
+        },
+        "status": "PASS",
+        "step": "worker_assignment"
+      },
+      {
+        "detail": {
+          "profile": "already_approved"
+        },
+        "status": "PASS",
+        "step": "model_profile"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_documentation"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_capabilities"
+      },
+      {
+        "detail": {
+          "security_scan_status": "passed"
+        },
+        "status": "PASS",
+        "step": "candidate_security_scan"
+      },
+      {
+        "detail": {
+          "candidate_id": "2dba70d2-517a-4c9d-aef1-e7780b6a1c67"
+        },
+        "status": "PASS",
+        "step": "candidate_generate"
+      },
+      {
+        "detail": {
+          "intake_status": "CERTIFYING"
+        },
+        "status": "PASS",
+        "step": "candidate_stage"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_certify"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_approve"
+      },
+      {
+        "detail": {
+          "rollout_id": "a0d36aec-ef19-4d6a-ab26-8d028ba4575a"
+        },
+        "status": "PASS",
+        "step": "rollout_start"
+      },
+      {
+        "detail": {
+          "samples_recorded": 10
+        },
+        "status": "PASS",
+        "step": "rollout_shadow_sample"
+      },
+      {
+        "detail": {
+          "rollout_status": "ACTIVE"
+        },
+        "status": "PASS",
+        "step": "rollout_advance"
+      },
+      {
+        "detail": {
+          "approval": "ceo_chat",
+          "verdict": "conditional"
+        },
+        "status": "PASS",
+        "step": "worker_evaluation"
+      },
+      {
+        "status": "PASS",
+        "step": "worker_activate"
+      },
+      {
+        "detail": {
+          "transport": "opencode"
+        },
+        "status": "PASS",
+        "step": "sandbox_transport"
+      }
+    ]
+  },
+  "worker_artifact_completion_blocked_verified": false,
+  "worker_image_preflight": null
+}
