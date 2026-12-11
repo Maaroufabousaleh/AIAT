@@ -403,11 +403,24 @@ def test_model_backed_readiness_remains_required_for_opencode(monkeypatch: Any) 
     assert "/model-profiles" in api.calls
 
 
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
 class _DeterministicRunAPI:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, dict[str, Any] | None]] = []
         self.project_deleted = False
         self.project_state = "INIT"
+        self.complete_after_project_reads: int | None = None
+        self._project_reads = 0
         self.evidence_complete = False
         self.dispatch: dict[str, Any] | None = None
         self.file_bytes = DRIVER.DETERMINISTIC_FILE_CONTENT.encode("utf-8")
@@ -497,6 +510,12 @@ class _DeterministicRunAPI:
         if method == "GET" and path == "/projects/project-1":
             if self.project_deleted:
                 raise DRIVER.APIError(404, "RESOURCE_NOT_FOUND")
+            self._project_reads += 1
+            if (
+                self.complete_after_project_reads is not None
+                and self._project_reads > self.complete_after_project_reads
+            ):
+                self.project_state = "COMPLETED"
             return 200, b"", {"id": "project-1", "state": self.project_state}, {}
         if method == "DELETE" and path == "/projects/project-1":
             self.project_deleted = True
@@ -508,6 +527,7 @@ def test_deterministic_worker_real_api_driver_contract_stops_at_completion_polic
     tmp_path: Path,
     monkeypatch: Any,
 ) -> None:
+    monkeypatch.setattr(DRIVER, "time", _FakeClock())
     api = _DeterministicRunAPI()
     monkeypatch.setattr(
         DRIVER,
@@ -586,6 +606,7 @@ def test_driver_does_not_emit_kpi_saved_when_kpi_computation_is_required(
     monkeypatch: Any,
 ) -> None:
     api = _DeterministicRunAPI()
+    monkeypatch.setattr(DRIVER, "time", _FakeClock())
     api.project_state = "KPI_PERSISTENCE"
     api.evidence_complete = True
     monkeypatch.setattr(
@@ -642,3 +663,35 @@ def test_driver_passes_completion_only_after_completed_state_and_evidence_readba
     assert stages["PROJECT_COMPLETED"]["evidence"]["state"] == "COMPLETED"
     assert stages["PROJECT_COMPLETED"]["evidence"]["completion_policy_ready"] is True
     assert not any(method == "POST" and path.endswith("/transition") for method, path, _ in api.calls)
+
+
+def test_driver_polls_get_only_until_project_completed(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    api = _DeterministicRunAPI()
+    api.project_state = "KPI_PERSISTENCE"
+    api.evidence_complete = True
+    api.complete_after_project_reads = 1
+    monkeypatch.setattr(DRIVER, "time", _FakeClock())
+    monkeypatch.setattr(
+        DRIVER,
+        "_verify_local_fixture_environment",
+        lambda: (api, "aiat_deterministic_file_worker"),
+    )
+    monkeypatch.setattr(
+        DRIVER,
+        "_canonical_worker_readiness",
+        lambda *args, **kwargs: {"status": "pass"},
+    )
+    evidence = tmp_path / "polled-completion.json"
+
+    exit_code = DRIVER.main(["--timeout-seconds", "30", "--evidence", str(evidence)])
+    stages = json.loads(evidence.read_text(encoding="utf-8"))["stages"]
+
+    assert exit_code == 0
+    assert stages["PROJECT_COMPLETED"]["status"] == "PASS"
+    assert stages["PROJECT_COMPLETED"]["evidence"]["state"] == "COMPLETED"
+    assert stages["PROJECT_COMPLETED"]["evidence"]["completion_policy_ready"] is True
+    assert not any(method == "POST" and path.endswith("/transition") for method, path, _ in api.calls)
+    assert not any(method == "POST" and path.endswith("/decisions") for method, path, _ in api.calls)

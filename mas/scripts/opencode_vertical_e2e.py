@@ -1199,6 +1199,29 @@ def _run_project_journey(
             stages.get(name, {}).get("status") == "PASS"
             for name in completion_dependencies
         )
+        if evidence_chain_passed and final_state not in {"COMPLETED", "ARCHIVED", "FAILED"}:
+            # Bounded GET-only poll: governed completion may land moments
+            # after settle evidence persists (external milestone drivers).
+            poll_deadline = min(time.monotonic() + 900, deadline)
+            while final_state not in {"COMPLETED", "ARCHIVED", "FAILED"} and time.monotonic() < poll_deadline:
+                time.sleep(1)
+                _, _, final_project, _ = api.request(
+                    "GET", f"/projects/{urllib.parse.quote(project_id)}"
+                )
+                final_state = (
+                    str(final_project.get("state") or "UNKNOWN").upper()
+                    if isinstance(final_project, dict)
+                    else "UNKNOWN"
+                )
+            if final_state == "COMPLETED":
+                _, _, evidence_package, _ = api.request(
+                    "GET", f"/projects/{urllib.parse.quote(project_id)}/evidence/package"
+                )
+                _, evidence_policy_reason, evidence_policy_summary = _project_evidence_readiness(
+                    evidence_package,
+                    project_id=project_id,
+                    artifact_ids=verified_artifact_ids,
+                )
         policy_ready, _, _ = _project_evidence_readiness(
             evidence_package,
             project_id=project_id,

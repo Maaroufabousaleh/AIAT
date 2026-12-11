@@ -556,6 +556,26 @@ close: driver-side bounded poll of terminal project state
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 20 update — 2026-12-11
+
+Baseline `a28b1678`. Driver PROJECT_COMPLETED stage now polls
+project state GET-only (1s interval) until terminal or
+`min(now+900s, overall driver deadline)`, then re-fetches the
+evidence package and re-evaluates policy on the terminal read;
+BLOCKED semantics preserved on expiry; passive-observer
+contract intact (pinning tests green, new poll test with fake
+clock). Wave20b still BLOCKED: the window expired at the driver
+deadline with state KPI_PERSISTENCE — walk latency exceeds the
+remaining budget (~15 sequential governed calls + slow
+per-attempt server evidence collection on the `kpi_saved` retry;
+server-side COMPLETED lands after driver deadline). No guard
+failing. Remaining close: start the milestone walk at project
+creation (only `kpi_saved` is settlement-evidence-gated) so it
+lands well inside the driver window. Evidence:
+`provenance/level_a_vertical_e2e_wave20.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
