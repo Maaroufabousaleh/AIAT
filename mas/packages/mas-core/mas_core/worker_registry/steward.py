@@ -180,7 +180,7 @@ def operational_promotion_checks(
         source_bound_security_scan_required,
     )
 
-    source_scan_required = source_bound_security_scan_required(provenance)
+    source_scan_required = source_bound_security_scan_required(provenance, worker=current_worker)
     checks = {
         "provenance_pin": bool(
             provenance.exact_release

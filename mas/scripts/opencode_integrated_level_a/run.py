@@ -35,6 +35,14 @@ PROJECT_RE = re.compile(r"aiat-level-a-[0-9a-f]{12}\Z")
 SUPPORTED_WORKER_NAMES = ("coding_worker", "aiat_deterministic_file_worker")
 DETERMINISTIC_WORKER_MANIFEST = MAS_ROOT / "workers" / "aiat_deterministic_file_worker.yaml"
 DETERMINISTIC_WORKER_SOURCE = MAS_ROOT / "workers" / "aiat_deterministic_file_worker_process.py"
+LITELLM_FIXTURE_CONFIG = Path(__file__).resolve().parent / "litellm_config.yaml"
+
+
+def _fixture_gateway_config() -> Path:
+    """Return the deterministic fixture gateway config path (cwd-independent)."""
+    return LITELLM_FIXTURE_CONFIG
+
+
 LITELLM_IMAGE = "ghcr.io/berriai/litellm:main-stable@sha256:26aecfb02fb17ac6590f0549478561f9fbb3f69314317320b2e32a21beed4006"
 BUILD_CONTEXT_PATHS = (
     "alembic.ini",
@@ -605,7 +613,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
             "http://litellm:4000",
         }:
             raise HarnessError(f"local_gateway_route_invalid:{name}")
-    lite_config = MAS_ROOT / "scripts/opencode_integrated_level_a/litellm_config.yaml"
+    lite_config = _fixture_gateway_config()
     content = lite_config.read_text(encoding="utf-8")
     if "http://provider-fixture:8000/v1" not in content or "model: openai/fixture-model" not in content:
         raise HarnessError("gateway_must_have_only_the_deterministic_fixture_route")
@@ -1155,7 +1163,15 @@ def _resolve_worker_id(base: list[str], env: dict[str, str], worker_name: str) -
 #   worker_assignment_missing        -> POST /companies/{id}/manifest/apply
 #     (operator-applied ACTIVE assignment, approval_required explicitly false)
 #   worker_evaluation_not_approved   -> POST /capabilities/workers/{id}/evaluate
-#     (server verdict becomes evaluation_status; only "approved" clears)
+#   worker_evaluation_not_approved also clears via the governed CEO approval
+#     command (POST /ceo/message "approve worker ...") after a non-blocked
+#     evaluation verdict; model-profile readiness clears via POST
+#     /model-profiles + /versions + /versions/{id}/activate (exactly one
+#     approved version is also a certify/activation prerequisite)
+#   candidate certification/rollout scan gate -> POST
+#     .../steward/security-scan (server-run v3 generic report for this
+#     externally-backed worker; persisted PASS required)
+#     (the evaluate verdict becomes evaluation_status; only "approved" clears)
 #   active_shell_version_id_missing / active_adapter_id_missing /
 #   active_skill_bundle_id_missing  -> steward candidate lifecycle:
 #     POST .../steward/candidates, .../candidates/{id}/stage (to CERTIFYING),
@@ -1191,8 +1207,10 @@ TOOL_GRANTS = ["opencode.workspace_read", "opencode.workspace_write", "opencode.
 PERMISSION_GRANTS = ["repository.read", "repository.write", "tests.execute"]
 MUTATING_STEPS = [
     "worker_assignment",
+    "model_profile",
     "steward_documentation",
     "steward_capabilities",
+    "candidate_security_scan",
     "candidate_generate",
     "candidate_stage",
     "candidate_certify",
@@ -1322,6 +1340,76 @@ def main():
                         record("worker_assignment", False, "ASSIGNMENT_NOT_OBSERVED")
     worker = worker_row() or {}
     adapter_config = worker.get("adapter_config") or {}
+    # 1b. Approved Model Profile for the worker's declared profile id (the
+    #     disposable gateway exposes exactly one local fixture route).
+    if not halted:
+        profile_id = str(worker.get("model_profile_id") or "opencode-phase0b-coding")
+        pstatus, profiles = request("GET", "/model-profiles")
+        profile = None
+        if isinstance(profiles, list):
+            profile = next(
+                (
+                    row for row in profiles
+                    if isinstance(row, dict) and str(row.get("profile_id") or "") == profile_id
+                ),
+                None,
+            )
+        versions = (profile or {}).get("versions") if isinstance(profile, dict) else None
+        approved = [
+            row for row in (versions or [])
+            if isinstance(row, dict) and str(row.get("status") or "").lower() == "approved"
+        ] if isinstance(versions, list) else []
+        if profile is not None and approved:
+            record("model_profile", True, detail={"profile": "already_approved"})
+        else:
+            ok = True
+            code = None
+            if profile is None:
+                cstatus, cpayload = request(
+                    "POST", "/model-profiles",
+                    {
+                        "profile_id": profile_id,
+                        "purpose": "Level-A OpenCode coding worker (deterministic local fixture)",
+                        "approved_provider_ids": ["litellm"],
+                        "required_capabilities": ["tool_calling"],
+                    },
+                )
+                if cstatus >= 400:
+                    ok, code = False, error_code(cpayload)
+            version_id = None
+            drafts = [
+                row for row in (versions or [])
+                if isinstance(row, dict) and str(row.get("status") or "").lower() != "approved"
+            ] if isinstance(versions, list) else []
+            if ok and drafts:
+                version_id = str(drafts[0].get("id") or "") or None
+            if ok and not version_id:
+                vstatus, vpayload = request(
+                    "POST", "/model-profiles/" + profile_id + "/versions",
+                    {
+                        "version": "1.0.0",
+                        "provider_id": "litellm",
+                        "exact_model_id": "omniroute-coding",
+                        "capabilities": ["tool_calling", "streaming"],
+                        "tool_calling": True,
+                        "streaming": True,
+                    },
+                )
+                if vstatus >= 400:
+                    ok, code = False, error_code(vpayload)
+                else:
+                    version_id = str((vpayload or {}).get("id") or "") or None
+                    if not version_id:
+                        ok, code = False, "MODEL_PROFILE_VERSION_ID_MISSING"
+            if ok and version_id:
+                astatus, apayload = request(
+                    "POST",
+                    "/model-profiles/" + profile_id + "/versions/" + version_id + "/activate",
+                    {"reason": "Level-A disposable seed activation"},
+                )
+                if astatus >= 400:
+                    ok, code = False, error_code(apayload)
+            record("model_profile", ok, code)
     # 2. Steward documentation snapshot bound to the shipped worker manifest bytes.
     manifest_path = Path(os.environ.get("WORKERS_DIR", "/app/workers")) / (WORKER_NAME + ".yaml")
     if not halted:
@@ -1351,6 +1439,23 @@ def main():
             },
         )
         record("steward_capabilities", status < 400, error_code(payload) if status >= 400 else None)
+    # 3b. Server-run source-bound security scan (persisted PASS is a
+    #     certification + rollout gate for this externally-backed worker).
+    if not halted:
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/security-scan", {}, timeout=300,
+        )
+        scan_status = str((payload or {}).get("security_scan_status") or "") if isinstance(payload, dict) else ""
+        if status >= 400:
+            record("candidate_security_scan", False, error_code(payload))
+        elif scan_status == "passed":
+            record("candidate_security_scan", True, detail={"security_scan_status": scan_status})
+        else:
+            record(
+                "candidate_security_scan", False,
+                "SECURITY_SCAN_STATUS_" + (scan_status.upper() or "UNKNOWN"),
+                {"security_scan_status": scan_status or None},
+            )
     candidate_id = None
     # 4. Immutable steward candidate (creates Skill Bundle + runtime Adapter rows).
     if not halted:
@@ -1399,7 +1504,19 @@ def main():
         elif isinstance(payload, dict) and payload.get("passed") is True:
             record("candidate_certify", True)
         else:
-            record("candidate_certify", False, "CERTIFICATION_NOT_PASSED")
+            _failures = (payload or {}).get("failures") if isinstance(payload, dict) else None
+            _checks = (payload or {}).get("checks") if isinstance(payload, dict) else None
+            _failed_checks = (
+                ",".join(str(k) for k, v in _checks.items() if not v)[:180]
+                if isinstance(_checks, dict) else ""
+            )
+            record(
+                "candidate_certify", False, "CERTIFICATION_NOT_PASSED",
+                {
+                    "failures": str(_failures)[:180] if _failures else "",
+                    "failed_checks": _failed_checks,
+                },
+            )
     # 7. Operator approval of the certified candidate.
     if not halted and candidate_id:
         status, payload = request(
@@ -1431,14 +1548,23 @@ def main():
                 {"target_status": target, "sample_count": 0, "comparison_metrics": {}},
             )
             if status >= 400:
-                record("rollout_advance", False, error_code(payload), {"target_status": target})
+                # The steward gates CANARY/PROMOTING on observed sample
+                # counts; with none observed in the seed the classified
+                # blocker is the missing sample evidence, never fabricated.
+                code = error_code(payload)
+                if target == "CANARY" and status == 409:
+                    code = "ROLLOUT_SHADOW_SAMPLES_INSUFFICIENT"
+                elif target == "PROMOTING" and status == 409:
+                    code = "ROLLOUT_CANARY_SAMPLES_INSUFFICIENT"
+                record("rollout_advance", False, code, {"target_status": target})
                 advanced = False
                 break
         if advanced:
             record("rollout_advance", True, detail={"rollout_status": "ACTIVE"})
-    # 9. Repository evaluation approval (server-side clone; isolated seed has no egress).
+    # 9. Repository evaluation (server-side clone), then the governed CEO
+    #    human-approval command when the verdict is not already approved.
     if not halted:
-        status, report = request("POST", "/capabilities/workers/" + WORKER_ID + "/evaluate", {}, timeout=180)
+        status, report = request("POST", "/capabilities/workers/" + WORKER_ID + "/evaluate", {}, timeout=300)
         if status >= 400:
             record("worker_evaluation", False, error_code(report))
         else:
@@ -1446,7 +1572,23 @@ def main():
             if verdict == "approved":
                 record("worker_evaluation", True, detail={"verdict": verdict})
             else:
-                record("worker_evaluation", False, "EVALUATION_VERDICT_" + (verdict.upper() or "UNKNOWN"), {"verdict": verdict or None})
+                astatus, _apayload = request(
+                    "POST", "/ceo/message",
+                    {"message": "approve worker " + WORKER_NAME, "context_worker_id": WORKER_ID},
+                    timeout=120,
+                )
+                current = worker_row() or {}
+                if str(current.get("evaluation_status") or "").lower() == "approved":
+                    record(
+                        "worker_evaluation", True,
+                        detail={"verdict": verdict or None, "approval": "ceo_chat"},
+                    )
+                else:
+                    record(
+                        "worker_evaluation", False,
+                        "EVALUATION_VERDICT_" + (verdict.upper() or "UNKNOWN"),
+                        {"verdict": verdict or None, "ceo_status": astatus},
+                    )
     # 10. Governed lifecycle activation (server re-verifies every pointer).
     if not halted:
         status, payload = request(

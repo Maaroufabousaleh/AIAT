@@ -1,11 +1,18 @@
-"""Validation for the pinned deterministic-worker source and image evidence.
+"""Validation for source-bound worker security-scan evidence.
 
-The report is deliberately narrow: it recognizes only the checked-in
-``aiat_deterministic_file_worker`` candidate and its pinned scanner/build
-evidence. The operator-only scanner route is the normal writer. Its local
-BuildKit record binds source, recipe, platform image, and OCI digest, but does
-not authenticate the builder or grant human approval, stewardship, or
-activation.
+Two schemas are recognized. The v2 first-party report is deliberately
+narrow: it recognizes only the checked-in ``aiat_deterministic_file_worker``
+candidate and its pinned scanner/build evidence, and remains required for
+that worker. The v3 generic report binds any steward-backed worker whose
+persisted provenance carries a canonical source repository and an exact
+pin (see ``worker_source_scan_eligible``) to the exact in-image source
+snapshot the pinned scanners ran over. In both schemas the operator-only
+scanner route is the normal writer: scalar ``passed`` claims are never
+accepted, findings/errors never validate as passing, and the report
+self-hash plus snapshot binding make replay against a different source
+fail closed. The deterministic local BuildKit record binds source,
+recipe, platform image, and OCI digest, but does not authenticate the
+builder or grant human approval, stewardship, or activation.
 """
 
 from __future__ import annotations
@@ -17,6 +24,12 @@ from collections.abc import Mapping
 from typing import Any
 
 SOURCE_BOUND_SCAN_SCHEMA = "aiat.first-party-worker-source-security-scan.v2"
+# Generalized schema for any steward-backed worker with bound provenance.
+# The report binds the exact in-image source snapshot that was scanned
+# (snapshot hash over its files) to the worker/provenance pin; it never
+# accepts caller-authored reports — the operator ingress runs the pinned
+# scanners server-side and persists only that server-generated artifact.
+GENERIC_SOURCE_BOUND_SCAN_SCHEMA = "aiat.worker-source-security-scan.v3"
 
 
 class SourceBoundSecurityScanPersistenceError(ValueError):
@@ -89,7 +102,7 @@ FIRST_PARTY_BUILD_PROVENANCE_SUMMARY = {
     "trusted_builder_claimed": False,
 }
 FIRST_PARTY_SEMGREP_CONFIG_SHA256 = (
-    "f19daaaf7ab49feeb366b87cf0e31b33c009f98c9c3c6f1fd836c286b594417a"
+    "be6502182d68855fa4137b17fd8824418ec3763a509ae8eac2974e87568252eb"
 )
 FIRST_PARTY_RUNTIME_ADAPTER_CONFIG = {
     "image": f"aiat-deterministic-file-worker@{FIRST_PARTY_IMAGE_DIGEST}",
@@ -159,22 +172,87 @@ def finalize_source_bound_scan_report(report: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def source_snapshot_sha256(source_files: Any) -> str | None:
+    """Hash a normalized source-file list, or None when it is not well-formed.
+
+    Rows must be ``{"path": str, "sha256": hex64}`` with unique paths; the
+    digest covers the path-sorted rows so report binding is order-stable.
+    """
+    if not isinstance(source_files, list) or not source_files:
+        return None
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for row in source_files:
+        if not isinstance(row, Mapping):
+            return None
+        path = row.get("path")
+        digest = row.get("sha256")
+        if (
+            not isinstance(path, str)
+            or not path
+            or path in seen
+            or not isinstance(digest, str)
+            or not _SHA256.fullmatch(digest)
+        ):
+            return None
+        seen.add(path)
+        rows.append({"path": path, "sha256": digest})
+    rows.sort(key=lambda item: item["path"])
+    return canonical_sha256({"source_files": rows})
+
+
+def worker_source_scan_eligible(
+    worker: Mapping[str, Any] | None,
+    provenance: Mapping[str, Any] | Any | None,
+) -> bool:
+    """Principled eligibility for a server-run generic source scan.
+
+    A worker is eligible when its persisted provenance binds it to a
+    canonical source repository with an exact pin (release, commit,
+    package version, or OCI digest) and the registry row agrees with that
+    repository. The deterministic first-party worker is excluded: it keeps
+    the stricter v2 report (image/build binding) and this predicate must
+    never let it downgrade to the generic schema.
+    """
+    values = _provenance_mapping(provenance) or {}
+    if not isinstance(worker, Mapping):
+        return False
+    name = str(worker.get("name") or "")
+    if not name or name == FIRST_PARTY_WORKER_ID:
+        return False
+    if "/" in name or "\\" in name or ".." in name:
+        return False
+    repository = str(values.get("canonical_source_repository") or "")
+    if not repository:
+        return False
+    if not any(
+        values.get(key)
+        for key in ("exact_release", "commit_sha", "package_version", "oci_image_digest")
+    ):
+        return False
+    worker_repo = str(worker.get("source_repo") or "")
+    return not worker_repo or worker_repo == repository
+
+
 def source_bound_security_scan_required(
     provenance: Mapping[str, Any] | Any,
     *,
     worker: Mapping[str, Any] | None = None,
 ) -> bool:
-    """Scope this scanner gate to the pinned deterministic first-party worker.
+    """Return whether a server-run source-bound scan report is required.
 
-    Other external workers retain their existing governance/security path;
-    this report format intentionally covers only one exact worker candidate.
-    A deterministic registry row still requires the report if its persisted
-    provenance has drifted, so changing provenance cannot opt that worker out.
+    The pinned deterministic first-party worker always requires its stricter
+    v2 report. Any other worker whose persisted provenance pins a canonical
+    repository with an exact pin (see ``worker_source_scan_eligible``)
+    requires the generic v3 report; workers without such a binding keep
+    their existing governance path. A deterministic registry row still
+    requires the report if its persisted provenance has drifted, so changing
+    provenance cannot opt that worker out.
     """
     values = _provenance_mapping(provenance) or {}
     if isinstance(worker, Mapping) and worker.get("name") == FIRST_PARTY_WORKER_ID:
         return True
-    return all(
+    first_party_pinned = all(
         values.get(key) == value
         for key, value in {
             "canonical_source_repository": FIRST_PARTY_SOURCE_REPOSITORY,
@@ -186,6 +264,7 @@ def source_bound_security_scan_required(
             "runtime_fingerprint": f"sha256:{FIRST_PARTY_RUNTIME_SHA256}",
         }.items()
     )
+    return first_party_pinned or worker_source_scan_eligible(worker, provenance)
 
 
 def source_bound_security_scan_is_valid(
@@ -210,6 +289,10 @@ def source_bound_security_scan_is_valid(
         current_worker=current_worker,
     ):
         return False
+    if isinstance(report, Mapping) and report.get("schema_version") == GENERIC_SOURCE_BOUND_SCAN_SCHEMA:
+        # Generic reports carry no OCI build binding; their pass semantics
+        # are fully enforced by the v3 integrity + result checks above.
+        return True
     assert isinstance(report, Mapping)
     return first_party_build_provenance_summary_is_valid(
         report.get("image_build_provenance")
@@ -270,6 +353,13 @@ def source_bound_security_scan_report_integrity_is_valid(
     """
     if not isinstance(report, Mapping):
         return False
+    if report.get("schema_version") == GENERIC_SOURCE_BOUND_SCAN_SCHEMA:
+        return _generic_source_bound_scan_report_integrity_is_valid(
+            report,
+            expected_worker_id=expected_worker_id,
+            provenance=provenance,
+            current_worker=current_worker,
+        )
     if report.get("schema_version") != SOURCE_BOUND_SCAN_SCHEMA:
         return False
     image_build_provenance = report.get("image_build_provenance")
@@ -367,6 +457,27 @@ def source_bound_security_scan_report_integrity_is_valid(
         return False
     if not isinstance(report.get("scanner_error_count"), int) or report["scanner_error_count"] < 0:
         return False
+    return _scanner_rows_integrity_valid(
+        report,
+        allowed_finding_paths={
+            "mas/workers/aiat_deterministic_file_worker_process.py",
+            "mas/workers/Dockerfile.aiat_deterministic_file_worker",
+        },
+    )
+
+
+
+def _scanner_rows_integrity_valid(
+    report: Mapping[str, Any],
+    *,
+    allowed_finding_paths: frozenset[str] | set[str],
+) -> bool:
+    """Validate pinned scanner rows, argv, findings, and status totals.
+
+    Shared by the v2 first-party and v3 generic reports. ``allowed_finding_paths``
+    is the exact set of normalized paths in the scanned source snapshot;
+    findings outside it are out-of-scope evidence and fail closed.
+    """
 
     scanners = report.get("scanners")
     if not isinstance(scanners, list) or len(scanners) != len(PINNED_SCANNERS):
@@ -452,10 +563,7 @@ def source_bound_security_scan_report_integrity_is_valid(
             finding_id = finding.get("finding_id")
             if not isinstance(finding_id, str) or not _SHA256.fullmatch(finding_id):
                 return False
-            if finding.get("path") not in {
-                "mas/workers/aiat_deterministic_file_worker_process.py",
-                "mas/workers/Dockerfile.aiat_deterministic_file_worker",
-            }:
+            if finding.get("path") not in allowed_finding_paths:
                 return False
             if not isinstance(finding.get("rule_id"), str) or len(finding["rule_id"]) > 200:
                 return False
@@ -516,6 +624,116 @@ def source_bound_security_scan_report_integrity_is_valid(
         and row.get("scanner_errors") == []
         for row in scanners
     )
+
+
+def generic_worker_identity_is_valid(
+    worker: Mapping[str, Any] | Any,
+    report: Mapping[str, Any] | Any,
+    *,
+    expected_worker_id: str | None,
+) -> bool:
+    """Bind a generic report to the current registry worker row."""
+    if not isinstance(worker, Mapping) or not isinstance(report, Mapping):
+        return False
+    candidate = report.get("candidate")
+    if not isinstance(candidate, Mapping):
+        return False
+    worker_id = str(worker.get("id") or "")
+    return bool(
+        worker_id
+        and expected_worker_id is not None
+        and worker_id == str(expected_worker_id)
+        and candidate.get("worker_registry_id") == worker_id
+        and str(worker.get("name") or "") == str(candidate.get("manifest_worker_id") or "")
+        and bool(candidate.get("manifest_worker_id"))
+        and str(worker.get("source_repo") or "") == str(candidate.get("source_repository") or "")
+        and str(worker.get("version_pin") or "") == str(candidate.get("version_pin") or "")
+        and bool(candidate.get("version_pin"))
+    )
+
+
+def _generic_source_bound_scan_report_integrity_is_valid(
+    report: Mapping[str, Any],
+    *,
+    expected_worker_id: str | None,
+    provenance: Mapping[str, Any] | Any | None = None,
+    current_worker: Mapping[str, Any] | None = None,
+) -> bool:
+    """Validate a v3 generic report against worker/provenance bindings.
+
+    Accepts correctly formed blocked/findings reports as retained negative
+    evidence; only a clean, fully bound report passes (see the shared
+    scanner-row tail). Replay against a different worker, repository, pin,
+    or source snapshot fails closed.
+    """
+    if report.get("status") not in {"passed", "findings_review_required", "blocked"}:
+        return False
+    if report.get("finding_review_status") not in {
+        "not_required",
+        "requires_human_review",
+        "not_evaluated",
+    }:
+        return False
+    report_digest = report.get("report_sha256")
+    unhashed = dict(report)
+    unhashed.pop("report_sha256", None)
+    if not isinstance(report_digest, str) or not _SHA256.fullmatch(report_digest):
+        return False
+    if canonical_sha256(unhashed) != report_digest:
+        return False
+    candidate = report.get("candidate")
+    if not isinstance(candidate, Mapping):
+        return False
+    registry_worker_id = candidate.get("worker_registry_id")
+    if not isinstance(registry_worker_id, str) or not registry_worker_id:
+        return False
+    if expected_worker_id is None or registry_worker_id != str(expected_worker_id):
+        return False
+    if not str(candidate.get("manifest_worker_id") or ""):
+        return False
+    if str(candidate.get("manifest_worker_id") or "") == FIRST_PARTY_WORKER_ID:
+        # The deterministic worker must use the stricter v2 report.
+        return False
+    if current_worker is not None and not generic_worker_identity_is_valid(
+        current_worker,
+        report,
+        expected_worker_id=expected_worker_id,
+    ):
+        return False
+    provenance_values = _provenance_mapping(provenance)
+    if provenance_values is not None:
+        if provenance_values.get("canonical_source_repository") != candidate.get(
+            "source_repository"
+        ):
+            return False
+        version_pin = str(candidate.get("version_pin") or "")
+        pin_bound = bool(version_pin) and (
+            provenance_values.get("exact_release") == version_pin
+            or provenance_values.get("package_version") == version_pin
+            or bool(provenance_values.get("commit_sha"))
+        )
+        if not pin_bound:
+            return False
+        embedded = provenance_values.get("source_bound_security_scan")
+        if embedded is not None and embedded != report:
+            return False
+    snapshot = source_snapshot_sha256(report.get("source_files"))
+    if snapshot is None or snapshot != candidate.get("source_snapshot_sha256"):
+        return False
+    if report.get("semgrep_config_sha256") != FIRST_PARTY_SEMGREP_CONFIG_SHA256:
+        return False
+    if not isinstance(report.get("scan_started_at"), str) or not isinstance(
+        report.get("scan_completed_at"), str
+    ):
+        return False
+    if not isinstance(report.get("finding_count"), int) or report["finding_count"] < 0:
+        return False
+    if not isinstance(report.get("scanner_error_count"), int) or report["scanner_error_count"] < 0:
+        return False
+    allowed_paths = {
+        row["path"] for row in report["source_files"] if isinstance(row, Mapping)
+    }
+    return _scanner_rows_integrity_valid(report, allowed_finding_paths=allowed_paths)
 
 
 def source_bound_worker_identity_is_valid(

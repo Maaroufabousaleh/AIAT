@@ -9875,9 +9875,12 @@ class AgentStorage:
             FIRST_PARTY_SOURCE_REVISION,
             FIRST_PARTY_WORKER_ID,
             FIRST_PARTY_WORKER_VERSION,
+            GENERIC_SOURCE_BOUND_SCAN_SCHEMA,
             SourceBoundSecurityScanPersistenceError,
             source_bound_security_scan_is_valid,
             source_bound_security_scan_report_integrity_is_valid,
+            generic_worker_identity_is_valid,
+            worker_source_scan_eligible,
         )
 
         async with self.engine.begin() as conn:
@@ -9944,6 +9947,18 @@ class AgentStorage:
                 and candidate.get("dockerfile_sha256") == FIRST_PARTY_DOCKERFILE_SHA256
                 and candidate.get("runtime_sha256") == FIRST_PARTY_RUNTIME_SHA256
             )
+            if report.get("schema_version") == GENERIC_SOURCE_BOUND_SCAN_SCHEMA:
+                identity_matches = bool(
+                    worker_source_scan_eligible(
+                        worker,
+                        {**provenance, "source_bound_security_scan": report},
+                    )
+                    and generic_worker_identity_is_valid(
+                        worker,
+                        report,
+                        expected_worker_id=str(worker_id),
+                    )
+                )
             if not identity_matches:
                 raise SourceBoundSecurityScanPersistenceError(
                     "SECURITY_SCAN_IDENTITY_INVALID"
@@ -9979,14 +9994,23 @@ class AgentStorage:
             metadata["source_provenance_extra"] = provenance_extra
 
             current_status = str(provenance.get("security_scan_status") or "pending").lower()
+            # Scalar findings/blocked states are sticky only when a persisted
+            # findings-bearing report supports them. A declaration-seeded
+            # scalar with no retained findings evidence does not block a
+            # clean, fully validated rescan from promoting the gate.
+            prior_findings_evidence = any(
+                isinstance(entry, dict)
+                and entry.get("status") in {"findings_review_required", "blocked"}
+                for entry in history[:-1]
+            )
             if report.get("status") == "findings_review_required":
                 new_status = "findings_review_required"
             elif report.get("status") == "blocked":
                 new_status = "blocked"
-            elif current_status in {"findings_review_required", "requires_human_review"}:
+            elif current_status in {"findings_review_required", "requires_human_review"} and prior_findings_evidence:
                 # A clean source-only scan cannot erase a human review decision.
                 new_status = current_status
-            elif current_status == "blocked":
+            elif current_status == "blocked" and prior_findings_evidence:
                 new_status = "blocked"
             elif source_bound_security_scan_is_valid(
                 report,

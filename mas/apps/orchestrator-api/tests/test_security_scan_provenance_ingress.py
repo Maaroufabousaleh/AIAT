@@ -302,7 +302,13 @@ async def test_worker_activation_does_not_trust_legacy_scalar_scan_pass() -> Non
 
 
 @pytest.mark.anyio
-async def test_generic_external_worker_keeps_existing_scalar_status_promotion_path() -> None:
+async def test_generic_external_worker_requires_server_scan_report() -> None:
+    """Scalar PASS no longer promotes a scan-eligible generic worker.
+
+    An externally-backed worker whose provenance pins a canonical
+    repository with an exact pin must carry a valid server-generated v3
+    report; the scalar status alone is not activation evidence.
+    """
     from orchestrator_api import main
 
     worker_id = uuid4()
@@ -313,7 +319,7 @@ async def test_generic_external_worker_keeps_existing_scalar_status_promotion_pa
     )
     storage.get_skill_bundle = AsyncMock(return_value={"status": "APPROVED"})
     storage.list_capability_snapshots = AsyncMock(return_value=[{"id": uuid4()}])
-    storage.get_steward_by_worker = AsyncMock(return_value={"id": uuid4()})
+    storage.get_steward_by_worker = AsyncMock(return_value={"id": uuid4(), "metadata": {}})
     storage.get_external_provenance_by_worker = AsyncMock(
         return_value={
             "security_scan_status": "passed",
@@ -337,7 +343,7 @@ async def test_generic_external_worker_keeps_existing_scalar_status_promotion_pa
 
     blockers = await main._worker_activation_blockers(storage, worker)
 
-    assert not any("security scan" in blocker for blocker in blockers)
+    assert "external worker security scan is missing required governed evidence" in blockers
 
 
 def test_source_scan_rejects_manifest_permission_change_with_identity_unchanged() -> None:
@@ -648,3 +654,27 @@ async def test_source_scan_persistence_errors_preserve_stable_failure_category(
 
     assert response.status_code == expected_status
     assert response.json()["detail"]["code"] == error_code
+
+
+def test_scanner_exec_argv_drops_privileges_via_setpriv() -> None:
+    """Regression: uvloop rejects subprocess user/group kwargs.
+
+    The server event loop raised ``ValueError: unexpected kwargs: user,
+    group, extra_groups`` when scanners were spawned as nobody, so every
+    scan failed with scanner_start_failed. Privilege drop must go through
+    setpriv while the reported scanner argv stays pinned.
+    """
+    from orchestrator_api.worker_security_scan import _scanner_exec_argv
+
+    argv = ["/usr/local/bin/semgrep", "scan", "--json", "/tmp/src"]
+    assert _scanner_exec_argv(argv, uid=None, gid=None) == argv
+    assert _scanner_exec_argv(argv, uid=65534, gid=None) == argv
+    wrapped = _scanner_exec_argv(argv, uid=65534, gid=65534)
+    assert wrapped == [
+        "/usr/bin/setpriv",
+        "--reuid=65534",
+        "--regid=65534",
+        "--clear-groups",
+        "--",
+        *argv,
+    ]

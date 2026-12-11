@@ -23,6 +23,7 @@ import shutil
 import signal
 import stat
 import tempfile
+from collections.abc import Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,10 +44,13 @@ from mas_core.worker_registry.source_bound_security_scan import (
     FIRST_PARTY_SOURCE_REVISION,
     FIRST_PARTY_WORKER_ID,
     FIRST_PARTY_WORKER_VERSION,
+    GENERIC_SOURCE_BOUND_SCAN_SCHEMA,
     PINNED_SCANNERS,
     SOURCE_BOUND_SCAN_SCHEMA,
     finalize_source_bound_scan_report,
     first_party_build_provenance_summary_is_valid,
+    source_snapshot_sha256,
+    worker_source_scan_eligible,
 )
 
 MAX_INPUT_FILE_BYTES = 1024 * 1024
@@ -325,6 +329,26 @@ async def _cancel_and_drain(tasks: tuple[asyncio.Task[Any], ...]) -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def _scanner_exec_argv(argv: list[str], *, uid: int | None, gid: int | None) -> list[str]:
+    """Return the argv used to execute a scanner, dropping privileges if needed.
+
+    ``asyncio`` subprocess ``user=``/``group=`` kwargs are rejected by uvloop
+    (the server event loop), so privilege drop goes through ``setpriv``
+    instead. The reported scanner argv stays the pinned invocation; the
+    wrapper only changes the effective uid/gid of the child.
+    """
+    if uid is None or gid is None:
+        return list(argv)
+    return [
+        "/usr/bin/setpriv",
+        f"--reuid={uid}",
+        f"--regid={gid}",
+        "--clear-groups",
+        "--",
+        *argv,
+    ]
+
+
 async def _execute_bounded(argv: list[str], *, cwd: Path, env: dict[str, str], stdout_limit: int, stderr_limit: int) -> dict[str, Any]:
     """Execute one pinned scanner without a shell and with bounded output."""
     uid: int | None = None
@@ -339,11 +363,9 @@ async def _execute_bounded(argv: list[str], *, cwd: Path, env: dict[str, str], s
         "stderr": asyncio.subprocess.PIPE,
         "start_new_session": True,
     }
-    if uid is not None and gid is not None:
-        process_options.update({"user": uid, "group": gid, "extra_groups": []})
     try:
         process = await asyncio.create_subprocess_exec(
-            *argv,
+            *_scanner_exec_argv(argv, uid=uid, gid=gid),
             **process_options,
         )
     except (OSError, ValueError):
@@ -433,15 +455,18 @@ def _scan_environment(home: Path, temp: Path) -> dict[str, str]:
     }
 
 
-def _scanner_finding_path(raw_path: Any) -> str | None:
+def _scanner_finding_path(
+    raw_path: Any,
+    path_map: Mapping[str, str] | None = None,
+) -> str | None:
     if not isinstance(raw_path, str):
         return None
     basename = Path(raw_path).name
-    if basename == _SOURCE_FILENAME:
-        return _SOURCE_RELATIVE_PATH
-    if basename == _DOCKERFILE_FILENAME:
-        return _DOCKERFILE_RELATIVE_PATH
-    return None
+    mapping = path_map or {
+        _SOURCE_FILENAME: _SOURCE_RELATIVE_PATH,
+        _DOCKERFILE_FILENAME: _DOCKERFILE_RELATIVE_PATH,
+    }
+    return mapping.get(basename)
 
 
 def _finding_record(scanner: str, rule_id: Any, path: str, line: Any, severity: Any, ordinal: int) -> dict[str, Any]:
@@ -458,7 +483,12 @@ def _finding_record(scanner: str, rule_id: Any, path: str, line: Any, severity: 
     }
 
 
-def _semgrep_findings(stdout: bytes) -> tuple[list[dict[str, Any]], int, list[str]]:
+def _semgrep_findings(
+    stdout: bytes,
+    *,
+    path_map: Mapping[str, str] | None = None,
+    required_scanned_basename: str = _SOURCE_FILENAME,
+) -> tuple[list[dict[str, Any]], int, list[str]]:
     try:
         value = json.loads(stdout)
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -473,14 +503,14 @@ def _semgrep_findings(stdout: bytes) -> tuple[list[dict[str, Any]], int, list[st
         not isinstance(path, str) for path in scanned_paths
     ):
         errors.append("semgrep_scanned_paths_invalid")
-    elif not any(Path(path).name == _SOURCE_FILENAME for path in scanned_paths):
+    elif not any(Path(path).name == required_scanned_basename for path in scanned_paths):
         errors.append("semgrep_source_not_scanned")
     total = len(value["results"])
     for ordinal, row in enumerate(value["results"]):
         if not isinstance(row, dict):
             errors.append("semgrep_result_shape_invalid")
             continue
-        path = _scanner_finding_path(row.get("path"))
+        path = _scanner_finding_path(row.get("path"), path_map)
         start = row.get("start")
         extra = row.get("extra")
         if path is None or not isinstance(start, dict) or not isinstance(extra, dict):
@@ -504,7 +534,11 @@ def _semgrep_findings(stdout: bytes) -> tuple[list[dict[str, Any]], int, list[st
     return findings, total, sorted(set(errors))
 
 
-def _trufflehog_findings(stdout: bytes) -> tuple[list[dict[str, Any]], int, list[str]]:
+def _trufflehog_findings(
+    stdout: bytes,
+    *,
+    path_map: Mapping[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], int, list[str]]:
     findings: list[dict[str, Any]] = []
     errors: list[str] = []
     total = 0
@@ -526,7 +560,7 @@ def _trufflehog_findings(stdout: bytes) -> tuple[list[dict[str, Any]], int, list
             errors.append("trufflehog_finding_location_invalid")
             total += 1
             continue
-        path = _scanner_finding_path(filesystem.get("file"))
+        path = _scanner_finding_path(filesystem.get("file"), path_map)
         if path is None:
             errors.append("trufflehog_finding_path_out_of_scope")
             total += 1
@@ -557,6 +591,8 @@ async def _one_scanner(
     source_dir: Path,
     home: Path,
     temp: Path,
+    path_map: Mapping[str, str] | None = None,
+    required_scanned_basename: str = _SOURCE_FILENAME,
 ) -> dict[str, Any]:
     pin = PINNED_SCANNERS[name]
     executable = str(pin["executable"])
@@ -609,10 +645,14 @@ async def _one_scanner(
     stdout = result.get("stdout") or b""
     stderr = result.get("stderr") or b""
     if name == "semgrep":
-        findings, finding_count, parse_errors = _semgrep_findings(stdout)
+        findings, finding_count, parse_errors = _semgrep_findings(
+            stdout,
+            path_map=path_map,
+            required_scanned_basename=required_scanned_basename,
+        )
         valid_finding_exit = result.get("exit_code") == 0
     else:
-        findings, finding_count, parse_errors = _trufflehog_findings(stdout)
+        findings, finding_count, parse_errors = _trufflehog_findings(stdout, path_map=path_map)
         # TruffleHog's documented finding exit code is 183. It is a finding
         # result only when parsed findings are present. Empty output with this
         # exit code is inconsistent evidence and must fail closed.
@@ -776,6 +816,194 @@ async def run_first_party_worker_source_scan(
                 source_dir=source_dir,
                 home=home,
                 temp=temp,
+            ),
+        ]
+        report["finding_count"] = sum(int(row.get("finding_count") or 0) for row in report["scanners"])
+        report["scanner_error_count"] = sum(int(row.get("scanner_error_count") or 0) for row in report["scanners"])
+        if report["scanner_error_count"]:
+            report["status"] = "blocked"
+        elif report["finding_count"]:
+            report["status"] = "findings_review_required"
+            report["finding_review_status"] = "requires_human_review"
+        else:
+            report["status"] = "passed"
+            report["finding_review_status"] = "not_required"
+        report["scan_completed_at"] = datetime.now(UTC).isoformat()
+        return finalize_source_bound_scan_report(report)
+    finally:
+        shutil.rmtree(base_tmp, ignore_errors=True)
+
+
+def _generic_worker_inputs(worker_name: str) -> tuple[Path, Path]:
+    """Find the worker manifest and scanner config without caller path input."""
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*", worker_name):
+        raise WorkerSecurityScanError("candidate_scan_inputs_unavailable")
+    roots = (Path.cwd().resolve(), *Path(__file__).resolve().parents)
+    seen: set[Path] = set()
+    for root in roots:
+        if root in seen:
+            continue
+        seen.add(root)
+        manifest = root / "workers" / f"{worker_name}.yaml"
+        if manifest.is_file():
+            local_config = root / "apps" / "tool-service" / "tool_service" / "semgrep-default.yml"
+            image_config = root / "semgrep-default.yml"
+            config = local_config if local_config.is_file() else image_config
+            if config.is_file():
+                return manifest, config
+    raise WorkerSecurityScanError("candidate_scan_inputs_unavailable")
+
+
+def _validate_generic_identity(
+    *,
+    manifest_bytes: bytes,
+    config_bytes: bytes,
+    worker: dict[str, Any],
+    provenance: dict[str, Any],
+) -> dict[str, Any]:
+    try:
+        manifest = _mapping(yaml.safe_load(manifest_bytes))
+    except yaml.YAMLError as exc:
+        raise WorkerSecurityScanError("candidate_manifest_invalid") from exc
+    metadata = _mapping(manifest.get("metadata"))
+    repository = str(provenance.get("canonical_source_repository") or "")
+    identity_valid = bool(
+        worker_source_scan_eligible(worker, provenance)
+        and str(metadata.get("id") or "") == str(worker.get("name") or "")
+        and str(metadata.get("source_repo") or "") == repository
+        and str(metadata.get("version_pin") or "") == str(worker.get("version_pin") or "")
+    )
+    if not identity_valid:
+        raise WorkerSecurityScanError("candidate_source_identity_mismatch")
+    return {
+        "manifest_sha256": _sha256_bytes(manifest_bytes),
+        "semgrep_config_sha256": _sha256_bytes(config_bytes),
+    }
+
+
+async def run_worker_source_scan(
+    *,
+    worker: dict[str, Any],
+    provenance: dict[str, Any],
+) -> dict[str, Any]:
+    """Scan the image-bundled worker manifest snapshot; never executes worker code.
+
+    The scanned snapshot is the AIAT-side candidate declaration bundled in
+    this image (``workers/{name}.yaml``: provenance, adapter config, grants).
+    The report binds that exact snapshot hash to the worker row and the
+    persisted provenance pin, so a later manifest or pin change invalidates
+    the evidence at certify time. Upstream source review remains the
+    evaluator/steward path; this scan never claims to have scanned it.
+    """
+    worker_name = str(worker.get("name") or "")
+    manifest_path, config_path = _generic_worker_inputs(worker_name)
+    manifest_bytes = _read_regular_file(manifest_path)
+    config_bytes = _read_regular_file(config_path)
+    identity = _validate_generic_identity(
+        manifest_bytes=manifest_bytes,
+        config_bytes=config_bytes,
+        worker=worker,
+        provenance=provenance,
+    )
+    relative_path = f"workers/{worker_name}.yaml"
+    source_files = [{"path": relative_path, "sha256": identity["manifest_sha256"]}]
+    snapshot = source_snapshot_sha256(source_files)
+    if snapshot is None:
+        raise WorkerSecurityScanError("candidate_source_identity_mismatch")
+    report: dict[str, Any] = {
+        "schema_version": GENERIC_SOURCE_BOUND_SCAN_SCHEMA,
+        "status": "blocked",
+        "finding_review_status": "not_evaluated",
+        "worker_registry_id": str(worker.get("id") or ""),
+        "candidate": {
+            "worker_registry_id": str(worker.get("id") or ""),
+            "manifest_worker_id": worker_name,
+            "source_repository": str(provenance.get("canonical_source_repository") or ""),
+            "version_pin": str(worker.get("version_pin") or ""),
+            "source_snapshot_sha256": snapshot,
+        },
+        "manifest_sha256": identity["manifest_sha256"],
+        "source_files": source_files,
+        "semgrep_config_path": str(config_path),
+        "semgrep_config_source_path": str(config_path),
+        "semgrep_config_sha256": identity["semgrep_config_sha256"],
+        "semgrep_config_snapshot_mode": "0444",
+        "scanner_network_isolation": "not_enforced_by_scanner_process",
+        "scan_started_at": datetime.now(UTC).isoformat(),
+        "scanner_source_dir": None,
+        "scanners": [],
+        "finding_count": 0,
+        "scanner_error_count": 0,
+    }
+    path_map = {f"{worker_name}.yaml": relative_path}
+    base_tmp = Path(tempfile.mkdtemp(prefix="aiat-worker-security-scan-", dir="/tmp"))
+    source_dir = base_tmp / "source"
+    home = base_tmp / "home"
+    temp = base_tmp / "tmp"
+    try:
+        base_tmp.chmod(0o700)
+        source_dir.mkdir(mode=0o700)
+        home.mkdir(mode=0o700)
+        temp.mkdir(mode=0o700)
+        config_snapshot = base_tmp / "semgrep-default.yml"
+        config_snapshot.write_bytes(config_bytes)
+        config_snapshot.chmod(0o444)
+        if (
+            _sha256_file(config_snapshot) != identity["semgrep_config_sha256"]
+            or stat.S_IMODE(config_snapshot.stat().st_mode) != 0o444
+        ):
+            raise WorkerSecurityScanError("semgrep_config_snapshot_invalid")
+        if os.name == "posix" and os.geteuid() == 0:
+            nobody = pwd.getpwnam("nobody")
+            os.chown(base_tmp, nobody.pw_uid, nobody.pw_gid)
+            os.chown(source_dir, nobody.pw_uid, nobody.pw_gid)
+            os.chown(home, nobody.pw_uid, nobody.pw_gid)
+            os.chown(temp, nobody.pw_uid, nobody.pw_gid)
+        snapshot_file = source_dir / f"{worker_name}.yaml"
+        snapshot_file.write_bytes(manifest_bytes)
+        snapshot_file.chmod(0o444)
+        source_dir.chmod(0o500)
+        source_dir_arg = str(source_dir)
+        report["scanner_source_dir"] = source_dir_arg
+        report["semgrep_config_path"] = str(config_snapshot)
+        semgrep_argv = [
+            PINNED_SCANNERS["semgrep"]["executable"],
+            "scan",
+            "--config",
+            str(config_snapshot),
+            "--json",
+            "--metrics=off",
+            "--disable-version-check",
+            "--no-git-ignore",
+            "--quiet",
+            source_dir_arg,
+        ]
+        trufflehog_argv = [
+            PINNED_SCANNERS["trufflehog"]["executable"],
+            "filesystem",
+            "--json",
+            "--no-update",
+            "--no-verification",
+            "--log-level=-1",
+            source_dir_arg,
+        ]
+        report["scanners"] = [
+            await _one_scanner(
+                name="semgrep",
+                argv=semgrep_argv,
+                source_dir=source_dir,
+                home=home,
+                temp=temp,
+                path_map=path_map,
+                required_scanned_basename=f"{worker_name}.yaml",
+            ),
+            await _one_scanner(
+                name="trufflehog",
+                argv=trufflehog_argv,
+                source_dir=source_dir,
+                home=home,
+                temp=temp,
+                path_map=path_map,
             ),
         ]
         report["finding_count"] = sum(int(row.get("finding_count") or 0) for row in report["scanners"])

@@ -274,6 +274,30 @@ evidence retained).
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 8 update — 2026-12-11
+
+Baseline `b1473c9e`. Generic source-bound security-scan ingress
+(v3) implemented for any steward candidate: real in-stack
+semgrep/trufflehog run over the bound source snapshot, hash-pinned
+artifact, scalar-claim rejection preserved. Live Level-A run
+progression: assignment ✓ model-profile ✓ steward docs/caps ✓
+**candidate_security_scan PASS (status passed)** → generate ✓ →
+stage CERTIFYING ✓ → **certify FAILED `adapter_conformance`**
+(all governance checks pass). Three layered defects found+fixed
+en route, validator strictness unchanged: (1) pinned semgrep
+config was Python-only (YAML snapshot unscanned → blocked report)
+— added generic-language rules, re-pinned hash, v2 snapshot
+re-verified clean; (2) uvloop rejects asyncio subprocess
+user/group kwargs (latent v2 bug too) — privileged drop now via
+`setpriv` wrapper, pinned argv preserved; (3) evidence-blind
+scalar preservation deadlocked clean rescans — preservation now
+requires prior persisted findings evidence. Evidence:
+`provenance/level_a_vertical_e2e_wave8.json` (secret-safe,
+cleanup verified). Next gate: certify's server-run adapter
+conformance vs OpenCodeAdapter/opencode-runtime.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

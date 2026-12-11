@@ -11698,14 +11698,23 @@ async def scan_first_party_worker_security_source(
 
     from mas_core.worker_registry.source_bound_security_scan import (
         SourceBoundSecurityScanPersistenceError,
+        worker_source_scan_eligible,
     )
     from orchestrator_api.worker_security_scan import (
         WorkerSecurityScanError,
         run_first_party_worker_source_scan,
+        run_worker_source_scan,
     )
 
+    if worker_source_scan_eligible(worker, provenance):
+        runner = run_worker_source_scan
+    else:
+        # The first-party runner fail-closed validates the exact pinned
+        # identity; every other non-eligible worker is rejected there
+        # rather than scanned under the generic schema.
+        runner = run_first_party_worker_source_scan
     try:
-        report = await run_first_party_worker_source_scan(
+        report = await runner(
             worker=worker,
             provenance=provenance,
         )

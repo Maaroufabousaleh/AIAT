@@ -49,6 +49,7 @@ def _storage_with_candidate(
     image: str,
     runtime_fingerprint: str,
     security_scan_status: str = "pending",
+    prior_history: list[dict] | None = None,
 ):
     worker_id = uuid4()
     provenance_hash = "p" * 64
@@ -77,7 +78,17 @@ def _storage_with_candidate(
         "transport_type": "oci",
         "security_scan_status": security_scan_status,
     }
-    steward = {"id": uuid4(), "worker_id": worker_id, "metadata": {}}
+    steward = {
+        "id": uuid4(),
+        "worker_id": worker_id,
+        "metadata": {
+            "source_provenance_extra": {
+                "source_bound_security_scan_history": list(prior_history or []),
+            }
+        }
+        if prior_history is not None
+        else {},
+    }
 
     async_conn = MagicMock()
     async_conn.execute = AsyncMock(
@@ -132,24 +143,39 @@ async def test_scan_persistence_rejects_suffix_only_image_or_runtime_match(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("initial_status", "expected_status"),
+    ("initial_status", "expected_status", "prior_history"),
     [
-        ("pending", "passed"),
-        ("passed", "passed"),
-        ("findings_review_required", "findings_review_required"),
-        ("requires_human_review", "requires_human_review"),
-        ("blocked", "blocked"),
+        ("pending", "passed", None),
+        ("passed", "passed", None),
+        # Evidence-backed scalar states stay sticky across a clean rescan.
+        (
+            "findings_review_required",
+            "findings_review_required",
+            [{"status": "findings_review_required"}],
+        ),
+        (
+            "requires_human_review",
+            "requires_human_review",
+            [{"status": "findings_review_required"}],
+        ),
+        ("blocked", "blocked", [{"status": "blocked"}]),
+        # Declaration-seeded scalars with no retained findings evidence do
+        # not block a clean validated rescan from promoting the gate.
+        ("findings_review_required", "passed", None),
+        ("blocked", "passed", None),
     ],
 )
 async def test_clean_scan_with_verified_build_binding_promotes_overall_security_gate(
     monkeypatch: pytest.MonkeyPatch,
     initial_status: str,
     expected_status: str,
+    prior_history: list[dict] | None,
 ) -> None:
     storage, conn, worker_id, provenance_hash = _storage_with_candidate(
         image=f"aiat-deterministic-file-worker@{FIRST_PARTY_IMAGE_DIGEST}",
         runtime_fingerprint=f"sha256:{FIRST_PARTY_RUNTIME_SHA256}",
         security_scan_status=initial_status,
+        prior_history=prior_history,
     )
     report = {
         "candidate": _candidate(worker_id),
