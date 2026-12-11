@@ -1052,6 +1052,67 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
             )
         )
 
+    def test_activation_summary_surfaces_first_blocker_and_bounds_detail(self) -> None:
+        summary = MODULE._summarize_activation(
+            {
+                "status": "BLOCKED",
+                "steps": [
+                    {"step": "worker_assignment", "status": "PASS"},
+                    {
+                        "step": "candidate_certify",
+                        "status": "FAILED",
+                        "code": "SECURITY_SCAN_EVIDENCE_REQUIRED",
+                        "detail": {"verdict": "x" * 300, "nested": {"secret": "nope"}},
+                    },
+                    {"step": "worker_activate", "status": "NOT_RUN", "code": "ACTIVATION_HALTED"},
+                ],
+            }
+        )
+        self.assertEqual(summary["status"], "BLOCKED")
+        self.assertEqual(summary["reason_code"], "SECURITY_SCAN_EVIDENCE_REQUIRED")
+        self.assertEqual(len(summary["steps"][1]["detail"]["verdict"]), 200)
+        self.assertNotIn("nested", summary["steps"][1]["detail"])
+        self.assertEqual(summary["steps"][2]["status"], "NOT_RUN")
+
+    def test_activation_summary_rejects_invalid_output(self) -> None:
+        for payload in (None, "blocked", {"status": "MAYBE", "steps": "nope"}):
+            with self.subTest(payload=payload):
+                summary = MODULE._summarize_activation(payload)
+                self.assertEqual(summary["status"], "FAILED")
+                self.assertEqual(summary["steps"], [])
+
+    def test_driver_gate_stays_pending_after_assignment_only_clearance(self) -> None:
+        # Wave 7 seed activation clears the company assignment; the remaining
+        # governed blockers must still classify as the pending worker gate.
+        driver_result = {
+            "exit_code": 2,
+            "result": {
+                "worker_run_id": None,
+                "stages": {
+                    "WORKER_SELECTED": {
+                        "status": "BLOCKED",
+                        "reason": "CANONICAL_WORKER_READINESS_BLOCKED",
+                        "evidence": {
+                            "readiness": {
+                                "status": "blocked",
+                                "blocker_codes": [
+                                    "worker_not_active",
+                                    "worker_evaluation_not_approved",
+                                    "active_shell_version_id_missing",
+                                    "worker_sandbox_transport_unverified",
+                                ],
+                            }
+                        },
+                    },
+                    "WORKER_RUN_SUBMITTED": {
+                        "status": "NOT_RUN",
+                        "reason": "STAGE_NOT_REACHED",
+                    },
+                },
+            },
+        }
+        self.assertTrue(MODULE._pending_worker_gate_verified(driver_result))
+
 
 if __name__ == "__main__":
     unittest.main()

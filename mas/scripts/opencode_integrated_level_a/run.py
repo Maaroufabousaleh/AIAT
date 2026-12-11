@@ -1149,6 +1149,438 @@ def _resolve_worker_id(base: list[str], env: dict[str, str], worker_name: str) -
         raise HarnessError("worker_api_lookup_invalid") from exc
     return _select_worker_id(rows, worker_name)
 
+# --- Seeded coding_worker activation (Wave 7) ---------------------------------
+# Per-code clearance map (readiness emitter:
+# mas_core.worker_registry.worker_run_readiness.evaluate_worker_run_readiness):
+#   worker_assignment_missing        -> POST /companies/{id}/manifest/apply
+#     (operator-applied ACTIVE assignment, approval_required explicitly false)
+#   worker_evaluation_not_approved   -> POST /capabilities/workers/{id}/evaluate
+#     (server verdict becomes evaluation_status; only "approved" clears)
+#   active_shell_version_id_missing / active_adapter_id_missing /
+#   active_skill_bundle_id_missing  -> steward candidate lifecycle:
+#     POST .../steward/candidates, .../candidates/{id}/stage (to CERTIFYING),
+#     .../candidates/{id}/certify (materializes the WorkerShell + adapter
+#     conformance), .../candidates/{id}/approve, POST .../steward/rollouts,
+#     .../rollouts/{id}/advance to ACTIVE (atomically sets all 3 pointers)
+#   worker_not_active                -> PATCH /capabilities/workers/{id}/status
+#     {"action": "ACTIVATE"} (409 WORKER_ACTIVATION_GOVERNANCE_BLOCKED until
+#     the governed records above exist)
+#   worker_sandbox_transport_unverified has NO clearing API: readiness and
+#     dispatch require transport in {"oci", "wasmtime"} while the certified
+#     OpenCode adapter's transport is "opencode". The script only assesses it
+#     read-only; it never relabels a worker to fake attestation.
+# Every mutating step is fail-closed: the first API rejection halts the
+# sequence, records the exact classified code, and leaves later steps NOT_RUN.
+_ACTIVATION_SCRIPT = r'''
+import hashlib
+import json
+import os
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+WORKER_ID = os.environ.get("AIAT_LEVEL_A_ACTIVATION_WORKER_ID", "")
+WORKER_NAME = os.environ.get("AIAT_LEVEL_A_ACTIVATION_WORKER_NAME", "")
+KEY = os.environ.get("AIAT_LEVEL_A_OPERATOR_API_KEY", "")
+BASE = "http://127.0.0.1:8000"
+# mas_core.company_manifest.DEFAULT_COMPANY_ID: projects created without an
+# explicit company are assigned to this company by the control plane.
+DEFAULT_COMPANY_ID = "00000000-0000-4000-8000-000000000001"
+TOOL_GRANTS = ["opencode.workspace_read", "opencode.workspace_write", "opencode.workspace_pytest"]
+PERMISSION_GRANTS = ["repository.read", "repository.write", "tests.execute"]
+MUTATING_STEPS = [
+    "worker_assignment",
+    "steward_documentation",
+    "steward_capabilities",
+    "candidate_generate",
+    "candidate_stage",
+    "candidate_certify",
+    "candidate_approve",
+    "rollout_start",
+    "rollout_advance",
+    "worker_evaluation",
+    "worker_activate",
+]
+
+
+def request(method, path, payload=None, timeout=30):
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        BASE + path,
+        data=body,
+        method=method,
+        headers={"X-API-Key": KEY, "Accept": "application/json", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            raw = response.read()
+            return response.status, json.loads(raw.decode("utf-8")) if raw else None
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(65536)
+        code = None
+        try:
+            detail = json.loads(raw.decode("utf-8")).get("detail")
+        except Exception:
+            detail = None
+        if isinstance(detail, dict) and isinstance(detail.get("code"), str):
+            code = detail["code"][:80]
+        return exc.code, {"__error_code__": code or "HTTP_%d" % exc.code}
+    except Exception:
+        return 0, {"__error_code__": "ACTIVATION_API_UNREACHABLE"}
+
+
+def error_code(payload):
+    if isinstance(payload, dict) and isinstance(payload.get("__error_code__"), str):
+        return payload["__error_code__"][:80]
+    return "ACTIVATION_STEP_FAILED"
+
+
+steps = []
+halted = False
+
+
+def record(name, ok, code=None, detail=None):
+    global halted
+    row = {"step": name, "status": "PASS" if ok else "FAILED"}
+    if code and not ok:
+        row["code"] = code[:80]
+    if isinstance(detail, dict) and detail:
+        row["detail"] = detail
+    steps.append(row)
+    if not ok:
+        halted = True
+    return ok
+
+
+def worker_row():
+    status, rows = request("GET", "/capabilities/workers")
+    if status >= 400 or not isinstance(rows, list):
+        return None
+    for row in rows:
+        if isinstance(row, dict) and str(row.get("id") or "") == WORKER_ID:
+            return row
+    return None
+
+
+def main():
+    if WORKER_NAME != "coding_worker" or not WORKER_ID:
+        print(json.dumps({"status": "SKIPPED", "reason_code": "ACTIVATION_NOT_APPLICABLE", "steps": []}))
+        return
+    # 1. Company assignment for the default company the driver will use.
+    status, company = request("GET", "/companies/" + DEFAULT_COMPANY_ID)
+    if status >= 400 or not isinstance(company, dict):
+        record("worker_assignment", False, error_code(company))
+    else:
+        manifest_row = company.get("manifest") or {}
+        manifest_json = manifest_row.get("manifest_json") or {}
+        existing = [
+            row for row in (company.get("assignments") or [])
+            if isinstance(row, dict) and str(row.get("worker_id")) == WORKER_ID
+        ]
+        if existing and str(existing[0].get("status")) == "ACTIVE" and not existing[0].get("approval_required"):
+            record("worker_assignment", True, detail={"assignment": "already_active"})
+        else:
+            candidate_manifest = json.loads(json.dumps(manifest_json))
+            assignments = candidate_manifest.setdefault("worker_assignments", [])
+            assignments[:] = [a for a in assignments if a.get("worker_id") != WORKER_NAME]
+            assignments.append({
+                "worker_id": WORKER_NAME,
+                "department_id": "dept_qa",
+                "status": "ACTIVE",
+                "approval_required": False,
+                "tool_grants": TOOL_GRANTS,
+                "permission_grants": PERMISSION_GRANTS,
+            })
+            vstatus, vpayload = request(
+                "POST", "/companies/" + DEFAULT_COMPANY_ID + "/manifest/validate",
+                {"manifest": candidate_manifest, "source": "level-a-seed-activation"},
+            )
+            if vstatus >= 400:
+                record("worker_assignment", False, error_code(vpayload))
+            else:
+                astatus, apayload = request(
+                    "POST", "/companies/" + DEFAULT_COMPANY_ID + "/manifest/apply",
+                    {
+                        "manifest": candidate_manifest,
+                        "source": "level-a-seed-activation",
+                        "expected_manifest_version": manifest_row.get("manifest_version"),
+                    },
+                )
+                if astatus >= 400:
+                    record("worker_assignment", False, error_code(apayload))
+                else:
+                    _, after = request("GET", "/companies/" + DEFAULT_COMPANY_ID + "/assignments")
+                    observed = [
+                        row for row in (after or [])
+                        if isinstance(row, dict) and str(row.get("worker_id")) == WORKER_ID
+                        and str(row.get("status")) == "ACTIVE" and not row.get("approval_required")
+                    ]
+                    if observed:
+                        record("worker_assignment", True, detail={"assignment": "applied_and_observed"})
+                    else:
+                        record("worker_assignment", False, "ASSIGNMENT_NOT_OBSERVED")
+    worker = worker_row() or {}
+    adapter_config = worker.get("adapter_config") or {}
+    # 2. Steward documentation snapshot bound to the shipped worker manifest bytes.
+    manifest_path = Path(os.environ.get("WORKERS_DIR", "/app/workers")) / (WORKER_NAME + ".yaml")
+    if not halted:
+        if not manifest_path.is_file():
+            record("steward_documentation", False, "WORKER_MANIFEST_UNREADABLE")
+        else:
+            digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+            status, payload = request(
+                "POST", "/capabilities/workers/" + WORKER_ID + "/steward/documentation",
+                {
+                    "uri": worker.get("source_repo") or "",
+                    "version": worker.get("version_pin") or "",
+                    "content_sha256": digest,
+                    "content_ref": "workers/" + WORKER_NAME + ".yaml",
+                    "extracted_interfaces": {"interface_verification": adapter_config.get("interface_verification") or {}},
+                },
+            )
+            record("steward_documentation", status < 400, error_code(payload) if status >= 400 else None)
+    # 3. Steward capability snapshot.
+    if not halted:
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/capabilities",
+            {
+                "capabilities": {"capability_names": ["qa.code_implement"], "model_mode": "aiat_gateway"},
+                "version": "1.0.0",
+                "evidence_refs": ["workers/" + WORKER_NAME + ".yaml"],
+            },
+        )
+        record("steward_capabilities", status < 400, error_code(payload) if status >= 400 else None)
+    candidate_id = None
+    # 4. Immutable steward candidate (creates Skill Bundle + runtime Adapter rows).
+    if not halted:
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/candidates",
+            {
+                "semantic_version": "1.0.0",
+                "adapter_version": "1.0.0",
+                "upstream_compatibility_range": ">=1.17.13 <2.0.0",
+                "adapter_entrypoint": "OpenCodeAdapter",
+                "implementation_ref": "opencode",
+                "diff": {},
+                "migration_notes": [],
+            },
+        )
+        if status >= 400:
+            record("candidate_generate", False, error_code(payload))
+        else:
+            candidate_id = str((payload or {}).get("candidate_id") or "")
+            if candidate_id:
+                record("candidate_generate", True, detail={"candidate_id": candidate_id})
+            else:
+                record("candidate_generate", False, "CANDIDATE_ID_MISSING")
+    # 5. Recorded intake stages, one legal transition at a time, to CERTIFYING.
+    if not halted and candidate_id:
+        staged = True
+        for target in ["SOURCE_REVIEW", "SECURITY_REVIEW", "INTERFACE_RESEARCH", "GENERATED", "CERTIFYING"]:
+            status, payload = request(
+                "POST", "/capabilities/workers/" + WORKER_ID + "/steward/candidates/" + candidate_id + "/stage",
+                {"target_status": target, "actor": "operator", "evidence": {"source": "level-a-seed-activation"}},
+            )
+            if status >= 400:
+                record("candidate_stage", False, error_code(payload), {"target_status": target})
+                staged = False
+                break
+        if staged:
+            record("candidate_stage", True, detail={"intake_status": "CERTIFYING"})
+    # 6. Server-run certification (conformance + provenance/scan gates server-side).
+    if not halted and candidate_id:
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/candidates/" + candidate_id + "/certify",
+            {"conformance": {}, "checks": {}}, timeout=300,
+        )
+        if status >= 400:
+            record("candidate_certify", False, error_code(payload))
+        elif isinstance(payload, dict) and payload.get("passed") is True:
+            record("candidate_certify", True)
+        else:
+            record("candidate_certify", False, "CERTIFICATION_NOT_PASSED")
+    # 7. Operator approval of the certified candidate.
+    if not halted and candidate_id:
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/candidates/" + candidate_id + "/approve",
+            {"decided_by": "operator", "reason": "Level-A disposable seed activation", "evidence": {"source": "level-a-seed-activation"}},
+        )
+        record("candidate_approve", status < 400, error_code(payload) if status >= 400 else None)
+    # 8. Rollout start, then honest sample counts (none observed in the seed:
+    #    the canary gate must reject rather than accept fabricated samples).
+    rollout_id = None
+    if not halted:
+        status, payload = request(
+            "POST", "/capabilities/workers/" + WORKER_ID + "/steward/rollouts",
+            {"actor": "operator", "eligible_task_classes": ["read_only"]},
+        )
+        if status >= 400:
+            record("rollout_start", False, error_code(payload))
+        else:
+            rollout_id = str((payload or {}).get("rollout_id") or (payload or {}).get("id") or "")
+            if rollout_id:
+                record("rollout_start", True, detail={"rollout_id": rollout_id})
+            else:
+                record("rollout_start", False, "ROLLOUT_ID_MISSING")
+    if not halted and rollout_id:
+        advanced = True
+        for target in ["SHADOW", "CANARY", "PROMOTING", "ACTIVE"]:
+            status, payload = request(
+                "POST", "/capabilities/workers/" + WORKER_ID + "/steward/rollouts/" + rollout_id + "/advance",
+                {"target_status": target, "sample_count": 0, "comparison_metrics": {}},
+            )
+            if status >= 400:
+                record("rollout_advance", False, error_code(payload), {"target_status": target})
+                advanced = False
+                break
+        if advanced:
+            record("rollout_advance", True, detail={"rollout_status": "ACTIVE"})
+    # 9. Repository evaluation approval (server-side clone; isolated seed has no egress).
+    if not halted:
+        status, report = request("POST", "/capabilities/workers/" + WORKER_ID + "/evaluate", {}, timeout=180)
+        if status >= 400:
+            record("worker_evaluation", False, error_code(report))
+        else:
+            verdict = str((report or {}).get("verdict") or "").lower()
+            if verdict == "approved":
+                record("worker_evaluation", True, detail={"verdict": verdict})
+            else:
+                record("worker_evaluation", False, "EVALUATION_VERDICT_" + (verdict.upper() or "UNKNOWN"), {"verdict": verdict or None})
+    # 10. Governed lifecycle activation (server re-verifies every pointer).
+    if not halted:
+        status, payload = request(
+            "PATCH", "/capabilities/workers/" + WORKER_ID + "/status", {"action": "ACTIVATE"},
+        )
+        record("worker_activate", status < 400, error_code(payload) if status >= 400 else None)
+    recorded = {row["step"] for row in steps}
+    for name in MUTATING_STEPS:
+        if name not in recorded:
+            steps.append({"step": name, "status": "NOT_RUN", "code": "ACTIVATION_HALTED"})
+    # Read-only sandbox-transport assessment using the readiness predicate
+    # (transport in {"oci", "wasmtime"}); never mutated by this script.
+    current = worker_row() or {}
+    transport_raw = str(current.get("transport_type") or current.get("adapter_type") or "").strip().lower()
+    transport = "wasmtime" if transport_raw == "wasm" else transport_raw
+    if transport in {"oci", "wasmtime"}:
+        steps.append({"step": "sandbox_transport", "status": "PASS", "detail": {"transport": transport}})
+    else:
+        steps.append({
+            "step": "sandbox_transport",
+            "status": "FAILED",
+            "code": "worker_sandbox_transport_unverified",
+            "detail": {"transport": transport or None},
+        })
+    first_code = next((row["code"] for row in steps if row["status"] == "FAILED" and row.get("code")), None)
+    activated = all(row["status"] == "PASS" for row in steps)
+    print(json.dumps({
+        "status": "ACTIVATED" if activated else "BLOCKED",
+        "reason_code": None if activated else first_code,
+        "worker_id": WORKER_ID,
+        "worker_name": WORKER_NAME,
+        "steps": steps,
+    }))
+
+
+main()
+'''
+
+
+def _summarize_activation(payload: Any) -> dict[str, Any]:
+    """Bound an in-container activation result to its secret-safe report shape."""
+    if not isinstance(payload, dict):
+        return {"status": "FAILED", "reason_code": "WORKER_ACTIVATION_OUTPUT_INVALID", "steps": []}
+    steps: list[dict[str, Any]] = []
+    first_code: str | None = None
+    raw_steps = payload.get("steps") if isinstance(payload.get("steps"), list) else []
+    for row in raw_steps:
+        if not isinstance(row, dict) or not isinstance(row.get("step"), str):
+            continue
+        status = str(row.get("status") or "")
+        if status not in {"PASS", "FAILED", "NOT_RUN"}:
+            status = "FAILED"
+        item: dict[str, Any] = {"step": row["step"][:80], "status": status}
+        code = row.get("code")
+        if isinstance(code, str) and code and status != "PASS":
+            item["code"] = code[:80]
+            first_code = first_code or code[:80]
+        detail = row.get("detail")
+        if isinstance(detail, dict):
+            safe_detail: dict[str, Any] = {}
+            for key, value in list(detail.items())[:8]:
+                if value is None or isinstance(value, (bool, int, float)):
+                    safe_detail[str(key)[:40]] = value
+                elif isinstance(value, str):
+                    safe_detail[str(key)[:40]] = value[:200]
+            if safe_detail:
+                item["detail"] = safe_detail
+        steps.append(item)
+    status = str(payload.get("status") or "")
+    if status not in {"ACTIVATED", "BLOCKED", "SKIPPED", "FAILED"}:
+        status = "FAILED"
+    result: dict[str, Any] = {"status": status, "steps": steps}
+    reason = payload.get("reason_code")
+    reason_code = reason[:80] if isinstance(reason, str) and reason else first_code
+    if reason_code:
+        result["reason_code"] = reason_code
+    return result
+
+
+def _run_worker_activation(
+    base: list[str],
+    env: dict[str, str],
+    *,
+    worker_id: str | None,
+    worker_name: str,
+    values: dict[str, str],
+    tempdir: Path,
+) -> dict[str, Any]:
+    """Attempt seeded-worker activation inside the orchestrator container.
+
+    Activation runs through the public HTTP APIs with the container's
+    ephemeral operator credential. A rejection is recorded fail-closed and
+    never aborts the driver run: the driver remains the admission authority.
+    """
+    if worker_name != "coding_worker" or not worker_id:
+        return {"status": "SKIPPED", "reason_code": "ACTIVATION_NOT_APPLICABLE", "steps": []}
+    script_path = tempdir / "worker_activation.py"
+    script_path.write_text(_ACTIVATION_SCRIPT, encoding="utf-8")
+    destination = "/tmp/aiat_worker_activation.py"
+    copied = _run(base + ["cp", str(script_path), f"orchestrator-api:{destination}"], env=env, timeout=20, check=False)
+    if copied.returncode:
+        return {"status": "FAILED", "reason_code": "WORKER_ACTIVATION_COPY_FAILED", "steps": []}
+    try:
+        executed = _run(
+            base
+            + [
+                "exec",
+                "-T",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_WORKER_ID={worker_id}",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_WORKER_NAME={worker_name}",
+                "orchestrator-api",
+                "python",
+                destination,
+            ],
+            env=env,
+            timeout=900,
+            check=False,
+        )
+    finally:
+        _run(base + ["exec", "-T", "orchestrator-api", "rm", "-f", destination], env=env, timeout=15, check=False)
+    raw_hash = hashlib.sha256(executed.stdout.encode("utf-8", errors="replace")).hexdigest()
+    try:
+        payload = json.loads(executed.stdout.strip())
+    except json.JSONDecodeError:
+        return {
+            "status": "FAILED",
+            "reason_code": "WORKER_ACTIVATION_OUTPUT_INVALID",
+            "steps": [],
+            "exit_code": executed.returncode,
+            "output_sha256": raw_hash,
+        }
+    return _safe_driver_result(_summarize_activation(payload), set(values.values()))
+
 
 def _deterministic_worker_image_identity() -> dict[str, str]:
     """Load and cross-check the source-bound OCI reference without resolving tags."""
@@ -1790,6 +2222,14 @@ def run_profile(
                     error = HarnessError("provider_fixture_called_during_startup")
             else:
                 worker_id = _resolve_worker_id(base, env, worker_name)
+                activation_result = _run_worker_activation(
+                    base,
+                    env,
+                    worker_id=worker_id,
+                    worker_name=worker_name,
+                    values=values,
+                    tempdir=tempdir,
+                )
                 driver_result = _run_driver(base, env, driver, values, worker_id, worker_name)
                 fixture_calls = _fixture_request_count(base, env)
                 stack["provider_fixture_request_count"] = fixture_calls
@@ -1806,6 +2246,7 @@ def run_profile(
                     selected_worker_id=worker_id,
                     selected_worker_name=worker_name,
                     worker_image_preflight=worker_image_preflight,
+                    worker_activation=activation_result,
                     **({"reason_code": driver_reason} if driver_reason else {}),
                     pending_worker_gate_verified=_pending_worker_gate_verified(driver_result),
                     worker_artifact_completion_blocked_verified=worker_artifact_partial,

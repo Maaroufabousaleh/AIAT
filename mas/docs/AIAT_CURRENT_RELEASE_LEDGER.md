@@ -244,6 +244,36 @@ Baseline `4ce94cc3`. Verified this wave:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 7 update — 2026-12-11
+
+Baseline `a7da04a4`. Level-A seed worker activation implemented in
+the runner (`run.py` activation step, API-only, fail-closed halt on
+first rejection; 47 profile tests pass). Live result: assignment
+blocker CLEARED through `POST /companies/{id}/manifest/apply`;
+steward candidate generated and staged to CERTIFYING. Two hard
+stops remain, both product/governance code issues, no bypasses made:
+
+1. `candidate_certify` → `409 SECURITY_SCAN_EVIDENCE_REQUIRED`:
+   certify requires `security_scan_status == "passed"`, scalar
+   claims are rejected by design, and the only source-bound scan
+   ingress (`POST .../steward/security-scan`) is scoped to the
+   first-party deterministic OCI worker. `coding_worker` has no
+   honest ingress path today. Follow-up: generalize ingress to any
+   steward candidate with a real in-stack scanner artifact.
+2. Transport mismatch: readiness (`worker_run_readiness.py`) and
+   dispatch (`main.py`) require transport ∈ {oci, wasmtime}, but
+   the certified OpenCode adapter declares transport "opencode" —
+   OpenCode workers cannot pass dispatch readiness as coded.
+   Follow-up slice opened (attestation-equivalent alignment, not a
+   blanket widening).
+
+Runner exit remains 2 `DRIVER_BLOCKED` (classified gate path,
+`pending_worker_gate_verified: true`, cleanup verified;
+`provenance/level_a_vertical_e2e_wave7.json`, prior blocked
+evidence retained).
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
