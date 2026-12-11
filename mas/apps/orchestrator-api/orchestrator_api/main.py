@@ -384,6 +384,44 @@ async def _provision_identity_tool_grants(worker_id: UUID) -> None:
         "POST", f"/tools/workers/{worker_id}/browser-identity", {}
     )
 
+async def _provision_worker_declared_tool_grants(
+    storage: AgentStorage, worker: dict[str, Any]
+) -> None:
+    """Sync capability-declared tool grants into the tool service.
+
+    Worker callers are fail-closed in the tool registry without explicit
+    per-worker grants. Activation is the governed moment to provision the
+    tools the worker's capabilities declare (canonicalized and
+    role-validated before any grant is written).
+    """
+    get_capability = getattr(storage, "get_capability", None)
+    if not inspect.iscoroutinefunction(get_capability):
+        return
+    tool_names: set[str] = set()
+    for capability_id in worker.get("capability_ids") or []:
+        try:
+            capability = await get_capability(UUID(str(capability_id)))
+        except (TypeError, ValueError):
+            continue
+        if capability:
+            tool_names.update(
+                str(tool_name)
+                for tool_name in (capability.get("required_tools") or [])
+                if str(tool_name).strip()
+            )
+    if not tool_names:
+        return
+    _validate_worker_tool_grants(
+        sorted(tool_names),
+        role_value="worker",
+        team_id=str(worker.get("team_id") or "") or None,
+    )
+    client = _tool_service_client()
+    for tool_name in sorted(tool_names):
+        await client.request(
+            "POST", f"/tools/workers/{worker['id']}/grants", {"tool_name": tool_name},
+        )
+
 
 async def _revoke_local_identity_access(worker_id: UUID, *, retired: bool) -> None:
     """Revoke tool grants and close live laptop browser contexts first."""
@@ -10320,6 +10358,8 @@ async def _transition_worker_status_for_principal(
                     409,
                     "Medium/dual-use worker activation requires human approval",
                 )
+        if new_status == "ACTIVE":
+            await _provision_worker_declared_tool_grants(storage, existing)
         await storage.update_worker_status(worker_id, status=new_status)
         identity_suspend_error = None
         identity_archive_error = None

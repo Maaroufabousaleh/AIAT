@@ -410,6 +410,30 @@ product code changed this wave. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 14 update — 2026-12-11
+
+Baseline `3b9a1b82`. Timeout alignment landed: dispatch
+`timeout_seconds` now strictly below driver poll budget —
+settlement always observable (`WORKER_RUN_FAILED`/`TIMED_OUT`
+with evidence, never parked RUNNING). Call-42 stall classified
+by new bounded MCP-boundary logging: first `workspace_write`
+returned `FORBIDDEN` — capability-declared tool grants were
+never provisioned to tool-service in a fresh lifecycle
+(identity-grant sync only, and only when identity required).
+Product fix: `_provision_worker_declared_tool_grants` at
+ACTIVATE (capability `required_tools` union, existing
+validation, POST grants) + regression test. Wave14b verifies
+in situ (`workspace_write success=true`, 17ms). Stall moves to
+between write #1 and #2 (only one MCP completion captured —
+excerpt crowding suspected). Pytest sandbox gap stands: shipped
+`TOOL_SANDBOX_COMMAND=aiat-sandbox-runner` needs docker CLI +
+socket + runsc, but the tool-service image has no docker CLI
+and neither production nor Level-A compose mounts a socket to
+tool-service. Evidence:
+`provenance/level_a_vertical_e2e_wave14.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

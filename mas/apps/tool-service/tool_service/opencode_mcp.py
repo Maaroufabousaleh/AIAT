@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
@@ -34,6 +36,7 @@ _grant_context: ContextVar[OpenCodeToolGrant | None] = ContextVar("opencode_mcp_
 _GRANT_HEADER = b"x-aiat-opencode-grant"
 _MAX_MCP_SESSION_ID_LENGTH = 512
 _MAX_MCP_REQUEST_ID_LENGTH = 256
+logger = logging.getLogger(__name__)
 
 
 def create_opencode_mcp_app(parent: FastAPI):
@@ -286,6 +289,7 @@ def create_opencode_mcp_app(parent: FastAPI):
                 )
             return denied.model_dump(mode="json", exclude_none=True)
 
+        _tool_started = time.monotonic()
         try:
             registry = parent.state.registry
             response = await registry.execute(request)
@@ -295,8 +299,24 @@ def create_opencode_mcp_app(parent: FastAPI):
                 or response.idempotency_key != request_id
             ):
                 raise ValueError("ToolRegistry returned a mismatched worker response")
+            logger.info(
+                "opencode_mcp_tool_completed",
+                extra={
+                    "tool_name": tool_name,
+                    "duration_ms": round((time.monotonic() - _tool_started) * 1000),
+                    "success": bool(getattr(response, "success", False)),
+                    "error_code": str(getattr(response, "error_code", "") or ""),
+                },
+            )
             response_json = response.model_dump(mode="json", exclude_none=True)
         except Exception:
+            logger.warning(
+                "opencode_mcp_tool_failed",
+                extra={
+                    "tool_name": tool_name,
+                    "duration_ms": round((time.monotonic() - _tool_started) * 1000),
+                },
+            )
             ambiguous = _error_response_model(
                 tool_name,
                 grant.run_id,

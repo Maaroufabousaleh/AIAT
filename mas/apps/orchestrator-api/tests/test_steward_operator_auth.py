@@ -1197,3 +1197,49 @@ def _rollback_route_fixture(candidate, rollout):
         "candidate_id": candidate.candidate_id,
         "status": rollout.status.value,
     }
+
+@pytest.mark.anyio
+async def test_activation_declared_tool_grants_are_provisioned(monkeypatch) -> None:
+    """Regression: capability-declared workspace grants must reach the tool
+    service at activation, or WORKER callers are FORBIDDEN at runtime."""
+    from orchestrator_api import main
+
+    capability_id = UUID("00000000-0000-4000-a000-0000000000b1")
+    storage = MagicMock()
+    storage.get_capability = AsyncMock(
+        return_value={
+            "id": capability_id,
+            "required_tools": [
+                "opencode.workspace_read",
+                "opencode.workspace_write",
+                "opencode.workspace_pytest",
+            ],
+        }
+    )
+    client = MagicMock()
+    client.request = AsyncMock(return_value={})
+    monkeypatch.setattr(main, "_tool_service_client", lambda: client)
+
+    await main._provision_worker_declared_tool_grants(
+        storage,
+        {"id": WORKER_ID, "capability_ids": [str(capability_id)], "team_id": None},
+    )
+
+    granted = [
+        call.args[1]
+        for call in client.request.await_args_list
+        if call.args[0] == "POST"
+    ]
+    assert granted == [
+        f"/tools/workers/{WORKER_ID}/grants",
+        f"/tools/workers/{WORKER_ID}/grants",
+        f"/tools/workers/{WORKER_ID}/grants",
+    ]
+    assert {
+        call.kwargs["body"]["tool_name"] if "body" in call.kwargs else call.args[2]["tool_name"]
+        for call in client.request.await_args_list
+    } == {
+        "opencode.workspace_read",
+        "opencode.workspace_write",
+        "opencode.workspace_pytest",
+    }

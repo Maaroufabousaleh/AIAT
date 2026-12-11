@@ -2552,6 +2552,7 @@ def run_profile(
                                 "sandbox",
                                 "pytest",
                                 "session",
+                                "opencode_mcp_tool",
                                 "host_",
                                 "rejected",
                             )
