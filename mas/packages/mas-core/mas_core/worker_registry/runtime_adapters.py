@@ -2060,6 +2060,7 @@ class OpenCodeAdapter(HTTPAdapter):
         *,
         base_url: str,
         worker_id: str,
+        provider_id: str = "litellm",
         model_mapper: Callable[[str], str] | None = None,
         endpoints: dict[str, str] | None = None,
         **kwargs: Any,
@@ -2093,6 +2094,10 @@ class OpenCodeAdapter(HTTPAdapter):
         password = _resolve_context_secret_sync(context, "opencode_password") or ""
         self._auth_username = username
         self._auth_password = password
+        normalized_provider = str(provider_id).strip()
+        if not normalized_provider:
+            raise ValueError("OpenCode provider_id must not be blank")
+        self.provider_id = normalized_provider
         self._session_by_run: dict[UUID, str] = {}
         self._session_by_key: dict[str, str] = {}
         self._submitted: set[UUID] = set()
@@ -2984,7 +2989,13 @@ class OpenCodeAdapter(HTTPAdapter):
                                 if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
                                     output_parts.append(part["text"])
                     artifacts = await self._artifacts(request, session_id)
-                    return WorkerResult(run_id=request.run_id, worker_id=self.worker_id, success=True, output="\n".join(output_parts), artifacts=artifacts, usage=WorkerUsage(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, total_tokens=total_tokens, cost_usd=cost_usd, exact_model_id=request.resolved_model_profile.exact_model_id if request.resolved_model_profile else None, provider=(request.resolved_model_profile.exact_model_id.split("/", 1)[0] if request.resolved_model_profile and request.resolved_model_profile.exact_model_id else None), duration_ms=(time.monotonic() - started) * 1000), replay_metadata={"opencode_session_id": session_id, "opencode_release": self.verification.release, "schema_sha256": self.verification.openapi_sha256, "checkpoint_mode": self.verification.checkpoint_mode.value})
+                    return WorkerResult(run_id=request.run_id, worker_id=self.worker_id, success=True, output="\n".join(output_parts), artifacts=artifacts, usage=WorkerUsage(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, total_tokens=total_tokens, cost_usd=cost_usd, exact_model_id=request.resolved_model_profile.exact_model_id if request.resolved_model_profile else None, provider=(
+                        request.resolved_model_profile.exact_model_id.split("/", 1)[0]
+                        if request.resolved_model_profile
+                        and request.resolved_model_profile.exact_model_id
+                        and "/" in request.resolved_model_profile.exact_model_id
+                        else (self.provider_id if request.resolved_model_profile and request.resolved_model_profile.exact_model_id else None)
+                    ), duration_ms=(time.monotonic() - started) * 1000), replay_metadata={"opencode_session_id": session_id, "opencode_release": self.verification.release, "schema_sha256": self.verification.openapi_sha256, "checkpoint_mode": self.verification.checkpoint_mode.value})
                 if request.timeout_seconds and time.monotonic() - started > request.timeout_seconds:
                     raise TimeoutError("OpenCode run exceeded adapter timeout")
                 await asyncio.sleep(0.5)

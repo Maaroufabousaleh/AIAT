@@ -11579,6 +11579,7 @@ async def _certified_worker_adapter(
                 verification,
                 base_url=str(config["base_url"]),
                 worker_id=str(worker_id),
+                provider_id=str(config.get("provider_id") or "litellm"),
                 model_mapper=_governed_opencode_model_mapper,
                 endpoints=config.get("endpoints"),
                 context=context,
@@ -12357,6 +12358,7 @@ async def _build_governed_candidate_adapter(
             verification,
             base_url=str(config["base_url"]),
             worker_id=str(worker_id),
+            provider_id=str(config.get("provider_id") or "litellm"),
             # Certification must resolve gateway aliases exactly like
             # dispatch; without the governed mapper an unqualified
             # exact_model_id can never pass readiness mapping.

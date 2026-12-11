@@ -2573,6 +2573,12 @@ def run_profile(
                                 "FIXTURE_SHAPE",
                                 "host_",
                                 "rejected",
+                                "terminal",
+                                "settled",
+                                "complete_worker_run",
+                                "adapter",
+                                "WorkerRunError",
+                                "WORKER_TOOL_EFFECT_UNRESOLVED",
                             )
                         )
                     ]

@@ -507,6 +507,34 @@ FILE_GENERATED/ARTIFACT/EVIDENCE cascades downstream. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 18 update — 2026-12-11
+
+Baseline `7c9b32fd`. **Level-A vertical slice: 16/17 driver
+stages PASS, `WORKER_RUN_SETTLED` SUCCEEDED for the first time.**
+Settlement failure named `MODEL_USAGE_ATTRIBUTION_MISMATCH`:
+the adapter derived provider by splitting `exact_model_id` on
+`/`, yielding the model name itself for the unnamespaced gateway
+alias instead of `litellm`. Fix (adapter layer):
+`OpenCodeAdapter` carries configured `provider_id` (default
+`litellm`, sibling-adapter pattern); namespaced models keep
+prefix derivation; controller attribution strictness unchanged.
+Full stage table PASS: activation, selection, submission,
+model resolution/response, runtime start, host
+reserve/claim/execute, tool service, 5/5 effects persisted,
+4 files generated (hashes match), 4 artifacts registered/read
+back, evidence linked 4/4, settled SUCCEEDED, cleanup verified.
+Sole remaining stage: `PROJECT_COMPLETED` BLOCKED
+(`PROJECT_EVIDENCE_POLICY_INCOMPLETE`, single failing check
+`terminal_audit_present`, project at INIT) — completion needs
+the governed workflow milestones INIT→…→COMPLETED (14
+transitions, CEO/operator-driven in production); the driver is
+a pinned passive observer and must not emit them. Next gate:
+drive milestones from the runner's operator locus via the
+governed transition API. Evidence:
+`provenance/level_a_vertical_e2e_wave18.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

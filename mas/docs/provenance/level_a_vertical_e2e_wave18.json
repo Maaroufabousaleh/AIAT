@@ -1,0 +1,430 @@
+{
+  "api_project_cleanup_verified": true,
+  "cleanup": "project_scoped_cleanup_attempted",
+  "driver": {
+    "exit_code": 2,
+    "output_sha256": "1c628c668f7d02614baa11b9574a7da5e19b26d6beac2401bceff09389cf1fa4",
+    "result": {
+      "profile": "isolated-non-promotable-local-fixture",
+      "project_id": "67831217-e4bc-5357-8578-b43f3660aa66",
+      "provider_dispatch": "local_fixture_only",
+      "schema_version": "aiat.opencode-vertical-level-a.v1",
+      "stages": {
+        "ARTIFACT_REGISTERED": {
+          "evidence": {
+            "artifacts": [
+              {
+                "artifact_id": 2,
+                "sha256": "80e567fb805748b6bbde7beea72500e3fa82a7f42a75842284cc813fe434e944",
+                "size_bytes": 249,
+                "uri": "expenses.py"
+              },
+              {
+                "artifact_id": 1,
+                "sha256": "1443921800bd447defc72d8a3186f74c4ed632cb5c07d88033add5c877f03cf9",
+                "size_bytes": 198,
+                "uri": "README.md"
+              },
+              {
+                "artifact_id": 3,
+                "sha256": "e785fce80a37c87a41d50a726525c641142b03603b576fbd5ce1e43a8cf4410b",
+                "size_bytes": 48,
+                "uri": "sample_expenses.csv"
+              },
+              {
+                "artifact_id": 4,
+                "sha256": "aec9528280cfbdfbde1075fd511cc03e736bee13f48bb253fa2b675b1fc62b34",
+                "size_bytes": 218,
+                "uri": "test_expenses.py"
+              }
+            ]
+          },
+          "status": "PASS"
+        },
+        "CLEANUP_VERIFIED": {
+          "evidence": {
+            "project_deleted": true
+          },
+          "status": "PASS"
+        },
+        "EVIDENCE_AVAILABLE": {
+          "evidence": {
+            "artifact_ids": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ],
+            "artifact_ref_count": 4,
+            "completion_policy_reason": "PROJECT_EVIDENCE_POLICY_INCOMPLETE",
+            "failed_required_checks": [
+              "terminal_audit_present"
+            ],
+            "policy_id": "software_delivery",
+            "required_checks_pass": false,
+            "schema_version": "aiat.project-evidence-package.v1",
+            "status": "incomplete"
+          },
+          "status": "PASS"
+        },
+        "FILE_GENERATED": {
+          "evidence": {
+            "files": [
+              "README.md",
+              "expenses.py",
+              "sample_expenses.csv",
+              "test_expenses.py"
+            ],
+            "required_files": [
+              "README.md",
+              "expenses.py",
+              "sample_expenses.csv",
+              "test_expenses.py"
+            ],
+            "sha256": {
+              "README.md": "1443921800bd447defc72d8a3186f74c4ed632cb5c07d88033add5c877f03cf9",
+              "expenses.py": "80e567fb805748b6bbde7beea72500e3fa82a7f42a75842284cc813fe434e944",
+              "sample_expenses.csv": "e785fce80a37c87a41d50a726525c641142b03603b576fbd5ce1e43a8cf4410b",
+              "test_expenses.py": "aec9528280cfbdfbde1075fd511cc03e736bee13f48bb253fa2b675b1fc62b34"
+            }
+          },
+          "status": "PASS"
+        },
+        "HOST_CLAIMED": {
+          "evidence": {
+            "binding_state": "RELEASED",
+            "observed_run_states": [
+              "CLAIMED",
+              "DISPATCHING",
+              "READY",
+              "RUNNING",
+              "SUCCEEDED",
+              "VALIDATING"
+            ]
+          },
+          "status": "PASS"
+        },
+        "HOST_CONSUMER_EXECUTED": {
+          "evidence": {
+            "binding_state": "RELEASED",
+            "claim_preceded_running": true,
+            "claim_transition_id": "2f3aaaa6-5ea7-4962-b31b-baf5d769b090",
+            "dispatch_transition_id": "3592d75a-a379-4244-bc47-1cf46aa1d084",
+            "host_binding_id": "c2eb5efc-9d48-40a8-a9be-ed547e9b7322",
+            "host_health_corroboration": "NOT_OBSERVED",
+            "host_id": "aiat-level-a-host-bee290a62539",
+            "reservation_id": "2efed8cf-cadb-4fac-8e7f-a0391a31a830",
+            "reservation_state": "RELEASED",
+            "running_transition_actor": "worker-run-controller",
+            "running_transition_id": "bd99f808-f5c1-4ed7-8a42-bc4001f72efb"
+          },
+          "status": "PASS"
+        },
+        "HOST_RESERVED": {
+          "evidence": {
+            "binding_state": "RELEASED",
+            "host_binding_id": "c2eb5efc-9d48-40a8-a9be-ed547e9b7322",
+            "host_id": "aiat-level-a-host-bee290a62539",
+            "reservation_state": "RELEASED"
+          },
+          "status": "PASS"
+        },
+        "LOCAL_MODEL_RESPONSE_RECEIVED": {
+          "evidence": {
+            "message_events_observed": true
+          },
+          "status": "PASS"
+        },
+        "MODEL_REQUEST_RESOLVED": {
+          "evidence": {
+            "snapshot_id": "a12e4c77-88c1-4002-857b-e8807cb7946e"
+          },
+          "status": "PASS"
+        },
+        "PROJECT_COMPLETED": {
+          "evidence": {
+            "completion_policy_ready": false,
+            "completion_policy_reason": "PROJECT_EVIDENCE_POLICY_INCOMPLETE",
+            "completion_policy_status": "incomplete",
+            "evidence_chain_passed": true,
+            "required_next_action": "project.workflow_milestones",
+            "state": "INIT"
+          },
+          "reason": "PROJECT_WORKFLOW_COMPLETION_REQUIRES_ITS_GOVERNED_MILESTONES",
+          "status": "BLOCKED"
+        },
+        "PROJECT_CREATED": {
+          "evidence": {
+            "project_id": "67831217-e4bc-5357-8578-b43f3660aa66",
+            "state": "INIT"
+          },
+          "status": "PASS"
+        },
+        "RUNTIME_STARTED": {
+          "evidence": {
+            "accepted_event_observed": true,
+            "event_count": 130
+          },
+          "status": "PASS"
+        },
+        "TOOL_EFFECT_PERSISTED": {
+          "evidence": {
+            "completed_effect_count": 5,
+            "expected_effect_count": 1
+          },
+          "status": "PASS"
+        },
+        "TOOL_SERVICE_CALLED": {
+          "evidence": {
+            "effect_count": 5,
+            "tool_names": [
+              "opencode.workspace_pytest",
+              "opencode.workspace_write"
+            ]
+          },
+          "status": "PASS"
+        },
+        "WORKER_RUN_SETTLED": {
+          "evidence": {
+            "run_id": "446e99d4-66d2-4ecd-83de-39f35055064a",
+            "state": "SUCCEEDED"
+          },
+          "status": "PASS"
+        },
+        "WORKER_RUN_SUBMITTED": {
+          "evidence": {
+            "dispatch_mode": "queued",
+            "run_id": "446e99d4-66d2-4ecd-83de-39f35055064a",
+            "state": "QUEUED"
+          },
+          "status": "PASS"
+        },
+        "WORKER_SELECTED": {
+          "evidence": {
+            "adapter_type": "opencode",
+            "evaluation_status": "approved",
+            "model_mode": "aiat_gateway",
+            "readiness": {
+              "assignment": {
+                "approval_required": false,
+                "company_id": "00000000-0000-4000-8000-000000000001",
+                "id": "0a435623-0b40-51c2-867a-00d1e2b25951",
+                "model_profile_id": null,
+                "status": "ACTIVE",
+                "worker_id": "a344fc4f-fbfd-4fca-8a19-12047de627dd"
+              },
+              "assignment_prerequisites": {
+                "approval_satisfied": true,
+                "status_active": true,
+                "worker_id_matches_selected": true
+              },
+              "assignment_status": "ACTIVE",
+              "blocker_codes": [],
+              "budget_status": {
+                "max_concurrent_runs": "available",
+                "max_cost_usd": "available"
+              },
+              "fetch_status": {
+                "budgets": "observed",
+                "company": "observed",
+                "model_profiles": "observed",
+                "project": "observed",
+                "worker": "observed"
+              },
+              "immutable_pointers": {
+                "active_adapter_id": true,
+                "active_shell_version_id": true,
+                "active_skill_bundle_id": true
+              },
+              "model_mode": "aiat_gateway",
+              "project_state": "INIT",
+              "read_error_codes": {},
+              "sandbox": {
+                "class": "sandboxed",
+                "hardened_required": true,
+                "profile": "sandboxed",
+                "runtime_status": "not_checked",
+                "transport": "opencode",
+                "transport_status": "declared"
+              },
+              "schema_version": "aiat.worker-run-readiness.v1",
+              "status": "pass",
+              "worker_evaluation_status": "approved",
+              "worker_status": "ACTIVE"
+            },
+            "requested_permission_requirements": [
+              "repository.read",
+              "repository.write",
+              "tests.execute"
+            ],
+            "requested_tool_grants": [
+              "opencode.workspace_read",
+              "opencode.workspace_write",
+              "opencode.workspace_pytest"
+            ],
+            "sandbox_profile": "sandboxed",
+            "status": "ACTIVE",
+            "version_pin_present": true,
+            "worker_id": "a344fc4f-fbfd-4fca-8a19-12047de627dd",
+            "worker_name": "coding_worker"
+          },
+          "status": "PASS"
+        }
+      },
+      "summary": {
+        "blocked": 1,
+        "fail": 0,
+        "not_applicable": 0,
+        "not_run": 0,
+        "pass": 16
+      },
+      "worker_name": "coding_worker",
+      "worker_run_id": "446e99d4-66d2-4ecd-83de-39f35055064a"
+    }
+  },
+  "external_provider_dispatch_enabled": false,
+  "orchestrator_log_excerpt": "provider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":444,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":444,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":444,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":437,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":444,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":437,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":444,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":437,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":606,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":439,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":445,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":444,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":437,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\nprovider-fixture-1  | FIXTURE_SHAPE {\"content_kind\":\"string\",\"raw_length\":606,\"parsed\":\"object\",\"top_keys\":[\"protocol_version\",\"tool_name\",\"idempotency_key\",\"worker_run_id\",\"success\",\"result\",\"cached\",\"circuit_state\",\"ra\ntool-service-1      | {\"event\": \"opencode_mcp_tool_completed\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool_name\": \"opencode.workspace_write\", \"duration_ms\": 62, \"success\": true, \"error_code\": \"\", \"level\": \"info\ntool-service-1      | {\"event\": \"opencode_mcp_tool_completed\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool_name\": \"opencode.workspace_write\", \"duration_ms\": 9, \"success\": true, \"error_code\": \"\", \"level\": \"info\"\ntool-service-1      | {\"event\": \"opencode_mcp_tool_completed\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool_name\": \"opencode.workspace_write\", \"duration_ms\": 32, \"success\": true, \"error_code\": \"\", \"level\": \"info\ntool-service-1      | {\"event\": \"opencode_mcp_tool_completed\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool_name\": \"opencode.workspace_write\", \"duration_ms\": 22, \"success\": true, \"error_code\": \"\", \"level\": \"info\ntool-service-1      | {\"event\": \"opencode_mcp_tool_completed\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool_name\": \"opencode.workspace_pytest\", \"duration_ms\": 1791, \"success\": true, \"error_code\": \"\", \"level\": \"i\norchestrator-api-1  | {\"event\": \"Worker adapter_certifier created (id=704f16b1-1f6b-45ca-adeb-0794f9f01426 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved\norchestrator-api-1  | {\"event\": \"Worker code_review_worker created (id=ee9ceb2a-d750-418a-b56c-8fb65179f498 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approve\norchestrator-api-1  | {\"event\": \"Worker devops_eng created (id=d8a0875f-2a2e-4c62-93cc-5a4766662632 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved Skill \ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"opencode.workspace_pytest\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T19:17:24.300836Z\", \"service\": \"\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"review.start_session\", \"group\": \"review\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T19:17:24.301481Z\", \"service\": \"tool-servi\norchestrator-api-1  | {\"event\": \"Worker research_worker created (id=6499e85c-6e6e-4ef0-9d94-e59502e63ba3 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved S\norchestrator-api-1  | {\"event\": \"Worker sandbox_evaluator created (id=8f445766-407f-4e34-a3bd-8c579c6de075 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved\norchestrator-api-1  | {\"event\": \"Worker security_analyst created (id=5c2c54a8-14b2-41bd-8ca9-33dec79b0d96 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved \norchestrator-api-1  | {\"event\": \"Worker security_evaluator created (id=e56db0ed-9b40-4c0e-b1de-229dcf10edf5 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approve\norchestrator-api-1  | {\"event\": \"Worker sre_agent created (id=f9fff76d-73ae-41da-831e-c50820c64773 status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing approved Skill B\norchestrator-api-1  | {\"event\": \"Worker test_evaluation_worker created (id=30d189ee-8c1d-40ef-a28a-f6d2ee00196a status=inactive blockers=missing immutable WorkerShell version,missing certified runtime Adapter,missing app\norchestrator-api-1  | {\"event\": \"Seeding complete: 40 created, 0 updated, 0 skipped, 0 errors\", \"level\": \"info\", \"logger\": \"mas_core.worker_registry.seeder\", \"timestamp\": \"2026-12-11T19:17:50.392543Z\", \"service\": \"orches\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"mail.cancel_queued\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T19:17:24.304766Z\", \"service\": \"tool-se\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"identity.session.create\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T19:17:24.305035Z\", \"service\": \"to\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"identity.session.use\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T19:17:24.305078Z\", \"service\": \"tool-\ntool-service-1      | {\"event\": \"tool_registered\", \"tool\": \"identity.session.revoke\", \"group\": \"kpi_utility\", \"level\": \"info\", \"logger\": \"tool_service.registry\", \"timestamp\": \"2026-12-11T19:17:24.305121Z\", \"service\": \"to\ntool-service-1      | {\"event\": \"StreamableHTTP session manager started\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \"timestamp\": \"2026-12-11T19:17:24.335137Z\", \"service\": \"tool-service\"}\ntool-service-1      | {\"event\": \"StreamableHTTP session manager started\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \"timestamp\": \"2026-12-11T19:17:24.335315Z\", \"service\": \"tool-service\"}\ntool-service-1      | {\"event\": \"Created new transport with session ID: a2ed197191c8402fb29d28f9283235b1\", \"trace_id\": \"6830b67a8c00421ebf2922b56931d454\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 5d45311a0cd94a4a8d99959b99b9a212\", \"trace_id\": \"2471d9745c794301b8492f2d9ae1070c\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: c2388167e96b4fbb886e1f1a22088f15\", \"trace_id\": \"57fa41a7951c4f8a9320a3edbe3eec56\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: d23a5cde2c544938b3a898419148449d\", \"trace_id\": \"a783ffabb8b449dc9a43ce5bb994b020\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 606159db24e946f09fa99bfcabcb9cf2\", \"trace_id\": \"d7cc6e444925438e99ec5358944f7ae5\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 9ec4821a31b14df7893417794a783660\", \"trace_id\": \"3051b8683d6d4f8980fed74dc57faf75\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: 8e8045e988b14c9ab1f0a80b5b4fd7fb\", \"trace_id\": \"270ef6aed2f14f91ab470e4338574905\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: c5a5b8b5aef144d185fb051f3431acc4\", \"trace_id\": \"f951f6e0bf9945eb8e6763bb9d4329ef\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: c644779a062e4301bf2954c6268aa47f\", \"trace_id\": \"4cc2ecdc1811494dba46c438ba25e218\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: ce4bc6de4a904a3980e436dfafa7d010\", \"trace_id\": \"78b8b455eeb649a3b052ffea06311c0d\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: c57532f9ee3f497a85f0e1bb1c80589e\", \"trace_id\": \"767a6417461a4f66a9002bc11501121d\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"Created new transport with session ID: fb8ef061927d43d2945a0cf5b049cc24\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"level\": \"info\", \"logger\": \"mcp.server.streamable_http_manager\", \ntool-service-1      | {\"event\": \"tool_call_start\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool\": \"opencode.workspace_pytest\", \"caller_role\": \"worker\", \"caller_id\": \"a344fc4f-fbfd-4fca-8a19-12047de627dd\", \"calle\ntool-service-1      | {\"event\": \"tool_call_success\", \"trace_id\": \"6ace75fc43644df98544aad32b15da34\", \"tool\": \"opencode.workspace_pytest\", \"duration_ms\": 1777.33, \"caller_role\": \"worker\", \"caller_id\": \"a344fc4f-fbfd-4fca-",
+  "pending_worker_gate_verified": false,
+  "production_worker_gate_changed": false,
+  "reason_code": "driver_blocked_outside_pending_worker_gate",
+  "schema": "aiat.opencode-integrated-level-a.v1",
+  "selected_worker_id": "a344fc4f-fbfd-4fca-8a19-12047de627dd",
+  "selected_worker_name": "coding_worker",
+  "stack": {
+    "api_url": "internal://orchestrator-api:8000",
+    "control_and_sandbox_egress": "blocked_by_internal_networks",
+    "migrations_completed": true,
+    "minio": {
+      "client_release": "RELEASE.2025-08-13T08-35-41Z",
+      "image_id": "sha256:8c77e3f8337ba18d7088947759638e279885589813362446e8c0d49c36e171ec",
+      "image_source": "upstream GitHub release binaries verified by SHA-256",
+      "server_release": "RELEASE.2025-09-07T16-13-09Z"
+    },
+    "project": "aiat-level-a-e976773050ee",
+    "provider_fixture_request_count": 17,
+    "redis_acl": {
+      "bootstrap_disabled_effective_and_persisted": true,
+      "cross_identity_commands_denied": true,
+      "repeat_initialization_verified": true,
+      "separate_router_and_toolcache_identities_verified": true,
+      "verifier_scope": "ACL GETUSER only"
+    },
+    "sandbox_runtime": "runsc",
+    "services_healthy": [
+      "postgres",
+      "redis",
+      "minio",
+      "message-router",
+      "tool-service",
+      "provider-fixture",
+      "litellm",
+      "opencode-runtime",
+      "orchestrator-api",
+      "worker-host"
+    ],
+    "worker_host": {
+      "authority": "trusted_host_equivalent_level_a_boundary",
+      "docker_socket_scope": "worker_host_only",
+      "service": "worker-host"
+    }
+  },
+  "status": "FAIL",
+  "worker_activation": {
+    "status": "ACTIVATED",
+    "steps": [
+      {
+        "detail": {
+          "assignment": "applied_and_observed"
+        },
+        "status": "PASS",
+        "step": "worker_assignment"
+      },
+      {
+        "detail": {
+          "profile": "already_approved"
+        },
+        "status": "PASS",
+        "step": "model_profile"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_documentation"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_capabilities"
+      },
+      {
+        "detail": {
+          "security_scan_status": "passed"
+        },
+        "status": "PASS",
+        "step": "candidate_security_scan"
+      },
+      {
+        "detail": {
+          "candidate_id": "b1634a2f-3b61-487a-ae94-c36bc931cb86"
+        },
+        "status": "PASS",
+        "step": "candidate_generate"
+      },
+      {
+        "detail": {
+          "intake_status": "CERTIFYING"
+        },
+        "status": "PASS",
+        "step": "candidate_stage"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_certify"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_approve"
+      },
+      {
+        "detail": {
+          "rollout_id": "80517142-79c1-4616-a8ba-51443003c731"
+        },
+        "status": "PASS",
+        "step": "rollout_start"
+      },
+      {
+        "detail": {
+          "samples_recorded": 10
+        },
+        "status": "PASS",
+        "step": "rollout_shadow_sample"
+      },
+      {
+        "detail": {
+          "rollout_status": "ACTIVE"
+        },
+        "status": "PASS",
+        "step": "rollout_advance"
+      },
+      {
+        "detail": {
+          "approval": "ceo_chat",
+          "verdict": "conditional"
+        },
+        "status": "PASS",
+        "step": "worker_evaluation"
+      },
+      {
+        "status": "PASS",
+        "step": "worker_activate"
+      },
+      {
+        "detail": {
+          "transport": "opencode"
+        },
+        "status": "PASS",
+        "step": "sandbox_transport"
+      }
+    ]
+  },
+  "worker_artifact_completion_blocked_verified": false,
+  "worker_image_preflight": null
+}

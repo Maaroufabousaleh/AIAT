@@ -307,6 +307,11 @@ def _project_evidence_readiness(
         "status": evidence.get("status"),
         "artifact_ref_count": len(normalized_refs),
         "required_checks_pass": required_checks_pass,
+        "failed_required_checks": [
+            str(check.get("name"))
+            for check in (checks if isinstance(checks, list) else [])
+            if isinstance(check, dict) and check.get("required") is True and check.get("passed") is not True
+        ][:12],
     }
     if evidence.get("schema_version") != "aiat.project-evidence-package.v1":
         return False, "PROJECT_EVIDENCE_SCHEMA_INVALID", summary
@@ -348,6 +353,7 @@ def _project_evidence_links_artifacts(
         evidence, project_id=project_id, artifact_ids=artifact_ids
     )
     summary["required_checks_pass"] = bool(policy_summary.get("required_checks_pass"))
+    summary["failed_required_checks"] = policy_summary.get("failed_required_checks") or []
     summary["completion_policy_reason"] = policy_reason or None
     if evidence.get("schema_version") != "aiat.project-evidence-package.v1":
         return False, "PROJECT_EVIDENCE_SCHEMA_INVALID", summary
@@ -861,12 +867,20 @@ def _run_project_journey(
             stages, "WORKER_RUN_SETTLED", "PASS", evidence={"run_id": run_id, "state": run_state}
         )
     else:
+        _settled_evidence: dict[str, Any] = {"run_id": run_id, "state": run_state}
+        for _source in (current.get("error_json"), current.get("result_json")):
+            if isinstance(_source, dict):
+                _nested = _source.get("error") if isinstance(_source.get("error"), dict) else _source
+                _code = _nested.get("code") if isinstance(_nested, dict) else None
+                if isinstance(_code, str) and _code:
+                    _settled_evidence["error_code"] = _code[:64]
+                    break
         _stage(
             stages,
             "WORKER_RUN_SETTLED",
             "FAIL",
             reason=f"WORKER_RUN_{run_state}",
-            evidence={"run_id": run_id, "state": run_state},
+            evidence=_settled_evidence,
         )
 
     transition_states: set[str] = set()
