@@ -576,6 +576,21 @@ lands well inside the driver window. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 21 update — 2026-12-11
+
+Baseline `aaf96baa`. Per-step NDJSON timing localizes all walk
+latency: discovery + 14 early transitions complete within 2s
+(walk already starts at driver launch; no early transition is
+settlement-evidence-gated — verified in guard code). The entire
+>15min is inside `kpi_saved` attempts (~55s+ each server-side:
+`_collect_project_evidence` + completion-transition path);
+successful attempt lands at thread-elapsed 1094s, after the
+driver deadline. Classification: server-side performance defect
+in the completion evidence path, not scheduling. Evidence:
+`provenance/level_a_vertical_e2e_wave21.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

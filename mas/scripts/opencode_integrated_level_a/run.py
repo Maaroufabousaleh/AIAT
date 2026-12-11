@@ -1949,6 +1949,7 @@ def record(name, ok, code=None):
     row = {"step": name, "status": "PASS" if ok else "FAILED"}
     if code and not ok:
         row["code"] = code[:80]
+    row["elapsed_s"] = round(time.monotonic() - started, 1)
     steps.append(row)
     print(json.dumps({"milestone_step": row}), flush=True)
     return ok
@@ -2008,8 +2009,8 @@ else:
                 saved = True
                 break
             last_code = error_code(payload)
-            if attempts % 20 == 0:
-                print(json.dumps({"milestone_step": {"step": "kpi_saved_retry", "status": "WAIT", "code": last_code, "attempts": attempts}}), flush=True)
+            if attempts % 5 == 0:
+                print(json.dumps({"milestone_step": {"step": "kpi_saved_retry", "status": "WAIT", "code": last_code, "attempts": attempts, "elapsed_s": round(time.monotonic() - started, 1)}}), flush=True)
             time.sleep(0.25)
         record("kpi_saved", saved, None if saved else (last_code or "MILESTONE_KPI_SAVED_FAILED"))
 
