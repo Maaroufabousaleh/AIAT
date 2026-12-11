@@ -11940,29 +11940,41 @@ async def _candidate_worker_shell_values(
     the returned row directly or include it in a larger atomic governance write.
     """
     worker_id = UUID(str(worker["id"]))
-    adapter_id = candidate.get("adapter_id")
+    # Callers pass either a merged candidate dict or the persisted
+    # skill_bundle_candidates row; the immutable adapter identity lives in
+    # the row's evidence candidate_record. Normalize both shapes here so the
+    # comparison below always binds against the persisted candidate record.
+    candidate_record = _candidate_record_from_row(candidate) or {}
+    adapter_payload = _governance_dict(candidate.get("adapter")) or _governance_dict(
+        candidate_record.get("adapter")
+    )
+    skill_bundle_id = candidate.get("skill_bundle_id") or _governance_dict(
+        candidate_record.get("bundle")
+    ).get("bundle_id")
+    candidate_row_id = candidate.get("id") or candidate_record.get("candidate_id")
+    adapter_id = candidate.get("adapter_id") or adapter_payload.get("adapter_id")
     if adapter_id is None:
         raise HTTPException(409, "Certified candidates must include an immutable runtime Adapter")
     adapter = await storage.get_runtime_adapter(adapter_id)
     if adapter is None or str(adapter.get("worker_id")) != str(worker_id):
         raise HTTPException(409, "Candidate runtime Adapter does not belong to this worker")
-    bundle = await storage.get_skill_bundle(candidate["skill_bundle_id"])
+    bundle = await storage.get_skill_bundle(skill_bundle_id)
     if bundle is None or str(bundle.get("worker_id")) != str(worker_id):
         raise HTTPException(409, "Candidate Skill Bundle does not belong to this worker")
     if (
         str(adapter.get("id") or "") != str(adapter_id)
         or str(adapter.get("version") or "")
-        != str((candidate.get("adapter") or {}).get("version") or "")
+        != str(adapter_payload.get("version") or "")
         or str(adapter.get("transport_type") or "").lower()
-        != str((candidate.get("adapter") or {}).get("transport_type") or "").lower()
+        != str(adapter_payload.get("transport_type") or "").lower()
         or str(adapter.get("implementation_ref") or "")
-        != str((candidate.get("adapter") or {}).get("implementation_ref") or "")
+        != str(adapter_payload.get("implementation_ref") or "")
         or str(adapter.get("content_hash") or "")
-        != str((candidate.get("adapter") or {}).get("content_hash") or "")
+        != str(adapter_payload.get("content_hash") or "")
     ):
         raise HTTPException(409, "Candidate runtime Adapter identity changed before shell certification")
 
-    shell_version = f"governed-{candidate['id']}"
+    shell_version = f"governed-{candidate_row_id}"
     config = _governance_dict(worker.get("adapter_config"))
     from mas_core.worker_registry.execution_lineage import (
         SHELL_EXECUTION_LINEAGE_KEY,
@@ -11983,8 +11995,8 @@ async def _candidate_worker_shell_values(
         "source_repo": worker.get("source_repo"),
         "source_revision": worker.get("source_revision"),
         "version_pin": worker.get("version_pin"),
-        "candidate_id": str(candidate["id"]),
-        "skill_bundle_id": str(candidate["skill_bundle_id"]),
+        "candidate_id": str(candidate_row_id),
+        "skill_bundle_id": str(skill_bundle_id),
         "runtime_adapter_id": str(adapter_id),
         "runtime_adapter": {
             "id": str(adapter.get("id")),
@@ -12004,7 +12016,7 @@ async def _candidate_worker_shell_values(
     if inspect.iscoroutinefunction(get_provenance):
         external_provenance = await get_provenance(worker_id)
         if external_provenance is not None:
-            provenance["external_provenance"] = external_provenance
+            provenance["external_provenance"] = _serialize(external_provenance)
     identity = {
         "worker_id": str(worker_id),
         "name": worker.get("name"),
@@ -12426,6 +12438,10 @@ async def certify_steward_candidate(
                 verification,
                 base_url=str(config["base_url"]),
                 worker_id=str(worker_id),
+                # Certification must resolve gateway aliases exactly like
+                # dispatch; without the governed mapper an unqualified
+                # exact_model_id can never pass readiness mapping.
+                model_mapper=_governed_opencode_model_mapper,
                 endpoints=config.get("endpoints"),
                 context=context,
                 capabilities=capabilities,

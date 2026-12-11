@@ -291,6 +291,91 @@ async def test_certified_opencode_adapter_receives_catalogue_model_mapper(monkey
 
 
 @pytest.mark.anyio
+async def test_candidate_shell_values_accept_persisted_row_shape() -> None:
+    """Regression: certify passes the raw skill_bundle_candidates row.
+
+    The shell builder compared the DB adapter row against a top-level
+    ``adapter`` dict that persisted rows do not carry (identity lives in
+    ``evidence_json.candidate_record.adapter``), so every non-first-party
+    certification failed with "identity changed before shell certification".
+    """
+    import orchestrator_api.main as main
+
+    worker_id = uuid4()
+    adapter_id = uuid4()
+    bundle_id = uuid4()
+    candidate_id = uuid4()
+    content_hash = "c" * 64
+    adapter_row = {
+        "id": adapter_id,
+        "worker_id": worker_id,
+        "version": "1.0.0",
+        "adapter_type": "external_worker",
+        "transport_type": "opencode",
+        "runtime_api_version": None,
+        "implementation_ref": "opencode",
+        "content_hash": content_hash,
+        "capabilities_json": {},
+    }
+
+    class Storage:
+        async def get_runtime_adapter(self, requested_id):
+            return adapter_row
+
+        async def get_skill_bundle(self, requested_id):
+            return {"id": bundle_id, "worker_id": worker_id}
+
+        async def get_external_provenance_by_worker(self, requested_id):
+            from datetime import UTC, datetime
+
+            return {
+                "id": uuid4(),
+                "worker_id": worker_id,
+                "canonical_source_repository": "https://github.com/anomalyco/opencode",
+                "created_at": datetime.now(UTC),
+            }
+
+    candidate_row = {
+        "id": candidate_id,
+        "worker_id": worker_id,
+        "skill_bundle_id": bundle_id,
+        "adapter_id": adapter_id,
+        "evidence_json": {
+            "candidate_record": {
+                "candidate_id": str(candidate_id),
+                "adapter": {
+                    "adapter_id": str(adapter_id),
+                    "version": "1.0.0",
+                    "transport_type": "opencode",
+                    "implementation_ref": "opencode",
+                    "content_hash": content_hash,
+                },
+                "bundle": {"bundle_id": str(bundle_id)},
+            }
+        },
+    }
+    values = await main._candidate_worker_shell_values(
+        Storage(),
+        worker={
+            "id": worker_id,
+            "name": "coding_worker",
+            "adapter_config": {},
+            "sandbox_profile": "sandboxed",
+            "model_mode": "aiat_gateway",
+        },
+        candidate=candidate_row,
+        execution_config_snapshot={"transport_type": "opencode"},
+    )
+
+    assert values["provenance_json"]["candidate_id"] == str(candidate_id)
+    assert values["provenance_json"]["skill_bundle_id"] == str(bundle_id)
+    assert values["provenance_json"]["runtime_adapter"]["content_hash"] == content_hash
+    external = values["provenance_json"]["external_provenance"]
+    assert isinstance(external["id"], str)
+    assert isinstance(external["created_at"], str)
+
+
+@pytest.mark.anyio
 async def test_certified_adapter_uses_superseded_run_shell_snapshot_not_current_worker_config(
     monkeypatch,
 ) -> None:

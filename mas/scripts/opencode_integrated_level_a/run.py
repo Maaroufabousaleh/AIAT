@@ -1243,7 +1243,12 @@ def request(method, path, payload=None, timeout=30):
             detail = None
         if isinstance(detail, dict) and isinstance(detail.get("code"), str):
             code = detail["code"][:80]
-        return exc.code, {"__error_code__": code or "HTTP_%d" % exc.code}
+        message = ""
+        if isinstance(detail, str):
+            message = detail[:180]
+        elif isinstance(detail, dict) and isinstance(detail.get("message"), str):
+            message = detail["message"][:180]
+        return exc.code, {"__error_code__": code or "HTTP_%d" % exc.code, "__detail_message__": message}
     except Exception:
         return 0, {"__error_code__": "ACTIVATION_API_UNREACHABLE"}
 
@@ -1500,7 +1505,8 @@ def main():
             {"conformance": {}, "checks": {}}, timeout=300,
         )
         if status >= 400:
-            record("candidate_certify", False, error_code(payload))
+            _msg = str((payload or {}).get("__detail_message__") or "")[:180] if isinstance(payload, dict) else ""
+            record("candidate_certify", False, error_code(payload), {"message": _msg})
         elif isinstance(payload, dict) and payload.get("passed") is True:
             record("candidate_certify", True)
         else:
@@ -1510,11 +1516,21 @@ def main():
                 ",".join(str(k) for k, v in _checks.items() if not v)[:180]
                 if isinstance(_checks, dict) else ""
             )
+            _conf = (payload or {}).get("conformance") if isinstance(payload, dict) else None
+            _conf_tests = _conf.get("tests") if isinstance(_conf, dict) else None
+            _failed_tests = ""
+            if isinstance(_conf_tests, list):
+                _failed_tests = ";".join(
+                    str(t.get("name")) + ":" + str(t.get("details") or t.get("evidence") or "")[:60]
+                    for t in _conf_tests
+                    if isinstance(t, dict) and not t.get("passed")
+                )[:180]
             record(
                 "candidate_certify", False, "CERTIFICATION_NOT_PASSED",
                 {
                     "failures": str(_failures)[:180] if _failures else "",
                     "failed_checks": _failed_checks,
+                    "failed_tests": _failed_tests,
                 },
             )
     # 7. Operator approval of the certified candidate.

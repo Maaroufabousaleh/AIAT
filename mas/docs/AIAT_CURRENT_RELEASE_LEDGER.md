@@ -298,6 +298,28 @@ conformance vs OpenCodeAdapter/opencode-runtime.
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 9 update — 2026-12-11
+
+Baseline `2eb42d03`. Certify `adapter_conformance` diagnosed and
+fixed (3 product defects, conformance strictness unchanged):
+(1) certify constructed `OpenCodeAdapter` without the governed
+model mapper — readiness/task_execution failed on gateway alias
+resolution; certify now passes the same
+`_governed_opencode_model_mapper` as dispatch. (2) Shell builder
+compared identity against a field persisted candidate rows don't
+carry — builder now normalizes both shapes (comparison itself
+unchanged). (3) Raw DB provenance row (UUID/datetime) embedded
+into JSONB caused asyncpg 500 — builder embeds the serialized
+provenance. Live progression: security_scan ✓ → generate ✓ →
+stage ✓ → **certify PASS** → **approve PASS** → rollout_start ✓ →
+rollout_advance FAILED `ROLLOUT_SHADOW_SAMPLES_INSUFFICIENT`
+(honest 0 samples vs target 10 — not fabricated). Driver
+`WORKER_SELECTED` readiness improved to 4 codes (transport +
+evaluation cleared). Evidence:
+`provenance/level_a_vertical_e2e_wave9.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
