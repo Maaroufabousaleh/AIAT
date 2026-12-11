@@ -10,9 +10,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+
+from pydantic import Field as PydanticField
+from pydantic import model_validator
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -56,16 +61,134 @@ class WorkerToolResponseCancelled(RuntimeError):
 
 logger = logging.getLogger(__name__)
 
+@dataclass(frozen=True, slots=True)
+class SecretLeaseRef:
+    """Opaque reference to a governed secret lease.
+
+    Carries no secret value: ``lease_id`` identifies the lease held by the
+    control plane, ``purpose`` names what the value may be used for, and
+    ``expires_at`` bounds its validity.  The raw value is resolved only
+    inside the adapter execution boundary via
+    :meth:`AdapterContext.resolve_secret`.
+    """
+
+    lease_id: str
+    purpose: str
+    expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        lease_id = self.lease_id.strip()
+        purpose = self.purpose.strip()
+        if not lease_id or any(char.isspace() for char in lease_id):
+            raise ValueError("secret lease_id must be a non-blank opaque reference without whitespace")
+        if not purpose:
+            raise ValueError("secret lease purpose must not be blank")
+        if self.expires_at is not None and self.expires_at.tzinfo is None:
+            raise ValueError("secret lease expires_at must be timezone-aware")
+        object.__setattr__(self, "lease_id", lease_id)
+        object.__setattr__(self, "purpose", purpose)
+
+    def is_expired(self, *, now: datetime | None = None) -> bool:
+        if self.expires_at is None:
+            return False
+        return self.expires_at <= (now or datetime.now(UTC))
+
+
+class CancelReceipt(WorkerCancellationReceipt):
+    """Typed acknowledgement returned by ``WorkerAdapter.cancel``.
+
+    ``acknowledged`` (alias of the legacy ``accepted``) means the adapter
+    received the request; it does not by itself prove the runtime stopped.
+    ``terminal``/``terminal_state``/``terminal_reason`` carry that proof
+    when the runtime is known to have reached a terminal state.  Unknown
+    and already-terminal runs return an acknowledged receipt describing
+    the terminal state instead of raising.
+    """
+
+    adapter_id: str = ""
+    requested_at: datetime = PydanticField(default_factory=lambda: datetime.now(UTC))
+    idempotency_key: str = ""
+    terminal_state: str | None = None
+    terminal_reason: str | None = None
+
+    @property
+    def acknowledged(self) -> bool:
+        return self.accepted
+
+    @model_validator(mode="after")
+    def _fill_terminal_fields(self) -> "CancelReceipt":
+        if self.terminal:
+            if not self.terminal_state:
+                self.terminal_state = self.runtime_status
+            else:
+                self.terminal_state = self.terminal_state.strip().upper() or None
+            if not self.terminal_reason:
+                reason = self.details.get("reason") if isinstance(self.details, dict) else None
+                self.terminal_reason = str(reason) if reason else None
+        return self
+
+
+def cancel_idempotency_key(run_id: "UUID") -> str:
+    """Stable per-run cancellation key shared by adapter and controller."""
+
+    return f"worker-cancel:{run_id}"
+
+
+def normalize_cancel_receipt(
+    raw: Any,
+    *,
+    adapter_id: str = "",
+    requested_at: datetime | None = None,
+    idempotency_key: str = "",
+) -> CancelReceipt | None:
+    """Upgrade any adapter cancel result to :class:`CancelReceipt`.
+
+    ``None`` (pre-receipt adapters) passes through so the controller can
+    keep its historical acknowledgement-only settlement path.
+    """
+
+    if raw is None:
+        return None
+    if isinstance(raw, CancelReceipt):
+        receipt = raw
+    elif isinstance(raw, WorkerCancellationReceipt):
+        receipt = CancelReceipt(
+            run_id=raw.run_id,
+            accepted=raw.accepted,
+            terminal=raw.terminal,
+            runtime_status=raw.runtime_status,
+            details=dict(raw.details),
+            acknowledged_at=raw.acknowledged_at,
+            terminal_state=raw.runtime_status if raw.terminal else None,
+        )
+    elif isinstance(raw, dict):
+        receipt = CancelReceipt.model_validate(raw)
+    else:
+        raise TypeError(f"unsupported cancellation receipt type: {type(raw).__name__}")
+    if adapter_id and not receipt.adapter_id:
+        receipt.adapter_id = adapter_id
+    if requested_at is not None:
+        receipt.requested_at = requested_at
+    if idempotency_key and not receipt.idempotency_key:
+        receipt.idempotency_key = idempotency_key
+    return receipt
+
 
 @dataclass(slots=True)
 class AdapterContext:
     """Dependencies an adapter may use after AIAT has authorized a run.
 
-    ``secrets`` is retained as a compatibility channel for runtime-specific
-    bootstrap credentials.  It is deliberately hidden from the dataclass
-    representation and must not be copied into a child process environment.
-    New integrations should pass opaque AIAT-owned lease/reference IDs through
-    ``secret_refs`` and resolve them only at the governed service boundary.
+    Secret material crosses this boundary only as opaque
+    :class:`SecretLeaseRef` values in ``secret_leases`` (plus legacy
+    ``secret_refs`` names); raw values are resolved at the governed
+    execution boundary through :meth:`resolve_secret` and are never
+    copied into a child process environment by this contract.
+
+    .. deprecated::
+        ``secrets`` is retained only as a compatibility accessor for
+        in-repo adapters/tests that still bootstrap runtime-specific
+        credentials from a raw mapping.  It is hidden from the dataclass
+        representation; new integrations must use ``secret_leases``.
     """
 
     tool_dispatcher: Callable[[Any], Awaitable[Any]] | None = None
@@ -74,7 +197,51 @@ class AdapterContext:
     workspace_path: str | None = None
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
     secret_refs: dict[str, str] = field(default_factory=dict)
+    secret_leases: tuple[SecretLeaseRef, ...] = ()
+    secret_resolver: Callable[[SecretLeaseRef], Awaitable[str] | str] | None = field(default=None, repr=False)
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.secret_leases, tuple):
+            self.secret_leases = tuple(self.secret_leases)
+        if self.secrets:
+            warnings.warn(
+                "AdapterContext.secrets is deprecated; pass SecretLeaseRef values via secret_leases instead",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
+    def secret_lease(self, lease_id_or_purpose: str) -> SecretLeaseRef | None:
+        """Return the non-expired lease matching a lease ID or purpose."""
+
+        for lease in self.secret_leases:
+            if lease.lease_id == lease_id_or_purpose or lease.purpose == lease_id_or_purpose:
+                return lease
+        return None
+
+    async def resolve_secret(self, lease_id_or_purpose: str | SecretLeaseRef) -> str:
+        """Resolve a lease value inside the adapter execution boundary.
+
+        Adapters call this only while executing authorized work; the
+        generic context carried to constructors, events, and diagnostics
+        holds refs only.
+        """
+
+        lease = (
+            lease_id_or_purpose
+            if isinstance(lease_id_or_purpose, SecretLeaseRef)
+            else self.secret_lease(lease_id_or_purpose)
+        )
+        if lease is None:
+            raise KeyError(f"no secret lease for {lease_id_or_purpose!r}")
+        if lease.is_expired():
+            raise ValueError(f"secret lease {lease.lease_id!r} has expired")
+        if self.secret_resolver is None:
+            raise RuntimeError("AdapterContext has no secret resolver configured")
+        value = self.secret_resolver(lease)
+        if inspect.isawaitable(value):
+            value = await value
+        return str(value)
 
 
 @runtime_checkable
@@ -93,7 +260,7 @@ class WorkerAdapter(Protocol):
 
     def events(self, run_id: UUID) -> AsyncIterator[WorkerEvent]: ...
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt | None: ...
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt: ...
 
     async def reconcile(
         self,
@@ -465,35 +632,57 @@ class BaseWorkerAdapter:
             if run_id in self._stream_closed and queue.empty():
                 break
 
-    async def cancel(self, request: WorkerCancellation) -> WorkerCancellationReceipt:
+    def _cancel_receipt(
+        self,
+        request: WorkerCancellation,
+        *,
+        accepted: bool,
+        terminal: bool,
+        runtime_status: str,
+        reason: str,
+        details: dict[str, Any] | None = None,
+    ) -> CancelReceipt:
+        return CancelReceipt(
+            run_id=request.run_id,
+            accepted=accepted,
+            terminal=terminal,
+            runtime_status=runtime_status,
+            details={"reason": reason, **(details or {})},
+            adapter_id=self.worker_id,
+            requested_at=request.requested_at,
+            idempotency_key=cancel_idempotency_key(request.run_id),
+            terminal_state=runtime_status if terminal else None,
+            terminal_reason=reason,
+        )
+
+    async def cancel(self, request: WorkerCancellation) -> CancelReceipt:
         if not self._cancellation_matches_active_attempt(request):
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
+            return self._cancel_receipt(
+                request,
                 accepted=False,
                 terminal=False,
                 runtime_status="RUNNING",
-                details={"reason": "stale attempt cancellation ignored"},
+                reason="stale attempt cancellation ignored",
             )
         terminal_status = self._terminal_status.get(request.run_id)
         if terminal_status is not None:
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
-                accepted=False,
+            return self._cancel_receipt(
+                request,
+                accepted=True,
                 terminal=True,
                 runtime_status=terminal_status,
-                details={"reason": "runtime already terminal"},
+                reason="runtime already terminal",
             )
         self._cancel_requested.add(request.run_id)
         self._wake_tool_response_waiters(request.run_id)
         task = self._active_tasks.get(request.run_id)
         if task is None:
-            accepted = any(item.run_id == request.run_id for item in self._accepted_by_key.values())
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
-                accepted=accepted,
+            return self._cancel_receipt(
+                request,
+                accepted=True,
                 terminal=False,
                 runtime_status="UNKNOWN",
-                details={"reason": "runtime task is not present in this adapter process"},
+                reason="runtime task is not present in this adapter process",
             )
         if request.force and task is not None:
             # Give a freshly-created task one scheduling turn before forcing
@@ -525,11 +714,12 @@ class BaseWorkerAdapter:
                 ))
                 await self._close_queue(request.run_id)
             terminal_status = self._terminal_status.get(request.run_id, "CANCELLED")
-            return WorkerCancellationReceipt(
-                run_id=request.run_id,
+            return self._cancel_receipt(
+                request,
                 accepted=True,
                 terminal=True,
                 runtime_status=terminal_status,
+                reason="runtime terminated after force cancellation",
                 details={"force": True},
             )
         else:
@@ -540,11 +730,12 @@ class BaseWorkerAdapter:
                 event_type=EventType.CANCEL_REQUESTED,
                 error=WorkerError(code="CANCEL_REQUESTED", message=request.reason, category="cancellation"),
             ))
-        return WorkerCancellationReceipt(
-            run_id=request.run_id,
+        return self._cancel_receipt(
+            request,
             accepted=True,
             terminal=False,
             runtime_status="CANCELLATION_REQUESTED",
+            reason="cancellation requested; runtime has not reported a terminal state",
             details={"force": request.force},
         )
 

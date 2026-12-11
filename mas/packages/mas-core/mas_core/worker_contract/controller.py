@@ -19,14 +19,20 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from .adapters import BaseWorkerAdapter, WorkerAdapter, WorkerStartCancelled
+from .adapters import (
+    BaseWorkerAdapter,
+    CancelReceipt,
+    WorkerAdapter,
+    WorkerStartCancelled,
+    cancel_idempotency_key,
+    normalize_cancel_receipt,
+)
 from .models import (
     ArtifactKind,
     CheckpointMode,
     EventType,
     WorkerArtifact,
     WorkerCancellation,
-    WorkerCancellationReceipt,
     WorkerEvent,
     WorkerPause,
     WorkerReadiness,
@@ -1814,16 +1820,17 @@ class WorkerRunController:
         if runtime_run_id is not None:
             cancellation._runtime_run_id = str(runtime_run_id)
         raw_receipt = await adapter.cancel(cancellation)
-        receipt: WorkerCancellationReceipt | None
-        if raw_receipt is None:
-            # Compatibility path for pre-receipt adapters.  Preserve the
-            # historical state transition, but keep it documented as an
-            # acknowledgement-only path until that adapter is upgraded.
-            receipt = None
-        elif isinstance(raw_receipt, WorkerCancellationReceipt):
-            receipt = raw_receipt
-        else:
-            receipt = WorkerCancellationReceipt.model_validate(raw_receipt)
+        # Pre-receipt adapters return None; keep that acknowledgement-only
+        # compatibility path (receipt stays None and settlement proceeds
+        # below).  Receipt-returning adapters are normalized to the typed
+        # CancelReceipt so legacy WorkerCancellationReceipt/dict results
+        # settle through the same idempotent path.
+        receipt: CancelReceipt | None = normalize_cancel_receipt(
+            raw_receipt,
+            adapter_id=str(getattr(adapter, "worker_id", "") or getattr(adapter, "runtime_type", "") or ""),
+            requested_at=cancellation.requested_at,
+            idempotency_key=cancel_idempotency_key(run_id),
+        )
 
         if receipt is not None:
             if receipt.run_id != run_id:
@@ -1842,8 +1849,13 @@ class WorkerRunController:
                 # request. Reconciliation/normal result settlement owns the
                 # terminal state in that case.
                 return await self.get_run(run_id)
-        if current in {"DISPATCHING", "RUNNING", "PAUSING", "PAUSED", "RESUMING"}:
-            await self.transition(
+        # Idempotent terminal settlement: a lost CAS race re-reads the run
+        # and retries against the observed active state; an observed
+        # terminal state (e.g. duplicate/concurrent cancel) settles as-is.
+        for _attempt in range(3):
+            if current not in {"DISPATCHING", "RUNNING", "PAUSING", "PAUSED", "RESUMING"}:
+                break
+            settled = await self.transition(
                 run_id,
                 "CANCELLED",
                 expected=current,
@@ -1852,6 +1864,15 @@ class WorkerRunController:
                 allow_unfenced_cancel=allow_unfenced_cancel,
                 **claim_fence,
             )
+            if settled is not None:
+                return settled
+            row = await self.get_run(run_id)
+            if row is None or row.get("state") in TERMINAL_RUN_STATES:
+                return row
+            observed = str(row.get("state"))
+            if observed == current:
+                break
+            current = observed
         return await self.get_run(run_id)
 
     async def pause(self, run_id: UUID, adapter: WorkerAdapter, *, reason: str, requested_by: str) -> dict[str, Any] | None:

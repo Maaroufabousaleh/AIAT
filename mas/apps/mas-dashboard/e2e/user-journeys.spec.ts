@@ -101,7 +101,13 @@ test("operator creates and inspects a project purely by talking to the CEO", asy
   await expect(page.getByText(new RegExp(name)).last()).toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId("ceo-thinking")).toHaveCount(0, { timeout: 90_000 });
 
-  const evidenceLink = page.getByTestId("ceo-evidence-link").last();
+  // Scope to this run's CEO article: the shared exec_ceo history is loaded
+  // oldest-first, so an unscoped .last() picks the newest evidence link
+  // overall, which on a long-lived stack may belong to an unrelated message.
+  const evidenceLink = page
+    .locator("article", { hasText: name })
+    .getByTestId("ceo-evidence-link")
+    .last();
   await expect(evidenceLink).toBeVisible({ timeout: 10_000 });
   const href = await evidenceLink.getAttribute("href");
   expect(href).toMatch(/^\/projects\//);

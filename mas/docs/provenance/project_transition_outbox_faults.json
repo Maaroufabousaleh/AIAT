@@ -1,0 +1,180 @@
+{
+  "cleanup": {
+    "cleanup_verified": true,
+    "leftover_containers": [],
+    "prefix": "aiat-fault-outbox-3e158afb06"
+  },
+  "containers": {
+    "ports": {
+      "postgres": 46217,
+      "redis": 52309
+    },
+    "postgres": "aiat-fault-outbox-3e158afb06-pg",
+    "postgres_image": "pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b",
+    "redis": "aiat-fault-outbox-3e158afb06-redis",
+    "redis_image": "redis:7.2-alpine@sha256:05a97a479bc73de66f087dc05b569010772880f778cc8671fa6b8aadee32e5c6"
+  },
+  "defects": [],
+  "finished_at": "2026-12-11T02:47:16.223438+00:00",
+  "harness": {
+    "lease_backdate_seconds": 61,
+    "note": "claimed_at backdated by harness so recover_stale (storage API) reclaims PROCESSING rows without a 300s wait",
+    "recover_lease_seconds": 30
+  },
+  "prefix": "aiat-fault-outbox-3e158afb06",
+  "reason": null,
+  "scenarios": {
+    "kill_after_claim": {
+      "final_row_attempts": 2,
+      "final_row_status": "PUBLISHED",
+      "kill": {
+        "events_before_kill": [
+          {
+            "attempts": 1,
+            "outbox_id": "0639cbb3-ec75-4387-9d97-6ec6f38dbc4e",
+            "stage": "claimed"
+          }
+        ],
+        "kill_signal": "SIGKILL",
+        "worker_exit_code": -9,
+        "worker_output_tail": "Using default Postgres password. Set POSTGRES_PASSWORD to override.\n",
+        "worker_pid": 1172862
+      },
+      "outbox_id": "0639cbb3-ec75-4387-9d97-6ec6f38dbc4e",
+      "recovered_stale_rows": 1,
+      "restart_run": {
+        "events": [
+          {
+            "attempts": 2,
+            "outbox_id": "0639cbb3-ec75-4387-9d97-6ec6f38dbc4e",
+            "stage": "claimed"
+          },
+          {
+            "deduplicated": false,
+            "entry_id": "1796957198874-0",
+            "outbox_id": "0639cbb3-ec75-4387-9d97-6ec6f38dbc4e",
+            "stage": "published"
+          },
+          {
+            "outbox_id": "0639cbb3-ec75-4387-9d97-6ec6f38dbc4e",
+            "stage": "marked_published"
+          }
+        ],
+        "exit_code": 0,
+        "output_tail": "Using default Postgres password. Set POSTGRES_PASSWORD to override.\n"
+      },
+      "stream_entries_after_kill": 0,
+      "stream_entries_final": 1
+    },
+    "kill_after_publish": {
+      "distinct_entry_ids_final": [
+        "1796957156974-0"
+      ],
+      "final_row_attempts": 2,
+      "final_row_status": "PUBLISHED",
+      "first_entry_id": "1796957156974-0",
+      "kill": {
+        "events_before_kill": [
+          {
+            "attempts": 1,
+            "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+            "stage": "claimed"
+          },
+          {
+            "deduplicated": false,
+            "entry_id": "1796957156974-0",
+            "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+            "stage": "published"
+          }
+        ],
+        "kill_signal": "SIGKILL",
+        "worker_exit_code": -9,
+        "worker_output_tail": "Using default Postgres password. Set POSTGRES_PASSWORD to override.\n",
+        "worker_pid": 1167890
+      },
+      "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+      "recovered_stale_rows": 1,
+      "restart_published_event": {
+        "deduplicated": true,
+        "entry_id": "1796957156974-0",
+        "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+        "stage": "published"
+      },
+      "restart_run": {
+        "events": [
+          {
+            "attempts": 2,
+            "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+            "stage": "claimed"
+          },
+          {
+            "deduplicated": true,
+            "entry_id": "1796957156974-0",
+            "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+            "stage": "published"
+          },
+          {
+            "outbox_id": "f1cfef9c-4b3c-4820-abbb-a3aa8e034a74",
+            "stage": "marked_published"
+          }
+        ],
+        "exit_code": 0,
+        "output_tail": "Using default Postgres password. Set POSTGRES_PASSWORD to override.\n"
+      },
+      "stream_entries_after_kill": 1,
+      "stream_entries_final": 1
+    },
+    "redis_down": {
+      "final_row_attempts": 2,
+      "final_row_status": "PUBLISHED",
+      "outbox_id": "c745e7d9-a7a2-48a4-8d9b-00920468ef7d",
+      "pending_after_down_attempt_present": true,
+      "redis_down_run": {
+        "events": [
+          {
+            "attempts": 1,
+            "outbox_id": "c745e7d9-a7a2-48a4-8d9b-00920468ef7d",
+            "stage": "claimed"
+          },
+          {
+            "error": "TimeoutError: Timeout reading from 127.0.0.1:52309",
+            "outbox_id": "c745e7d9-a7a2-48a4-8d9b-00920468ef7d",
+            "stage": "publish_failed"
+          }
+        ],
+        "exit_code": 0,
+        "output_tail": "Using default Postgres password. Set POSTGRES_PASSWORD to override.\n"
+      },
+      "restart_run": {
+        "events": [
+          {
+            "attempts": 2,
+            "outbox_id": "c745e7d9-a7a2-48a4-8d9b-00920468ef7d",
+            "stage": "claimed"
+          },
+          {
+            "deduplicated": false,
+            "entry_id": "1796957234236-0",
+            "outbox_id": "c745e7d9-a7a2-48a4-8d9b-00920468ef7d",
+            "stage": "published"
+          },
+          {
+            "outbox_id": "c745e7d9-a7a2-48a4-8d9b-00920468ef7d",
+            "stage": "marked_published"
+          }
+        ],
+        "exit_code": 0,
+        "output_tail": "Using default Postgres password. Set POSTGRES_PASSWORD to override.\n"
+      },
+      "stream_entries_final": 1
+    },
+    "totals": {
+      "expected_stream_length": 3,
+      "rows_not_published": [],
+      "stream_length": 3
+    }
+  },
+  "schema_version": "aiat.project-transition-outbox-faults.v1",
+  "started_at": "2026-12-11T02:45:05.369439+00:00",
+  "status": "pass"
+}

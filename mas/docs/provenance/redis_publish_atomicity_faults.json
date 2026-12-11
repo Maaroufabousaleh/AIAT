@@ -1,0 +1,84 @@
+{
+  "cleanup": {
+    "cleanup_verified": true,
+    "leftover_containers": [],
+    "prefix": "aiat-fault-redis-25af754906"
+  },
+  "container": {
+    "image": "redis:7.2-alpine@sha256:05a97a479bc73de66f087dc05b569010772880f778cc8671fa6b8aadee32e5c6",
+    "name": "aiat-fault-redis-25af754906-redis",
+    "port": 41369
+  },
+  "defects": [],
+  "finished_at": "2026-12-11T02:40:22.560205+00:00",
+  "prefix": "aiat-fault-redis-25af754906",
+  "reason": null,
+  "scenarios": {
+    "concurrent_distinct_keys": {
+      "all_returned_new": true,
+      "exactly_one_entry_each": 32,
+      "publishers": 32
+    },
+    "concurrent_requeue": {
+      "distinct_replacement_ids": [
+        "1796956821409-0"
+      ],
+      "pending_at_end": 0,
+      "stream_entries_for_key": [
+        "1796956821409-0"
+      ],
+      "stuck_entry_id": "1796956820849-0",
+      "winners": 1
+    },
+    "concurrent_same_key": {
+      "distinct_entry_ids_returned": [
+        "1796956815544-0"
+      ],
+      "publishers": 16,
+      "stream_entries_for_key": 1,
+      "winners": 1
+    },
+    "kill_mid_publish": {
+      "distinct_hot_entry_ids_logged": [
+        "1796956819649-0"
+      ],
+      "duplicate_keys": {},
+      "hot_key_entries": 1,
+      "logged_iterations": 28,
+      "retry_after_kill": {
+        "deduplicated": true,
+        "entry_id": "1796956819649-0",
+        "stream_entries_for_hot_key": 1
+      },
+      "unlogged_stream_entries": 0,
+      "worker_exit_code": -9,
+      "worker_keys_in_stream": 29,
+      "worker_pid": 1123373
+    },
+    "reclaim_requeue": {
+      "drained_entry_ids": [
+        "1796956820549-0"
+      ],
+      "first_call_deduplicated": false,
+      "pending_after_requeue": 0,
+      "pending_before_requeue": 1,
+      "pending_final": 0,
+      "reclaimed_entry_ids": [
+        "1796956820046-0"
+      ],
+      "replacement_entry_id": "1796956820549-0",
+      "replay_deduplicated": true,
+      "replay_entry_id": "1796956820549-0",
+      "stream_entries_for_key_after": [
+        "1796956820549-0"
+      ],
+      "stuck_entry_id": "1796956820046-0"
+    },
+    "totals": {
+      "stream_length": 64
+    }
+  },
+  "schema_version": "aiat.redis-publish-atomicity-faults.v1",
+  "started_at": "2026-12-11T02:40:10.424111+00:00",
+  "status": "pass"
+}

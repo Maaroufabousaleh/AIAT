@@ -68,6 +68,55 @@ External blockers remain: native-Linux release host evidence, Kata
 `vm_isolated` release proof, provider-backed worker dispatch, YouTrack
 ACTIVE human command, provider KMS/clean-host DR.
 
+## Development wave 2 update — 2026-12-11
+
+Baseline `3723721a`. Verified this wave:
+
+- Worker-contract hardening (OSS plan §8/PR-F + PR-B): typed
+  `CancelReceipt` (stable per-run idempotency key; already-terminal and
+  unknown runs return acknowledged receipts; controller settles
+  terminal cancels idempotently via bounded CAS retry) and
+  `SecretLeaseRef` opaque leases replacing raw `AdapterContext.secrets`
+  exposure (deprecated accessor retained). 8 new tests pass; legacy
+  receipt/dict normalization keeps existing adapters working. Remaining
+  raw-secret callers in `runtime_adapters.py`/`main.py` are tracked
+  migrations for their owners — not a regression.
+- Settlement reconciler (new `settlement_reconciler.py`): bounded,
+  dry-run-default classification of reservation/binding/evidence gaps
+  with idempotent apply through existing storage APIs; 17 tests pass.
+  Missing storage hooks (pending-list APIs, per-reservation expiry,
+  idempotent evidence inserts) documented in the module report.
+- Fault-injection proofs (disposable Postgres/Redis, torn down):
+  project-transition outbox kill-after-publish/kill-after-claim/
+  Redis-down all recover to exactly one logical delivery
+  (`provenance/project_transition_outbox_faults.json` pass); Redis Lua
+  publish dedupe + reclaim/requeue atomicity under concurrency and
+  SIGKILL (`provenance/redis_publish_atomicity_faults.json` pass).
+- `user-journeys` CEO prepare-only verdict: spec-side defect, not
+  orchestrator — shared exec_ceo history (oldest-first, limit 100)
+  made the unscoped `.last()` evidence link select an unrelated
+  worker-citing message. Spec now scopes to this run's article;
+  passes isolated on fresh disposable stack (envelopes cite
+  kind=project). No assertion weakened.
+- Live `network_boundary:live`: **pass** (exit 0,
+  `provenance/network_boundary_live_current.json`). Fixes required:
+  sandbox-gateway network/IP drift (live subnet 172.31.251.0/29 vs
+  .250 defaults had silently detached opencode-runtime/tool-service/
+  orchestrator) — network recreated with consistent addressing;
+  tool-service rebuilt with its correct image (session env had
+  substituted the orchestrator image). All 11 team runners pass
+  probes. Orchestrator restored to published 127.0.0.1:18000.
+- Live `live_tool_trace:live`: **pass** (`provenance/tool_trace_live.json`).
+- Deploy worktree (`74c978f7`) HEAD update deferred to a supervised
+  operator window: disposable stack already proves HEAD; live stack
+  is healthy on current code and migration 0045→0048 on live data
+  needs an approved maintenance window.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**
+(2 static worker_reconciliation pending items remain human-gated on
+the FAILED_UNREPRODUCIBLE scan sign-off; native host, Kata proof,
+provider dispatch, YouTrack ACTIVE, KMS/DR remain external).
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
