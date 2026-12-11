@@ -138,7 +138,7 @@ async def test_host_binding_and_tool_effect_routes_are_payload_safe_and_operator
 
     assert binding["host_binding"]["state"] == "COMMITTED"
     assert "metadata" not in binding["host_binding"]
-    assert "owner" not in binding["host_binding"]
+    assert binding["host_binding"]["owner"] == "internal-owner"
     assert effects["tool_effects"][0]["response_success"] is True
     assert "request_payload" not in effects["tool_effects"][0]
     assert "response_payload" not in effects["tool_effects"][0]

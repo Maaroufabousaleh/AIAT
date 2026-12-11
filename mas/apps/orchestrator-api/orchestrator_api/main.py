@@ -15698,6 +15698,7 @@ async def get_worker_run_host_binding_api(run_id: UUID, request: Request) -> dic
         "run_id",
         "worker_id",
         "host_uuid",
+        "owner",
         "host_id",
         "host_plane",
         "host_status",

@@ -1,0 +1,390 @@
+{
+  "api_project_cleanup_verified": true,
+  "cleanup": "project_scoped_cleanup_attempted",
+  "driver": {
+    "exit_code": 1,
+    "output_sha256": "cc6ee55d0e190dc6434350ad9cddfe5d29b920f295582256abf1b0a08e7b91c7",
+    "result": {
+      "profile": "isolated-non-promotable-local-fixture",
+      "project_id": "ea30232d-70d3-5507-a87c-26b84cf6f230",
+      "provider_dispatch": "local_fixture_only",
+      "schema_version": "aiat.opencode-vertical-level-a.v1",
+      "stages": {
+        "ARTIFACT_REGISTERED": {
+          "evidence": {
+            "artifacts": []
+          },
+          "reason": "ARTIFACT_READBACK_INCOMPLETE",
+          "status": "FAIL"
+        },
+        "CLEANUP_VERIFIED": {
+          "evidence": {
+            "project_deleted": true
+          },
+          "status": "PASS"
+        },
+        "EVIDENCE_AVAILABLE": {
+          "evidence": {
+            "artifact_ids": [],
+            "artifact_ref_count": 0,
+            "completion_policy_reason": "PROJECT_EVIDENCE_POLICY_INCOMPLETE",
+            "policy_id": "software_delivery",
+            "required_checks_pass": false,
+            "schema_version": "aiat.project-evidence-package.v1",
+            "status": "incomplete"
+          },
+          "reason": "PROJECT_ARTIFACTS_NOT_LINKED_IN_EVIDENCE",
+          "status": "FAIL"
+        },
+        "FILE_GENERATED": {
+          "evidence": {
+            "files": [],
+            "required_files": [
+              "README.md",
+              "expenses.py",
+              "sample_expenses.csv",
+              "test_expenses.py"
+            ],
+            "sha256": {}
+          },
+          "reason": "EXPECTED_ARTIFACT_CONTENT_MISSING",
+          "status": "FAIL"
+        },
+        "HOST_CLAIMED": {
+          "evidence": {
+            "binding_state": "COMMITTED",
+            "observed_run_states": [
+              "CLAIMED",
+              "DISPATCHING",
+              "READY",
+              "RUNNING",
+              "VALIDATING"
+            ]
+          },
+          "status": "PASS"
+        },
+        "HOST_CONSUMER_EXECUTED": {
+          "evidence": {
+            "binding_state": "COMMITTED",
+            "claim_preceded_running": true,
+            "claim_transition_id": "ea9eabfc-49da-4829-80bd-e5f5136d65db",
+            "dispatch_transition_id": "3609ae33-bdc9-4eb9-8c1f-5775cb40b222",
+            "host_binding_id": "0c91726f-47e2-4421-b1f6-4eb3154e9a51",
+            "host_health_corroboration": "NOT_OBSERVED",
+            "host_id": "aiat-level-a-host-0832201c514b",
+            "reservation_id": "6d8cdf6e-2dee-428a-ae25-041842783354",
+            "reservation_state": "COMMITTED",
+            "running_transition_actor": "worker-run-controller",
+            "running_transition_id": "a6e7435d-24a0-4da6-bb74-f5aea012c13c"
+          },
+          "status": "PASS"
+        },
+        "HOST_RESERVED": {
+          "evidence": {
+            "binding_state": "COMMITTED",
+            "host_binding_id": "0c91726f-47e2-4421-b1f6-4eb3154e9a51",
+            "host_id": "aiat-level-a-host-0832201c514b",
+            "reservation_state": "COMMITTED"
+          },
+          "status": "PASS"
+        },
+        "LOCAL_MODEL_RESPONSE_RECEIVED": {
+          "evidence": {
+            "message_events_observed": true
+          },
+          "status": "PASS"
+        },
+        "MODEL_REQUEST_RESOLVED": {
+          "evidence": {
+            "snapshot_id": "160e181b-7e52-4172-9d69-a94b5e18b91d"
+          },
+          "status": "PASS"
+        },
+        "PROJECT_COMPLETED": {
+          "evidence": {
+            "completion_policy_ready": false,
+            "completion_policy_reason": "PROJECT_EVIDENCE_POLICY_INCOMPLETE",
+            "completion_policy_status": "incomplete",
+            "evidence_chain_passed": false,
+            "required_next_action": "project.workflow_milestones",
+            "state": "INIT"
+          },
+          "reason": "PROJECT_WORKFLOW_COMPLETION_REQUIRES_ITS_GOVERNED_MILESTONES",
+          "status": "BLOCKED"
+        },
+        "PROJECT_CREATED": {
+          "evidence": {
+            "project_id": "ea30232d-70d3-5507-a87c-26b84cf6f230",
+            "state": "INIT"
+          },
+          "status": "PASS"
+        },
+        "RUNTIME_STARTED": {
+          "evidence": {
+            "accepted_event_observed": true,
+            "event_count": 163
+          },
+          "status": "PASS"
+        },
+        "TOOL_EFFECT_PERSISTED": {
+          "evidence": {
+            "completed_effect_count": 0,
+            "expected_effect_count": 0
+          },
+          "reason": "PYTEST_EFFECT_NOT_COMPLETED",
+          "status": "FAIL"
+        },
+        "TOOL_SERVICE_CALLED": {
+          "evidence": {
+            "effect_count": 1,
+            "tool_names": [
+              "opencode.workspace_write"
+            ]
+          },
+          "status": "PASS"
+        },
+        "WORKER_RUN_SETTLED": {
+          "evidence": {
+            "run_id": "f9231da2-625e-44ed-b43e-5957b818ccb9",
+            "state": "RUNNING"
+          },
+          "reason": "WORKER_RUN_TIMEOUT",
+          "status": "FAIL"
+        },
+        "WORKER_RUN_SUBMITTED": {
+          "evidence": {
+            "dispatch_mode": "queued",
+            "run_id": "f9231da2-625e-44ed-b43e-5957b818ccb9",
+            "state": "QUEUED"
+          },
+          "status": "PASS"
+        },
+        "WORKER_SELECTED": {
+          "evidence": {
+            "adapter_type": "opencode",
+            "evaluation_status": "approved",
+            "model_mode": "aiat_gateway",
+            "readiness": {
+              "assignment": {
+                "approval_required": false,
+                "company_id": "00000000-0000-4000-8000-000000000001",
+                "id": "0a435623-0b40-51c2-867a-00d1e2b25951",
+                "model_profile_id": null,
+                "status": "ACTIVE",
+                "worker_id": "24c20869-bd8c-49a3-8b1e-c6549878342a"
+              },
+              "assignment_prerequisites": {
+                "approval_satisfied": true,
+                "status_active": true,
+                "worker_id_matches_selected": true
+              },
+              "assignment_status": "ACTIVE",
+              "blocker_codes": [],
+              "budget_status": {
+                "max_concurrent_runs": "available",
+                "max_cost_usd": "available"
+              },
+              "fetch_status": {
+                "budgets": "observed",
+                "company": "observed",
+                "model_profiles": "observed",
+                "project": "observed",
+                "worker": "observed"
+              },
+              "immutable_pointers": {
+                "active_adapter_id": true,
+                "active_shell_version_id": true,
+                "active_skill_bundle_id": true
+              },
+              "model_mode": "aiat_gateway",
+              "project_state": "INIT",
+              "read_error_codes": {},
+              "sandbox": {
+                "class": "sandboxed",
+                "hardened_required": true,
+                "profile": "sandboxed",
+                "runtime_status": "not_checked",
+                "transport": "opencode",
+                "transport_status": "declared"
+              },
+              "schema_version": "aiat.worker-run-readiness.v1",
+              "status": "pass",
+              "worker_evaluation_status": "approved",
+              "worker_status": "ACTIVE"
+            },
+            "requested_permission_requirements": [
+              "repository.read",
+              "repository.write",
+              "tests.execute"
+            ],
+            "requested_tool_grants": [
+              "opencode.workspace_read",
+              "opencode.workspace_write",
+              "opencode.workspace_pytest"
+            ],
+            "sandbox_profile": "sandboxed",
+            "status": "ACTIVE",
+            "version_pin_present": true,
+            "worker_id": "24c20869-bd8c-49a3-8b1e-c6549878342a",
+            "worker_name": "coding_worker"
+          },
+          "status": "PASS"
+        }
+      },
+      "summary": {
+        "blocked": 1,
+        "fail": 5,
+        "not_applicable": 0,
+        "not_run": 0,
+        "pass": 11
+      },
+      "worker_name": "coding_worker",
+      "worker_run_id": "f9231da2-625e-44ed-b43e-5957b818ccb9"
+    }
+  },
+  "external_provider_dispatch_enabled": false,
+  "orchestrator_log_excerpt": "orchestrator-api-1  | {\"event\": \"Seeding complete: 40 created, 0 updated, 0 skipped, 0 errors\", \"level\": \"info\", \"logger\": \"mas_core.worker_registry.seeder\", \"timestamp\": \"2026-12-11T07:24:06.748751Z\", \"service\": \"orches\norchestrator-api-1  | {\"event\": \"worker_update_monitor_failed\", \"job_id\": \"b073d5ca-8d8f-40b4-9f61-0d68824754b9\", \"error\": \"git ls-remote -- https://github.com/anomalyco/opencode 1.17.13 failed: fatal: unable to access '\norchestrator-api-1  | {\"event\": \"worker_update_monitor_failed\", \"job_id\": \"3826b7b5-19b1-48bf-be9c-82c6de8accbb\", \"error\": \"git ls-remote -- https://github.com/anomalyco/opencode 1.17.13 failed: fatal: unable to access '\norchestrator-api-1  | {\"event\": \"worker_update_monitor_failed\", \"job_id\": \"1ad81736-678d-4433-b495-6f4bbf1ed89d\", \"error\": \"git ls-remote -- https://github.com/Maaroufabousaleh/AIAT 0.1.1 failed: fatal: unable to access \norchestrator-api-1  | {\"event\": \"steward_update_monitor_completed\", \"jobs\": [{\"job_id\": \"b073d5ca-8d8f-40b4-9f61-0d68824754b9\", \"status\": \"error\", \"candidate_id\": null, \"error\": \"git ls-remote -- https://github.com/anoma",
+  "pending_worker_gate_verified": false,
+  "production_worker_gate_changed": false,
+  "reason_code": "api_acceptance_driver_failed",
+  "schema": "aiat.opencode-integrated-level-a.v1",
+  "selected_worker_id": "24c20869-bd8c-49a3-8b1e-c6549878342a",
+  "selected_worker_name": "coding_worker",
+  "stack": {
+    "api_url": "internal://orchestrator-api:8000",
+    "control_and_sandbox_egress": "blocked_by_internal_networks",
+    "migrations_completed": true,
+    "minio": {
+      "client_release": "RELEASE.2025-08-13T08-35-41Z",
+      "image_id": "sha256:cca96af7b91fe6265c56fc218ca1603a89195137699de682ba3357b10d09d964",
+      "image_source": "upstream GitHub release binaries verified by SHA-256",
+      "server_release": "RELEASE.2025-09-07T16-13-09Z"
+    },
+    "project": "aiat-level-a-3bf985fb9876",
+    "provider_fixture_request_count": 42,
+    "redis_acl": {
+      "bootstrap_disabled_effective_and_persisted": true,
+      "cross_identity_commands_denied": true,
+      "repeat_initialization_verified": true,
+      "separate_router_and_toolcache_identities_verified": true,
+      "verifier_scope": "ACL GETUSER only"
+    },
+    "sandbox_runtime": "runsc",
+    "services_healthy": [
+      "postgres",
+      "redis",
+      "minio",
+      "message-router",
+      "tool-service",
+      "provider-fixture",
+      "litellm",
+      "opencode-runtime",
+      "orchestrator-api",
+      "worker-host"
+    ],
+    "worker_host": {
+      "authority": "trusted_host_equivalent_level_a_boundary",
+      "docker_socket_scope": "worker_host_only",
+      "service": "worker-host"
+    }
+  },
+  "status": "FAIL",
+  "worker_activation": {
+    "status": "ACTIVATED",
+    "steps": [
+      {
+        "detail": {
+          "assignment": "applied_and_observed"
+        },
+        "status": "PASS",
+        "step": "worker_assignment"
+      },
+      {
+        "detail": {
+          "profile": "already_approved"
+        },
+        "status": "PASS",
+        "step": "model_profile"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_documentation"
+      },
+      {
+        "status": "PASS",
+        "step": "steward_capabilities"
+      },
+      {
+        "detail": {
+          "security_scan_status": "passed"
+        },
+        "status": "PASS",
+        "step": "candidate_security_scan"
+      },
+      {
+        "detail": {
+          "candidate_id": "c9e1ae29-8ead-49ed-992e-af41a2f06ea0"
+        },
+        "status": "PASS",
+        "step": "candidate_generate"
+      },
+      {
+        "detail": {
+          "intake_status": "CERTIFYING"
+        },
+        "status": "PASS",
+        "step": "candidate_stage"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_certify"
+      },
+      {
+        "status": "PASS",
+        "step": "candidate_approve"
+      },
+      {
+        "detail": {
+          "rollout_id": "f44e65e0-8d4e-44a7-b6a4-33268baf570a"
+        },
+        "status": "PASS",
+        "step": "rollout_start"
+      },
+      {
+        "detail": {
+          "samples_recorded": 10
+        },
+        "status": "PASS",
+        "step": "rollout_shadow_sample"
+      },
+      {
+        "detail": {
+          "rollout_status": "ACTIVE"
+        },
+        "status": "PASS",
+        "step": "rollout_advance"
+      },
+      {
+        "detail": {
+          "approval": "ceo_chat",
+          "verdict": "conditional"
+        },
+        "status": "PASS",
+        "step": "worker_evaluation"
+      },
+      {
+        "status": "PASS",
+        "step": "worker_activate"
+      },
+      {
+        "detail": {
+          "transport": "opencode"
+        },
+        "status": "PASS",
+        "step": "sandbox_transport"
+      }
+    ]
+  },
+  "worker_artifact_completion_blocked_verified": false,
+  "worker_image_preflight": null
+}

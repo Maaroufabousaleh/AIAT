@@ -370,6 +370,27 @@ captured, secret-safe).
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 12 update — 2026-12-11
+
+Baseline `0c3a0cb1`. Host claim/execution proven end-to-end:
+worker-host claims (`QUEUED→CLAIMED→DISPATCHING→READY→RUNNING`),
+binding+reservation COMMITTED. Driver HOST_* failures were a
+projection defect: `GET /workers/runs/{id}/host-binding` stripped
+`owner`, which the driver correctly requires for
+reservation-history/claim-actor verification — endpoint now
+projects `owner` (pinning test updated). **HOST_RESERVED,
+HOST_CLAIMED, HOST_CONSUMER_EXECUTED PASS.** Execution is genuine
+but stalls mid-run: 36 fixture calls in 420s, +6 in next 780s,
+one `opencode.workspace_write` effect, no pytest effect, parked
+RUNNING at the (openly raised, reported) 1200s driver timeout —
+timeout did not mask completion; run demonstrably did not finish.
+Suspect: `workspace_pytest` tool execution (tool-service →
+runsc sandbox) never returns. Next gate: tool-execution stall
+evidence + bounded tool timeout. Evidence:
+`provenance/level_a_vertical_e2e_wave12.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

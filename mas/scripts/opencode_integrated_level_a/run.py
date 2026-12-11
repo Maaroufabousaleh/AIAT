@@ -2363,9 +2363,11 @@ def _run_driver(
                 "orchestrator-api",
                 "python",
                 destination,
+                "--timeout-seconds",
+                "1200",
             ],
             env=env,
-            timeout=900,
+            timeout=1500,
             check=False,
         )
     finally:
@@ -2525,21 +2527,36 @@ def run_profile(
                 log_excerpt = ""
                 try:
                     logs = _run(
-                        base + ["logs", "--tail", "300", "orchestrator-api", "worker-host"],
+                        base + ["logs", "--tail", "1000", "orchestrator-api", "worker-host"],
                         env=env,
                         timeout=60,
                         check=False,
                     )
                     interesting = [
-                        line.strip()[:200]
+                        line.strip()[:220]
                         for line in (logs.stdout or "").splitlines()
                         if any(
                             token in line
-                            for token in ("ERROR", "Traceback", "Exception", "Error:", "error")
+                            for token in (
+                                "ERROR",
+                                "Traceback",
+                                "Exception",
+                                "Error:",
+                                "error",
+                                "failed",
+                                "not_scheduled",
+                                "queue",
+                                "binding",
+                                "reservation",
+                                "claim",
+                                "host_",
+                                "rejected",
+                            )
                         )
                     ]
-                    log_excerpt = str(
-                        _safe_driver_result("\n".join(interesting[-40:]), set(values.values()))
+                    log_excerpt = "\n".join(
+                        str(_safe_driver_result(line, set(values.values())))
+                        for line in interesting[-60:]
                     )
                 except Exception:
                     log_excerpt = ""
