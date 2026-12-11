@@ -215,6 +215,35 @@ Baseline `ccdff9df`. Verified this wave:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 6 update — 2026-12-11
+
+Baseline `4ce94cc3`. Verified this wave:
+
+- Deploy migration rehearsal PASS on a restored copy of the live DB
+  (read-only `pg_dump`; deploy itself untouched at
+  `0048_worker_run_retry_lineage` — ledger previously said 0045,
+  corrected): downgraded copy 0048→0045 then re-applied
+  0046→0049 stepwise, row counts stable (projects 21,
+  approval_gates 7, flow_node_executions 2; worker tables empty),
+  0049 constraints created, 0 duplicates to archive
+  (`provenance/deploy_migration_rehearsal.json`). The supervised
+  deploy-update window now carries only migration 0049 plus image
+  rebuilds. Caveat: duplicate-archival path exercised only trivially
+  (empty worker tables); constraint creation on real schema proven.
+- Level-A vertical E2E at HEAD: build/migrate/health all pass,
+  driver PROJECT_CREATED + CLEANUP_VERIFIED pass; slice blocks at
+  WORKER_SELECTED with `CANONICAL_WORKER_READINESS_BLOCKED`
+  (`worker_not_active`, evaluation not approved, missing
+  shell/adapter/skill-bundle pointers, sandbox transport
+  unverified, assignment missing) — admission gate behaving as
+  coded on the disposable seed. Exit 2 `DRIVER_BLOCKED` is the
+  classified expected path
+  (`provenance/level_a_vertical_e2e.json`). Next slice: seed-side
+  worker activation through the real governance APIs so the
+  vertical slice reaches WorkerRun submission/completion.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

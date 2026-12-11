@@ -1,0 +1,155 @@
+{
+  "schema": "aiat.deploy-migration-rehearsal.v1",
+  "run_id": "aiat-mig-rehearsal-1796960136",
+  "started_at": "2026-12-11T03:36:03.930566+00:00",
+  "baseline_commit": "4ce94cc3",
+  "source_container": "mas-postgres-1",
+  "dump": {
+    "format": "custom",
+    "bytes": 42719153,
+    "path_removed_after": true
+  },
+  "disposable": {
+    "container": "aiat-mig-rehearsal-1796960136",
+    "network": "aiat-mig-rehearsal-1796960136-net",
+    "volume": "aiat-mig-rehearsal-1796960136-vol",
+    "image": "pgvector/pgvector:pg16"
+  },
+  "steps": [
+    {
+      "step": "disposable_postgres_started",
+      "ok": true
+    },
+    {
+      "step": "restore",
+      "ok": true,
+      "stderr_tail": ""
+    },
+    {
+      "step": "downgrade_copy_to_0045",
+      "ok": true,
+      "rc": 0,
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade 0048_worker_run_retry_lineage -> 0047_flow_approval_execution_binding, Persist WorkerRun retry lineage and dispatch policy context.\nINFO  [alembic.runtime.migration] Running downgrade 0047_flow_approval_execution_binding -> 0046_project_approval_inbox_index, Bind flow approval gates to their node execution.\nINFO  [alembic.runtime.migration] Running downgrade 0046_project_approval_inbox_index -> 0045_worker_tool_effects, Support bounded keyset pagination for the operator approval inbox.\n"
+    },
+    {
+      "step": "upgrade_to_0046_project_approval_inbox_index",
+      "ok": true,
+      "rc": 0,
+      "version_after": "0046_project_approval_inbox_index",
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade 0045_worker_tool_effects -> 0046_project_approval_inbox_index, Support bounded keyset pagination for the operator approval inbox.\n"
+    },
+    {
+      "step": "upgrade_to_0047_flow_approval_execution_binding",
+      "ok": true,
+      "rc": 0,
+      "version_after": "0047_flow_approval_execution_binding",
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade 0046_project_approval_inbox_index -> 0047_flow_approval_execution_binding, Bind flow approval gates to their node execution.\n"
+    },
+    {
+      "step": "upgrade_to_0048_worker_run_retry_lineage",
+      "ok": true,
+      "rc": 0,
+      "version_after": "0048_worker_run_retry_lineage",
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade 0047_flow_approval_execution_binding -> 0048_worker_run_retry_lineage, Persist WorkerRun retry lineage and dispatch policy context.\n"
+    },
+    {
+      "step": "upgrade_to_0049_worker_evidence_idempotency",
+      "ok": true,
+      "rc": 0,
+      "version_after": "0049_worker_evidence_idempotency",
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade 0048_worker_run_retry_lineage -> 0049_worker_evidence_idempotency, Add idempotency uniqueness for worker artifacts and usage records.\n"
+    }
+  ],
+  "counts": {
+    "pre_upgrade_restored": {
+      "projects": 21,
+      "worker_runs": 0,
+      "worker_artifacts": 0,
+      "worker_usage_records": 0,
+      "approval_gates": 7,
+      "flow_node_executions": 2
+    },
+    "at_0045": {
+      "projects": 21,
+      "worker_runs": 0,
+      "worker_artifacts": 0,
+      "worker_usage_records": 0,
+      "approval_gates": 7,
+      "flow_node_executions": 2
+    },
+    "after_0046": {
+      "projects": 21,
+      "worker_runs": 0,
+      "worker_artifacts": 0,
+      "worker_usage_records": 0,
+      "approval_gates": 7,
+      "flow_node_executions": 2
+    },
+    "after_0047": {
+      "projects": 21,
+      "worker_runs": 0,
+      "worker_artifacts": 0,
+      "worker_usage_records": 0,
+      "approval_gates": 7,
+      "flow_node_executions": 2
+    },
+    "after_0048": {
+      "projects": 21,
+      "worker_runs": 0,
+      "worker_artifacts": 0,
+      "worker_usage_records": 0,
+      "approval_gates": 7,
+      "flow_node_executions": 2
+    },
+    "after_0049": {
+      "projects": 21,
+      "worker_runs": 0,
+      "worker_artifacts": 0,
+      "worker_usage_records": 0,
+      "approval_gates": 7,
+      "flow_node_executions": 2
+    }
+  },
+  "result": "pass",
+  "source_alembic_version_restored": "0048_worker_run_retry_lineage",
+  "pre_0049_duplicate_excess": {
+    "worker_artifacts": 0,
+    "worker_usage_records": 0
+  },
+  "pre_archive_tables_exist": "0",
+  "version_at_0045": "0045_worker_tool_effects",
+  "final_version": "0049_worker_evidence_idempotency",
+  "post_archive_counts": {
+    "worker_artifacts_duplicate_archive": 0,
+    "worker_usage_duplicate_archive": 0
+  },
+  "post_duplicate_excess": {
+    "worker_artifacts": 0,
+    "worker_usage_records": 0
+  },
+  "unique_constraints": {
+    "uq_worker_artifact_run_uri_sha256": "1",
+    "uq_worker_usage_run_id": "1"
+  },
+  "unique_constraints_all_worker_0049": "uq_worker_artifact_run_uri_sha256\nuq_worker_usage_run_id",
+  "integrity": {
+    "worker_runs_retry_of_missing": 0,
+    "approval_gates_flow_missing": 0,
+    "artifacts_run_missing": 0,
+    "usage_run_missing": 0
+  },
+  "indexes_0046_0048": "ix_approval_gates_status_created_id\nix_worker_runs_retry_of_run_id\nuq_approval_gates_flow_node_execution_id",
+  "per_migration": {
+    "0046_project_approval_inbox_index": "creates ix_approval_gates_status_created_id on approval_gates(status,created_at,id); pass",
+    "0047_flow_approval_execution_binding": "adds approval_gates.flow_node_execution_id FK->flow_node_executions(id) SET NULL + unique index; pass",
+    "0048_worker_run_retry_lineage": "adds worker_runs.retry_of_run_id FK self RESTRICT + retry_context_json JSONB default {} + index; pass",
+    "0049_worker_evidence_idempotency": "archives non-kept duplicates to worker_*_duplicate_archive then adds unique (run_id,uri,sha256) and (run_id); pass/fail per post_duplicate_excess"
+  },
+  "cleanup": {
+    "container_removed": true,
+    "volume_removed": true,
+    "network_removed": true,
+    "dump_removed": true
+  },
+  "finished_at": "2026-12-11T03:36:54.954360+00:00"
+}
