@@ -42,6 +42,18 @@ Baseline `70217be1` on `agent/fix-review-p1`; wave commits `e802d83`,
   (`mas/infra/compose/README.redis-acl-init.md`); bypass prohibited.
   Stack torn down (`down -v`, project-prefixed volumes only); running
   `mas` stack untouched and healthy.
+  Disposable HEAD-stack triage 2026-12-11: sanctioned Level-A profile
+  (`level-a-opencode-integrated.yml`, verifier-provisioned redis ACL,
+  fresh pgvector migrated to HEAD) + production dashboard build.
+  Result: 262 passed / 2 failed / 3 skipped of 267 (chunked
+  reruns). Ceo-chat x4 and prepare-handoff pass once dashboard env
+  carries MESSAGE_ROUTER_URL/ROUTER_SECRET for the streams BFF.
+  Remaining: hiring-board (candidate evaluation clones
+  github.com/octocat/Hello-World; Level-A control network has no
+  egress — environment-blocked, not a HEAD defect) and user-journeys
+  CEO prepare-only (evidence ref resolves to a worker run under the
+  Level-A litellm fixture CEO brain; live-model dependent). The 13
+  deploy-lag suspects otherwise pass at HEAD.
   The 4 PM-integration specs pass 22/22; the staged duplicate copies of
   their last tests were corrupt index artifacts and were unstaged
   (HEAD versions verified).
