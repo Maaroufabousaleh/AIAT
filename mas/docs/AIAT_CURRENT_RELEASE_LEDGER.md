@@ -535,6 +535,27 @@ governed transition API. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 19 update — 2026-12-11
+
+Baseline `69e44e2b`. Governed project milestone walk implemented
+in the runner's operator locus (threaded, beside the passive
+driver): discovers the driver's project, walks all 14 governed
+transitions via `POST /projects/{id}/transition` (operator
+credential), decides both human gates through the real
+`POST /projects/{id}/decisions` APPROVED endpoint, retries final
+`kpi_saved` against the server evidence gate until accepted.
+**All transitions PASS; project reaches COMPLETED server-side;
+`terminal_audit_present` satisfied by genuine transition
+history; evidence policy complete.** Driver still reports
+PROJECT_COMPLETED BLOCKED — a race: driver's final GET reads
+KPI_PERSISTENCE (`completion_policy_ready=True`) just before
+`kpi_saved` lands. No guard remains unsatisfied. Deterministic
+close: driver-side bounded poll of terminal project state
+(GET-only, passive-observer contract preserved). Evidence:
+`provenance/level_a_vertical_e2e_wave19.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

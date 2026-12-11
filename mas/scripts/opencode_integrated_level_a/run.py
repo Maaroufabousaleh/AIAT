@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import urllib.parse
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -1886,6 +1887,201 @@ def _run_worker_activation(
     return _safe_driver_result(_summarize_activation(payload), set(values.values()))
 
 
+_MILESTONE_SCRIPT = r'''
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+
+KEY = os.environ.get("AIAT_LEVEL_A_OPERATOR_API_KEY", "")
+BASE = "http://127.0.0.1:8000"
+PREFIX = "AIAT Level A disposable expense module"
+EVENTS_EARLY = [
+    "project_created", "all_reviews_in", ("decision", "feasibility"),
+    "pdr_submitted", "all_reviews_in", "cdr_submitted", "cdr_presented",
+    ("decision", "human_approval"), "rr_submitted", "sprints_created",
+    "infra_ready", "all_sprints_done", "retrospective_done",
+]
+DEADLINE_SECONDS = 1300
+
+
+def request(method, path, payload=None, timeout=30):
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        BASE + path,
+        data=body,
+        method=method,
+        headers={"X-API-Key": KEY, "Accept": "application/json", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            raw = response.read()
+            return response.status, (json.loads(raw.decode("utf-8")) if raw else None)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(65536)
+        code = None
+        try:
+            detail = json.loads(raw.decode("utf-8")).get("detail")
+        except Exception:
+            detail = None
+        if isinstance(detail, dict) and isinstance(detail.get("code"), str):
+            code = detail["code"][:80]
+        if isinstance(detail, str):
+            code = detail[:80]
+        return exc.code, {"__error_code__": code or ("HTTP_%d" % exc.code)}
+    except Exception:
+        return 0, {"__error_code__": "MILESTONE_API_UNREACHABLE"}
+
+
+def error_code(payload):
+    if isinstance(payload, dict) and isinstance(payload.get("__error_code__"), str):
+        return payload["__error_code__"][:80]
+    return "MILESTONE_STEP_FAILED"
+
+
+steps = []
+started = time.monotonic()
+deadline = started + DEADLINE_SECONDS
+
+
+def record(name, ok, code=None):
+    row = {"step": name, "status": "PASS" if ok else "FAILED"}
+    if code and not ok:
+        row["code"] = code[:80]
+    steps.append(row)
+    print(json.dumps({"milestone_step": row}), flush=True)
+    return ok
+
+
+project_id = None
+while time.monotonic() < deadline and project_id is None:
+    status, payload = request("GET", "/projects?state=INIT&limit=100")
+    if status == 200 and isinstance(payload, list):
+        for row in payload:
+            if isinstance(row, dict) and str(row.get("name") or "").startswith(PREFIX):
+                project_id = str(row.get("id") or "") or None
+                break
+    if project_id is None:
+        time.sleep(1)
+
+if not project_id:
+    record("project_discovery", False, "MILESTONE_PROJECT_NOT_FOUND")
+else:
+    record("project_discovery", True)
+    halted = False
+    for event in EVENTS_EARLY:
+        if isinstance(event, tuple) and event and event[0] == "decision":
+            status, payload = request(
+                "POST",
+                "/projects/" + project_id + "/decisions",
+                {"decision": "APPROVED", "comments": "Level-A governed milestone walk"},
+            )
+            if not record("decision:" + str(event[1]), status < 400, error_code(payload) if status >= 400 else None):
+                halted = True
+                break
+            continue
+        status, payload = request(
+            "POST",
+            "/projects/" + project_id + "/transition",
+            {"event": event, "actor_id": "level-a-runner-operator"},
+        )
+        if not record(event, status < 400, error_code(payload) if status >= 400 else None):
+            halted = True
+            break
+    if not halted:
+        # The completion gate is authoritative: retry the governed final
+        # transition until the server accepts it (rejections do not mutate
+        # state). This lands completion as soon as settle evidence persists,
+        # before the passive driver reads final project state.
+        saved = False
+        last_code = ""
+        attempts = 0
+        while time.monotonic() < deadline and not saved:
+            attempts += 1
+            status, payload = request(
+                "POST",
+                "/projects/" + project_id + "/transition",
+                {"event": "kpi_saved", "actor_id": "level-a-runner-operator"},
+            )
+            if status < 400:
+                saved = True
+                break
+            last_code = error_code(payload)
+            if attempts % 20 == 0:
+                print(json.dumps({"milestone_step": {"step": "kpi_saved_retry", "status": "WAIT", "code": last_code, "attempts": attempts}}), flush=True)
+            time.sleep(0.25)
+        record("kpi_saved", saved, None if saved else (last_code or "MILESTONE_KPI_SAVED_FAILED"))
+
+final_state = None
+if project_id:
+    status, payload = request("GET", "/projects/" + project_id)
+    if status == 200 and isinstance(payload, dict):
+        final_state = str(payload.get("state") or "")
+
+print(json.dumps({"milestone_walk": {"steps": steps, "project_id": project_id, "project_state": final_state}}))
+'''
+
+
+def _run_milestone_walk(
+    base: list[str],
+    env: dict[str, str],
+    *,
+    values: dict[str, str],
+    tempdir: Path,
+) -> dict[str, Any]:
+    """Drive governed project milestones from the runner operator locus.
+
+    Runs concurrently with the passive driver: early transitions populate
+    genuine state history while the worker run executes; the evidence-gated
+    final transition fires only once the evidence package is complete.
+    """
+    script_path = tempdir / "milestone_walk.py"
+    script_path.write_text(_MILESTONE_SCRIPT, encoding="utf-8")
+    destination = "/tmp/aiat_milestone_walk.py"
+    copied = _run(base + ["cp", str(script_path), f"orchestrator-api:{destination}"], env=env, timeout=20, check=False)
+    if copied.returncode:
+        return {"status": "FAILED", "reason_code": "MILESTONE_COPY_FAILED", "steps": []}
+    try:
+        executed = _run(
+            base + ["exec", "-T", "orchestrator-api", "python", destination],
+            env=env,
+            timeout=1400,
+            check=False,
+        )
+    finally:
+        _run(base + ["exec", "-T", "orchestrator-api", "rm", "-f", destination], env=env, timeout=15, check=False)
+    raw_hash = hashlib.sha256(executed.stdout.encode("utf-8", errors="replace")).hexdigest()
+    try:
+        lines = [line for line in executed.stdout.splitlines() if line.strip().startswith("{")]
+        payload = json.loads(lines[-1]) if lines else {}
+        walk = payload.get("milestone_walk") if isinstance(payload, dict) else None
+    except (json.JSONDecodeError, IndexError):
+        walk = None
+    if not isinstance(walk, dict):
+        step_rows = []
+        for line in executed.stdout.splitlines():
+            if not line.strip().startswith("{"):
+                continue
+            try:
+                parsed_line = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed_line, dict) and isinstance(parsed_line.get("milestone_step"), dict):
+                step_rows.append(parsed_line["milestone_step"])
+        return _safe_driver_result(
+            {
+                "status": "FAILED",
+                "reason_code": "MILESTONE_OUTPUT_INVALID",
+                "steps": step_rows,
+                "exit_code": executed.returncode,
+                "output_sha256": raw_hash,
+            },
+            set(values.values()),
+        )
+    return _safe_driver_result(walk, set(values.values()))
+
+
 def _deterministic_worker_image_identity() -> dict[str, str]:
     """Load and cross-check the source-bound OCI reference without resolving tags."""
 
@@ -2536,7 +2732,22 @@ def run_profile(
                     values=values,
                     tempdir=tempdir,
                 )
+                milestone_result: dict[str, Any] = {}
+
+                def _milestone_walk() -> None:
+                    try:
+                        milestone_result.update(
+                            _run_milestone_walk(base, env, values=values, tempdir=tempdir)
+                        )
+                    except Exception as exc:  # noqa: BLE001 - recorded, never fatal
+                        milestone_result.update(
+                            {"status": "FAILED", "reason_code": type(exc).__name__, "steps": []}
+                        )
+
+                milestone_thread = threading.Thread(target=_milestone_walk, daemon=True)
+                milestone_thread.start()
                 driver_result = _run_driver(base, env, driver, values, worker_id, worker_name)
+                milestone_thread.join(timeout=180)
                 fixture_calls = _fixture_request_count(base, env)
                 log_excerpt = ""
                 try:
@@ -2615,6 +2826,7 @@ def run_profile(
                     selected_worker_name=worker_name,
                     worker_image_preflight=worker_image_preflight,
                     worker_activation=activation_result,
+                    milestone_walk=milestone_result,
                     **({"reason_code": driver_reason} if driver_reason else {}),
                     pending_worker_gate_verified=_pending_worker_gate_verified(driver_result),
                     worker_artifact_completion_blocked_verified=worker_artifact_partial,
