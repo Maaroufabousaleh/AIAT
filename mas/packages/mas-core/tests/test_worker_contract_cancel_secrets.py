@@ -178,7 +178,7 @@ def test_context_carries_lease_refs_only_no_raw_secret_values() -> None:
         secret_resolver=lambda ref: "canary-raw-secret-value",
     )
 
-    assert context.secrets == {}
+    assert not hasattr(context, "secrets")
     assert context.secret_leases == (lease,)
     assert "canary-raw-secret-value" not in repr(context)
     for dataclass_field in dataclasses.fields(context):
@@ -209,8 +209,7 @@ async def test_secret_value_resolves_only_at_execution_boundary() -> None:
         SecretLeaseRef(lease_id="lease/x", purpose=" ")
 
 
-def test_deprecated_raw_secrets_still_construct_with_warning() -> None:
-    with pytest.warns(DeprecationWarning, match="secrets is deprecated"):
-        context = AdapterContext(secrets={"k": "v"})
-    assert context.secrets == {"k": "v"}
-    assert "v" not in repr(context)
+def test_raw_secrets_accessor_is_removed() -> None:
+    assert "secrets" not in {dataclass_field.name for dataclass_field in dataclasses.fields(AdapterContext)}
+    with pytest.raises(TypeError):
+        AdapterContext(secrets={"k": "v"})  # type: ignore[call-arg]

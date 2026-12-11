@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from mas_core.worker_contract import NativeWorkerAdapter
 
 if TYPE_CHECKING:
     from mas_core.protocols.worker_manifest import WorkerManifest
+    from mas_core.worker_contract import AdapterContext
 
 logger = logging.getLogger(__name__)
 
@@ -36,26 +38,51 @@ class AutoGenCapabilities:
         )
 
 
-class AutoGenAdapter:
+class AutoGenAdapter(NativeWorkerAdapter):
     """Wraps an AutoGen group/agent chat as an AIAT worker.
 
     AutoGen is a guardrailed specialist runtime — it is NOT an inner runtime
     and cannot spawn subgraphs. It runs behind AIAT's approval gates and
     tool-service boundaries.
+
+    The manifest constructor is the compatibility surface used by the legacy
+    adapter factory; the canonical ``WorkerAdapter`` lifecycle comes from
+    :class:`NativeWorkerAdapter`.  No certified AutoGen group-chat executor
+    is configured, so the canonical worker reports compatibility-only and
+    the legacy ``send_task`` surface remains the bounded translation API —
+    the same arrangement as the canonical LangGraph/CrewAI adapters.
     """
+
+    runtime_type = "autogen"
 
     def __init__(
         self,
         manifest: WorkerManifest,
         capabilities: AutoGenCapabilities | None = None,
+        *,
+        context: AdapterContext | None = None,
+        runtime_version: str | None = None,
     ) -> None:
         self.manifest = manifest
-        self.capabilities = capabilities or AutoGenCapabilities.from_config(
-            manifest.runtime_config
+        self._framework_capabilities = capabilities or AutoGenCapabilities.from_config(
+            manifest.runtime_config or {}
         )
         self._runtime = None
         self._initialized = False
         self._availability_reason: str | None = None
+
+        async def unavailable_worker(_request: Any, _adapter: NativeWorkerAdapter) -> dict[str, Any]:
+            return {
+                "success": False,
+                "error": {"code": "COMPATIBILITY_ONLY", "message": "use send_task()"},
+            }
+
+        super().__init__(
+            unavailable_worker,
+            worker_id=str(getattr(getattr(manifest, "metadata", None), "id", "autogen-worker")),
+            context=context,
+            runtime_version=runtime_version,
+        )
 
     async def initialize(self) -> None:
         """Set up the AutoGen runtime from manifest.runtime_config."""
@@ -71,7 +98,7 @@ class AutoGenAdapter:
             logger.warning("AutoGenAdapter %s unavailable: %s", self.manifest.metadata.id, self._availability_reason)
             return
 
-        cfg = self.capabilities.group_chat_config or {}
+        cfg = self._framework_capabilities.group_chat_config or {}
         if not cfg:
             logger.warning(
                 "AutoGenAdapter %s unavailable: no group_chat_config in runtime_config",

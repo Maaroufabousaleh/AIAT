@@ -9,7 +9,7 @@ This is reservation authority only, not a live multi-host scheduler.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 
 RESERVATION_SCHEMA = "aiat.worker-host-reservation.v1"
 RESERVATION_STATES = frozenset({"RESERVED", "COMMITTED", "RELEASED", "EXPIRED"})
+RESERVATION_TERMINAL_STATES = frozenset({"RELEASED", "EXPIRED"})
 ACTIVE_STATES = ("RESERVED", "COMMITTED")
+MAX_LIST_LIMIT = 1000
 RESOURCE_FIELDS = ("slots", "memory_bytes", "gpu_count")
 
 
@@ -94,6 +96,33 @@ def _lease_valid(row: Mapping[str, Any], *, now: datetime) -> bool:
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
     return row.get("state") == "RESERVED" and expires_at > now
+
+
+def _validated_list_limit(limit: int) -> int:
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise ValueError("limit must be between 1 and 1000")
+    if limit < 1 or limit > MAX_LIST_LIMIT:
+        raise ValueError("limit must be between 1 and 1000")
+    return limit
+
+
+def _validated_pending_states(
+    states: Iterable[str] | str | None,
+) -> tuple[str, ...]:
+    if states is None:
+        return ACTIVE_STATES
+    try:
+        raw_items = (states,) if isinstance(states, str) else tuple(states)
+    except TypeError as exc:
+        raise ValueError(
+            "states must be a non-empty subset of RESERVED/COMMITTED"
+        ) from exc
+    normalized = tuple(
+        dict.fromkeys(str(item or "").strip().upper() for item in raw_items)
+    )
+    if not normalized or any(state not in ACTIVE_STATES for state in normalized):
+        raise ValueError("states must be a non-empty subset of RESERVED/COMMITTED")
+    return normalized
 
 
 def public_reservation(
@@ -414,6 +443,99 @@ class HostCapacityReservationLedger:
             )
         return int(result.rowcount or 0)
 
+    async def expire_reservation(
+        self,
+        reservation_id: UUID | str,
+        owner: str,
+        *,
+        expected_host_lease_generation: int | None = None,
+    ) -> dict[str, Any]:
+        """Expire one reservation, fenced by its observed lease generation.
+
+        Expiry requires positive evidence: for ``RESERVED`` rows the lease
+        timestamp must be in the past, and for any active row a newer host
+        lease generation (stored generation behind the host's current
+        generation) also fences the reservation.  When
+        ``expected_host_lease_generation`` is supplied it must equal the
+        reservation's stored ``host_lease_generation``; a mismatch raises
+        ``ReservationRejected("host_lease_generation_mismatch")`` and no row
+        is mutated, so a caller cannot expire a reservation it did not
+        observe.  An already-``EXPIRED`` row replays idempotently; a
+        ``RELEASED`` row is terminal and cannot be expired.
+        """
+
+        try:
+            normalized_id = (
+                reservation_id
+                if isinstance(reservation_id, UUID)
+                else UUID(str(reservation_id))
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("reservation_id must be a UUID") from exc
+        actor = str(owner or "").strip()
+        if not actor:
+            raise ValueError("owner is required")
+        if expected_host_lease_generation is not None and (
+            isinstance(expected_host_lease_generation, bool)
+            or not isinstance(expected_host_lease_generation, int)
+            or expected_host_lease_generation < 1
+        ):
+            raise ValueError(
+                "expected_host_lease_generation must be a positive integer"
+            )
+        now = datetime.now(tz=UTC)
+        async with self._storage.engine.begin() as connection:
+            row = await self._host_and_reservation(connection, normalized_id)
+            if row is None:
+                raise ReservationRejected("reservation_not_found")
+            if row["owner"] != actor:
+                raise PermissionError("reservation owner mismatch")
+            stored_generation = int(row.get("host_lease_generation") or 1)
+            current_generation = int(row.get("current_lease_generation") or 1)
+            if (
+                expected_host_lease_generation is not None
+                and expected_host_lease_generation != stored_generation
+            ):
+                raise ReservationRejected("host_lease_generation_mismatch")
+            state = str(row["state"])
+            if state == "EXPIRED":
+                return public_reservation(
+                    row,
+                    host_key=str(row["host_key"]),
+                    now=now,
+                    idempotent_replay=True,
+                )
+            if state == "RELEASED":
+                raise ReservationRejected("reservation_not_transitionable")
+            lease_expires_at = row.get("lease_expires_at")
+            if isinstance(lease_expires_at, datetime) and lease_expires_at.tzinfo is None:
+                lease_expires_at = lease_expires_at.replace(tzinfo=UTC)
+            lease_dead = (
+                state == "RESERVED"
+                and isinstance(lease_expires_at, datetime)
+                and lease_expires_at <= now
+            )
+            generation_fenced = stored_generation != current_generation
+            if not lease_dead and not generation_fenced:
+                raise ReservationRejected(
+                    "reservation_lease_not_expired"
+                    if state == "RESERVED"
+                    else "reservation_not_transitionable"
+                )
+            await connection.execute(
+                t.worker_host_reservations.update()
+                .where(t.worker_host_reservations.c.id == normalized_id)
+                .values(state="EXPIRED", released_at=now, lease_expires_at=None)
+            )
+            updated = await self._host_and_reservation(
+                connection, normalized_id, for_update=False
+            )
+            if updated is None:
+                raise ReservationRejected("reservation_not_found")
+        return public_reservation(
+            updated, host_key=str(updated["host_key"]), now=now
+        )
+
     async def get(self, reservation_id: UUID) -> dict[str, Any] | None:
         async with self._storage.engine.connect() as connection:
             row = await self._host_and_reservation(connection, reservation_id, for_update=False)
@@ -459,6 +581,67 @@ class HostCapacityReservationLedger:
                 )
             ).mappings().all()
         return [public_reservation(row, host_key=str(row["host_key"])) for row in rows]
+
+    async def list_pending_reservations(
+        self,
+        limit: int = 100,
+        *,
+        states: Iterable[str] | str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List unbound, non-terminal reservations for settlement scans.
+
+        Only active rows (``RESERVED``/``COMMITTED``, optionally narrowed via
+        ``states``) that no run-host binding references are returned, so a
+        truncated binding batch can never make a bound reservation look
+        orphaned.  Terminal rows are excluded even if named in ``states``.
+        Rows are ordered by ``created_at, id`` and bounded by ``limit``
+        (1..1000).  Each row is the ``public_reservation`` projection plus
+        the raw ``lease_expires_at`` timestamp (possibly ``None``).
+        """
+
+        bounded_limit = _validated_list_limit(limit)
+        pending_states = _validated_pending_states(states)
+        bound = (
+            sa.select(t.worker_run_host_bindings.c.reservation_id)
+            .where(
+                t.worker_run_host_bindings.c.reservation_id
+                == t.worker_host_reservations.c.id
+            )
+            .exists()
+        )
+        query = (
+            sa.select(
+                t.worker_host_reservations,
+                t.worker_hosts.c.host_id.label("host_key"),
+            )
+            .select_from(
+                t.worker_host_reservations.join(
+                    t.worker_hosts,
+                    t.worker_hosts.c.id == t.worker_host_reservations.c.host_id,
+                )
+            )
+            .where(
+                sa.and_(
+                    t.worker_host_reservations.c.state.in_(pending_states),
+                    ~bound,
+                )
+            )
+            .order_by(
+                t.worker_host_reservations.c.created_at.asc(),
+                t.worker_host_reservations.c.id.asc(),
+            )
+            .limit(bounded_limit)
+        )
+        async with self._storage.engine.connect() as connection:
+            rows = (await connection.execute(query)).mappings().all()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            projected = public_reservation(
+                row, host_key=str(row.get("host_key") or "")
+            )
+            projected["lease_expires_at"] = row.get("lease_expires_at")
+            results.append(projected)
+        return results
 
     async def capacity_projection(self, host_id: str) -> dict[str, Any]:
         """Return total/base/reserved/available scalar capacity for one host."""
@@ -510,6 +693,8 @@ class HostCapacityReservationLedger:
 
 __all__ = [
     "ACTIVE_STATES",
+    "MAX_LIST_LIMIT",
+    "RESERVATION_TERMINAL_STATES",
     "HostCapacityReservationLedger",
     "RESERVATION_SCHEMA",
     "RESERVATION_STATES",

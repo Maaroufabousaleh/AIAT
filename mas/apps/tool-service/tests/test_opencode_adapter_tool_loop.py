@@ -30,6 +30,7 @@ from tool_service.tools.opencode_workspace import (
 from mas_core.memory.blob import BlobRef
 from mas_core.worker_contract import (
     AdapterContext,
+    SecretLeaseRef,
     WorkerRunController,
     WorkerRunRequest,
 )
@@ -497,6 +498,10 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
     client = httpx.AsyncClient(
         base_url="http://opencode.fixture", transport=httpx.MockTransport(handler)
     )
+    resolved_secrets = {
+        "lease/opencode_password": "fixture-password",
+        "lease/tool_secret": tool_secret,
+    }
     adapter = OpenCodeAdapter(
         verification,
         base_url="http://opencode.fixture",
@@ -504,7 +509,11 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
         model_mapper=lambda _model_id: "local/fixture-model",
         client=client,
         context=AdapterContext(
-            secrets={"opencode_password": "fixture-password", "tool_secret": tool_secret},
+            secret_leases=tuple(
+                SecretLeaseRef(lease_id=lease_id, purpose=lease_id.removeprefix("lease/"))
+                for lease_id in resolved_secrets
+            ),
+            secret_resolver=lambda ref: resolved_secrets[ref.lease_id],
             workspace_path=str(workspace),
             artifact_registrar=registrar,
             metadata={"opencode_cleanup_sessions": True},

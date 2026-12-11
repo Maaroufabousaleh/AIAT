@@ -12,8 +12,8 @@ backed by durable evidence:
 * split commits repaired through ``commit_binding``;
 * bindings whose worker run is terminal (or gone) released through
   ``release_binding`` with the exact fenced identity;
-* expired ``RESERVED`` leases expired through the existing bulk expiry, then
-  their ``ASSIGNED`` bindings released.
+* expired ``RESERVED`` leases expired through the fenced per-reservation
+  expiry, then their ``ASSIGNED`` bindings released.
 
 It never invents artifacts or usage: when a terminal run's persisted result
 declares artifacts/usage that are not recorded, the finding is reported and
@@ -31,18 +31,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
-from .host_reservations import (
-    ACTIVE_STATES as RESERVATION_ACTIVE_STATES,
-)
-from .host_reservations import (
-    HostCapacityReservationLedger,
-    public_reservation,
-)
-from .run_host_binding import (
-    RunHostBindingIdentity,
-    WorkerRunHostBindingService,
-    public_run_host_binding,
-)
+from .host_reservations import HostCapacityReservationLedger
+from .run_host_binding import RunHostBindingIdentity, WorkerRunHostBindingService
 
 if TYPE_CHECKING:
     from ..memory.storage import AgentStorage
@@ -95,6 +85,7 @@ class ReconciliationFinding:
     binding_state: str | None = None
     reservation_state: str | None = None
     run_state: str | None = None
+    host_lease_generation: int | None = None
     expected_artifacts: int = 0
     recorded_artifacts: int = 0
     missing_artifact_refs: tuple[str, ...] = ()
@@ -117,6 +108,7 @@ class ReconciliationFinding:
             "binding_state": self.binding_state,
             "reservation_state": self.reservation_state,
             "run_state": self.run_state,
+            "host_lease_generation": self.host_lease_generation,
             "expected_artifacts": self.expected_artifacts,
             "recorded_artifacts": self.recorded_artifacts,
             "missing_artifact_refs": list(self.missing_artifact_refs),
@@ -178,6 +170,9 @@ class SettlementStoragePort(Protocol):
     the raw ``lease_expires_at`` timestamp.  ``list_pending_reservations``
     returns only *unbound* reservations (not referenced by any binding), so a
     truncated binding batch can never make a bound reservation look orphaned.
+    ``expire_reservation`` is fenced by the generation observed at scan
+    time; a mismatch raises a typed error the reconciler surfaces per
+    finding without aborting the batch.
     """
 
     async def list_pending_bindings(
@@ -218,7 +213,13 @@ class SettlementStoragePort(Protocol):
         self, reservation_id: UUID, *, owner: str
     ) -> Mapping[str, Any]: ...
 
-    async def expire_reservations(self, *, limit: int) -> int: ...
+    async def expire_reservation(
+        self,
+        reservation_id: UUID,
+        *,
+        owner: str,
+        expected_host_lease_generation: int | None = None,
+    ) -> Mapping[str, Any]: ...
 
 
 def _as_uuid(value: Any) -> UUID | None:
@@ -236,6 +237,16 @@ def _as_datetime(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
     return None
+
+
+def _as_generation(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        generation = int(value)
+    except (TypeError, ValueError):
+        return None
+    return generation if generation >= 1 else None
 
 
 def _lease_expired(row: Mapping[str, Any], *, now: datetime) -> bool:
@@ -338,6 +349,9 @@ def classify_settlement(
         action: SettlementAction,
         detail: str,
     ) -> ReconciliationFinding:
+        stored_generation = _as_generation(
+            (reservation or binding or {}).get("host_lease_generation")
+        )
         return ReconciliationFinding(
             classification=classification,
             reason_code=reason,
@@ -352,6 +366,7 @@ def classify_settlement(
             binding_state=binding_state,
             reservation_state=reservation_state,
             run_state=run_state,
+            host_lease_generation=stored_generation,
             detail=detail,
             **evidence,
         )
@@ -613,7 +628,7 @@ class SettlementReconciler:
             snapshots.append((None, reservation))
 
         if apply:
-            findings = await self._apply(findings, snapshots, batch_size=batch_size)
+            findings = await self._apply(findings, snapshots)
 
         return SettlementReconciliationReport(
             dry_run=not apply,
@@ -658,34 +673,9 @@ class SettlementReconciler:
         self,
         findings: list[ReconciliationFinding],
         snapshots: list[tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]],
-        *,
-        batch_size: int,
     ) -> list[ReconciliationFinding]:
-        # Bulk expiry is the existing primitive and only touches RESERVED rows
-        # already past their lease, so run it once before per-finding releases
-        # that depend on the reservation being EXPIRED first.
-        needs_expiry = any(
-            f.action
-            in {SettlementAction.EXPIRE_RESERVATION, SettlementAction.EXPIRE_AND_RELEASE_BINDING}
-            for f in findings
-        )
-        if needs_expiry:
-            try:
-                await self._storage.expire_reservations(limit=batch_size)
-            except Exception as exc:  # noqa: BLE001 - per-finding outcomes stay visible
-                detail = f"bulk expiry failed ({_error_code(exc)})"
-                findings = [
-                    _with_detail(f, detail)
-                    if f.action
-                    in {
-                        SettlementAction.EXPIRE_RESERVATION,
-                        SettlementAction.EXPIRE_AND_RELEASE_BINDING,
-                    }
-                    else f
-                    for f in findings
-                ]
-                return findings
-
+        # Expiry is per-reservation and fenced inside _apply_one, so each
+        # finding settles (or fails) independently in batch order.
         settled: list[ReconciliationFinding] = []
         for finding, (binding, reservation) in zip(findings, snapshots, strict=True):
             settled.append(await self._apply_one(finding, binding, reservation))
@@ -722,30 +712,35 @@ class SettlementReconciler:
                     finding.reservation_id, owner=owner
                 )
             elif action is SettlementAction.EXPIRE_RESERVATION:
-                if finding.reservation_id is None:
-                    return _with_detail(finding, "missing reservation id for expiry")
-                current = await self._storage.get_reservation(finding.reservation_id)
-                if current is None or str(current.get("state") or "") not in {
-                    "EXPIRED",
-                    "RELEASED",
-                }:
+                owner = _owner(reservation) or _owner(binding)
+                if finding.reservation_id is None or owner is None:
                     return _with_detail(
-                        finding, "bulk expiry did not expire this reservation"
+                        finding, "missing reservation owner/id for expiry"
                     )
+                await self._storage.expire_reservation(
+                    finding.reservation_id,
+                    owner=owner,
+                    expected_host_lease_generation=finding.host_lease_generation,
+                )
             elif action is SettlementAction.EXPIRE_AND_RELEASE_BINDING:
                 owner = _owner(binding)
+                reservation_owner = _owner(reservation) or owner
                 if (
                     finding.run_id is None
                     or owner is None
+                    or reservation_owner is None
                     or binding is None
                     or finding.reservation_id is None
                 ):
-                    return _with_detail(finding, "missing binding owner/run for expiry+release")
-                current = await self._storage.get_reservation(finding.reservation_id)
-                if current is None or str(current.get("state") or "") not in {
-                    "EXPIRED",
-                    "RELEASED",
-                }:
+                    return _with_detail(
+                        finding, "missing binding owner/run for expiry+release"
+                    )
+                expired = await self._storage.expire_reservation(
+                    finding.reservation_id,
+                    owner=reservation_owner,
+                    expected_host_lease_generation=finding.host_lease_generation,
+                )
+                if str(expired.get("state") or "") != "EXPIRED":
                     return _with_detail(
                         finding, "reservation not expired; release deferred"
                     )
@@ -777,10 +772,9 @@ def _with_detail(finding: ReconciliationFinding, detail: str) -> ReconciliationF
 class AgentStorageSettlementPort:
     """Real ``SettlementStoragePort`` over ``AgentStorage``.
 
-    Settlements delegate to the existing binding service and reservation
-    ledger.  Scans are bounded single-batch queries over ``storage.engine``
-    (the ledger/binding services expose no pending-list API yet; see the
-    module report in the reconciler test suite for the needed hooks).
+    Scans and settlements delegate to the binding service and reservation
+    ledger, which own the canonical bounded pending-list and fenced
+    per-reservation expiry queries.
     """
 
     def __init__(self, storage: AgentStorage) -> None:
@@ -791,119 +785,12 @@ class AgentStorageSettlementPort:
     async def list_pending_bindings(
         self, *, limit: int
     ) -> list[Mapping[str, Any]]:
-        import sqlalchemy as sa
-
-        from ..memory import models as t
-
-        query = (
-            sa.select(
-                t.worker_run_host_bindings,
-                t.worker_hosts.c.host_id.label("host_key"),
-                t.worker_hosts.c.host_plane,
-                t.worker_hosts.c.status.label("host_status"),
-                t.worker_hosts.c.lease_generation.label(
-                    "current_host_lease_generation"
-                ),
-                t.worker_hosts.c.lease_expires_at.label(
-                    "current_host_lease_expires_at"
-                ),
-                t.worker_host_reservations.c.state.label("reservation_state"),
-                t.worker_host_reservations.c.lease_expires_at.label(
-                    "reservation_lease_expires_at"
-                ),
-            )
-            .select_from(
-                t.worker_run_host_bindings.join(
-                    t.worker_hosts,
-                    t.worker_hosts.c.id == t.worker_run_host_bindings.c.host_id,
-                ).join(
-                    t.worker_host_reservations,
-                    t.worker_host_reservations.c.id
-                    == t.worker_run_host_bindings.c.reservation_id,
-                )
-            )
-            .where(
-                t.worker_run_host_bindings.c.state.in_(_BINDING_ACTIVE_STATES)
-            )
-            .order_by(
-                t.worker_run_host_bindings.c.created_at.asc(),
-                t.worker_run_host_bindings.c.id.asc(),
-            )
-            .limit(limit)
-        )
-        async with self._storage.engine.connect() as connection:
-            rows = (await connection.execute(query)).mappings().all()
-        results: list[Mapping[str, Any]] = []
-        for row in rows:
-            values = dict(row)
-            reservation_lease = _as_datetime(values.get("reservation_lease_expires_at"))
-            host_lease = _as_datetime(values.get("current_host_lease_expires_at"))
-            now = datetime.now(tz=UTC)
-            values["reservation_lease_valid"] = (
-                values.get("reservation_state") == "RESERVED"
-                and reservation_lease is not None
-                and reservation_lease > now
-            )
-            values["current_host_lease_valid"] = (
-                values.get("host_status") == "READY"
-                and host_lease is not None
-                and host_lease > now
-            )
-            projected = public_run_host_binding(values)
-            projected["lease_expires_at"] = values.get("reservation_lease_expires_at")
-            results.append(projected)
-        return results
+        return await self._bindings.list_pending_bindings(limit)
 
     async def list_pending_reservations(
         self, *, limit: int
     ) -> list[Mapping[str, Any]]:
-        import sqlalchemy as sa
-
-        from ..memory import models as t
-
-        bound = (
-            sa.select(t.worker_run_host_bindings.c.reservation_id)
-            .where(
-                t.worker_run_host_bindings.c.reservation_id
-                == t.worker_host_reservations.c.id
-            )
-            .exists()
-        )
-        query = (
-            sa.select(
-                t.worker_host_reservations,
-                t.worker_hosts.c.host_id.label("host_key"),
-            )
-            .select_from(
-                t.worker_host_reservations.join(
-                    t.worker_hosts,
-                    t.worker_hosts.c.id == t.worker_host_reservations.c.host_id,
-                )
-            )
-            .where(
-                sa.and_(
-                    t.worker_host_reservations.c.state.in_(
-                        RESERVATION_ACTIVE_STATES
-                    ),
-                    ~bound,
-                )
-            )
-            .order_by(
-                t.worker_host_reservations.c.created_at.asc(),
-                t.worker_host_reservations.c.id.asc(),
-            )
-            .limit(limit)
-        )
-        async with self._storage.engine.connect() as connection:
-            rows = (await connection.execute(query)).mappings().all()
-        results: list[Mapping[str, Any]] = []
-        for row in rows:
-            projected = public_reservation(
-                row, host_key=str(row.get("host_key") or "")
-            )
-            projected["lease_expires_at"] = row.get("lease_expires_at")
-            results.append(projected)
-        return results
+        return await self._ledger.list_pending_reservations(limit)
 
     async def get_worker_run(self, run_id: UUID) -> Mapping[str, Any] | None:
         return await self._storage.get_worker_run(run_id)
@@ -949,8 +836,18 @@ class AgentStorageSettlementPort:
     ) -> Mapping[str, Any]:
         return await self._ledger.release(reservation_id, owner=owner)
 
-    async def expire_reservations(self, *, limit: int) -> int:
-        return await self._ledger.expire_reservations(limit=limit)
+    async def expire_reservation(
+        self,
+        reservation_id: UUID,
+        *,
+        owner: str,
+        expected_host_lease_generation: int | None = None,
+    ) -> Mapping[str, Any]:
+        return await self._ledger.expire_reservation(
+            reservation_id,
+            owner=owner,
+            expected_host_lease_generation=expected_host_lease_generation,
+        )
 
 
 __all__ = [

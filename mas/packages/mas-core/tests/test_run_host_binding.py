@@ -784,3 +784,65 @@ async def test_failed_new_binding_releases_its_unbound_reservation() -> None:
         reservation_id,
         owner="dispatcher",
     )
+
+
+@pytest.mark.asyncio
+async def test_list_pending_bindings_is_non_terminal_bounded_and_ordered() -> None:
+    now = datetime.now(tz=UTC)
+    reservation_lease = now + timedelta(minutes=1)
+    row = {
+        "id": UUID("00000000-0000-4000-a000-000000000064"),
+        "run_id": UUID("00000000-0000-4000-a000-000000000065"),
+        "worker_id": UUID("00000000-0000-4000-a000-000000000066"),
+        "host_id": UUID("00000000-0000-4000-a000-000000000067"),
+        "host_key": "worker-host-a",
+        "host_plane": "worker",
+        "host_status": "READY",
+        "reservation_id": UUID("00000000-0000-4000-a000-000000000068"),
+        "host_lease_generation": 3,
+        "current_host_lease_generation": 3,
+        "current_host_lease_expires_at": now + timedelta(minutes=1),
+        "assignment_key": "run-host-pending-1",
+        "owner": "dispatcher",
+        "state": "ASSIGNED",
+        "reservation_state": "RESERVED",
+        "reservation_lease_expires_at": reservation_lease,
+        "metadata": {},
+        "created_at": now,
+        "committed_at": None,
+        "released_at": None,
+        "task_input": {"prompt": "private task input"},
+    }
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=_AllMappingResult([row]))
+    transaction = MagicMock()
+    transaction.__aenter__ = AsyncMock(return_value=connection)
+    transaction.__aexit__ = AsyncMock(return_value=False)
+    engine = MagicMock()
+    engine.connect.return_value = transaction
+    service = WorkerRunHostBindingService(SimpleNamespace(engine=engine))  # type: ignore[arg-type]
+    service._now = lambda: now  # type: ignore[method-assign]
+
+    result = await service.list_pending_bindings(5)
+
+    assert len(result) == 1
+    assert result[0]["state"] == "ASSIGNED"
+    assert result[0]["reservation_lease_valid"] is True
+    assert result[0]["current_host_lease_valid"] is True
+    assert result[0]["lease_expires_at"] == reservation_lease
+    assert "task_input" not in result[0]
+    query = connection.execute.await_args.args[0]
+    compiled = query.compile(dialect=postgresql.dialect())
+    sql = " ".join(str(compiled).replace('"', "").split())
+    assert "ORDER BY worker_run_host_bindings.created_at ASC, worker_run_host_bindings.id ASC" in sql
+    assert "LIMIT" in sql
+    assert compiled.params["state_1"] == ["ASSIGNED", "COMMITTED"]
+    assert 5 in compiled.params.values()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, 1001, True, "5"])
+async def test_list_pending_bindings_rejects_unbounded_limit(limit: object) -> None:
+    service = WorkerRunHostBindingService(SimpleNamespace())  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="limit"):
+        await service.list_pending_bindings(limit)  # type: ignore[arg-type]

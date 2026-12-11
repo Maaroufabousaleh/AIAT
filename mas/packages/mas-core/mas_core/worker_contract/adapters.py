@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -184,18 +183,14 @@ class AdapterContext:
     execution boundary through :meth:`resolve_secret` and are never
     copied into a child process environment by this contract.
 
-    .. deprecated::
-        ``secrets`` is retained only as a compatibility accessor for
-        in-repo adapters/tests that still bootstrap runtime-specific
-        credentials from a raw mapping.  It is hidden from the dataclass
-        representation; new integrations must use ``secret_leases``.
+    There is no raw-secret accessor on this context: secret values live
+    behind the lease resolver and are resolved only at execution time.
     """
 
     tool_dispatcher: Callable[[Any], Awaitable[Any]] | None = None
     artifact_registrar: Callable[..., Awaitable[Any]] | None = None
     audit_sink: Callable[[WorkerAuditEvent], Awaitable[None]] | None = None
     workspace_path: str | None = None
-    secrets: dict[str, str] = field(default_factory=dict, repr=False)
     secret_refs: dict[str, str] = field(default_factory=dict)
     secret_leases: tuple[SecretLeaseRef, ...] = ()
     secret_resolver: Callable[[SecretLeaseRef], Awaitable[str] | str] | None = field(default=None, repr=False)
@@ -204,12 +199,6 @@ class AdapterContext:
     def __post_init__(self) -> None:
         if not isinstance(self.secret_leases, tuple):
             self.secret_leases = tuple(self.secret_leases)
-        if self.secrets:
-            warnings.warn(
-                "AdapterContext.secrets is deprecated; pass SecretLeaseRef values via secret_leases instead",
-                DeprecationWarning,
-                stacklevel=2,
-            )
 
     def secret_lease(self, lease_id_or_purpose: str) -> SecretLeaseRef | None:
         """Return the non-expired lease matching a lease ID or purpose."""

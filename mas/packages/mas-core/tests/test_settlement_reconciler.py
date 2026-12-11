@@ -9,6 +9,7 @@ import pytest
 
 if TYPE_CHECKING:
     from mas_core.worker_registry.run_host_binding import RunHostBindingIdentity
+from mas_core.worker_registry.host_reservations import ReservationRejected
 from mas_core.worker_registry.settlement_reconciler import (
     SETTLEMENT_RECONCILER_SCHEMA,
     SettlementAction,
@@ -33,7 +34,8 @@ def _uuid() -> UUID:
 class FakeSettlementStorage:
     """In-memory SettlementStoragePort mirroring the real services' semantics:
     binding commit/release settle both rows, release is fenced by identity,
-    and bulk expiry only touches RESERVED rows past their lease."""
+    and per-reservation expiry is generation-fenced and only touches
+    RESERVED rows past their lease."""
 
     def __init__(self) -> None:
         self.now = NOW
@@ -227,21 +229,43 @@ class FakeSettlementStorage:
             reservation["state"] = "RELEASED"
         return dict(reservation)
 
-    async def expire_reservations(self, *, limit: int) -> int:
-        self.calls.append(("expire_reservations", limit))
-        candidates = sorted(
-            (
-                r
-                for r in self.reservations.values()
-                if r["state"] == "RESERVED"
-                and r["lease_expires_at"] is not None
-                and r["lease_expires_at"] <= self.now
-            ),
-            key=lambda r: r["lease_expires_at"],
-        )[:limit]
-        for reservation in candidates:
-            reservation["state"] = "EXPIRED"
-        return len(candidates)
+    async def expire_reservation(
+        self,
+        reservation_id: UUID,
+        *,
+        owner: str,
+        expected_host_lease_generation: int | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append(("expire_reservation", reservation_id))
+        reservation = self.reservations.get(reservation_id)
+        if reservation is None:
+            raise ReservationRejected("reservation_not_found")
+        if reservation["owner"] != owner:
+            raise PermissionError("reservation owner mismatch")
+        stored_generation = int(reservation.get("host_lease_generation") or 1)
+        if (
+            expected_host_lease_generation is not None
+            and expected_host_lease_generation != stored_generation
+        ):
+            raise ReservationRejected("host_lease_generation_mismatch")
+        if reservation["state"] == "EXPIRED":
+            return dict(reservation)
+        if reservation["state"] == "RELEASED":
+            raise ReservationRejected("reservation_not_transitionable")
+        lease_dead = (
+            reservation["state"] == "RESERVED"
+            and reservation["lease_expires_at"] is not None
+            and reservation["lease_expires_at"] <= self.now
+        )
+        if not lease_dead:
+            raise ReservationRejected(
+                "reservation_lease_not_expired"
+                if reservation["state"] == "RESERVED"
+                else "reservation_not_transitionable"
+            )
+        reservation["state"] = "EXPIRED"
+        reservation["lease_expires_at"] = None
+        return dict(reservation)
 
     def _binding_for_run(self, run_id: UUID, owner: str) -> dict[str, Any]:
         for binding in self.bindings.values():
@@ -633,3 +657,39 @@ async def test_classify_terminal_pair_is_defensive_settled() -> None:
     )
     assert finding.classification is SettlementClassification.SETTLED
     assert finding.action is SettlementAction.NONE
+
+
+async def test_expire_generation_mismatch_surfaces_per_finding_and_batch_continues() -> None:
+    class _GenMutatingStorage(FakeSettlementStorage):
+        async def get_worker_run(self, run_id: UUID) -> dict[str, Any] | None:
+            # Simulate a competing writer rotating the stored generation
+            # after the scan snapshot was taken.
+            for reservation in self.reservations.values():
+                reservation["host_lease_generation"] = 99
+            return await super().get_worker_run(run_id)
+
+    storage = _GenMutatingStorage()
+    _, expired_binding_id, expired_reservation_id = storage.add_pair(
+        run_state="QUEUED",
+        binding_state="ASSIGNED",
+        reservation_state="RESERVED",
+        lease_expires_at=NOW - timedelta(seconds=1),
+    )
+    _, released_binding_id, _ = storage.add_pair(
+        run_state="SUCCEEDED",
+        result=_result(),
+        binding_state="ASSIGNED",
+        reservation_state="RESERVED",
+        lease_expires_at=NOW + timedelta(minutes=5),
+    )
+
+    report = await _reconciler(storage).reconcile(apply=True)
+
+    first, second = report.findings
+    assert first.action is SettlementAction.EXPIRE_AND_RELEASE_BINDING
+    assert first.applied is False
+    assert "host_lease_generation_mismatch" in first.detail
+    assert storage.reservations[expired_reservation_id]["state"] == "RESERVED"
+    assert storage.bindings[expired_binding_id]["state"] == "ASSIGNED"
+    assert second.applied is True
+    assert storage.bindings[released_binding_id]["state"] == "RELEASED"

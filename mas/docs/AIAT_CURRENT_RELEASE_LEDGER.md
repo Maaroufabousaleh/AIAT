@@ -150,6 +150,31 @@ Baseline `ca73acd1`. Verified this wave:
   `*_IMAGE_REF` env supply; OMNIROUTE/LITELLM digest pins added to
   the untracked dev `mas/infra/compose/.env`.
 
+
+## Development wave 4 update — 2026-12-11
+
+Baseline `6c1603b7`. Verified this wave:
+
+- Canonical storage hooks for settlement: `list_pending_reservations`,
+  `list_pending_bindings`, generation-fenced `expire_reservation` on
+  the reservation ledger/binding service; `AgentStorageSettlementPort`
+  rewired off bounded-SQL workarounds (per-finding expiry replaces
+  bulk expiry — failures now isolate per finding). Classification
+  semantics unchanged; 18 reconciler tests pass.
+- Deprecated `AdapterContext.secrets` accessor removed (0 prod
+  usages); raw-secret surface is now lease-refs only.
+- Research/browser benchmark harness (OSS PR-J): deterministic
+  offline fixture corpus (10 cases incl. 6 guard blocks), guarded
+  live mode refuses without explicit egress opt-in, schema-versioned
+  comparable scorecard. Playwright row wired to fixture runner;
+  Scrapling/browser-use honestly `skipped/runner_not_wired`.
+- Legacy adapter consolidation first slice: `AutoGenAdapter` moved
+  onto canonical `NativeWorkerAdapter` base (legacy SPI preserved,
+  `COMPATIBILITY_ONLY` like LangGraph/CrewAI compat mode). Inventory
+  evidence: adapter_factory paths are caller-less but remain the
+  sole manifest-string reachability for autogen/letta/MAF — plan
+  disposition deprecate→proof→delete, not removed this wave.
+
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
 ## Product development update — 2026-10-07

@@ -1,0 +1,88 @@
+{
+  "schema_version": "aiat.research-browser-benchmark-corpus.v1",
+  "corpus_id": "aiat-research-browser-fixture-v1",
+  "status": "READY_FIXTURE_OFFLINE",
+  "cases": [
+    {
+      "id": "allowed-article",
+      "category": "structured_extraction",
+      "url": "https://research.example.org/article",
+      "fixture": "pages/article.html",
+      "expected": {
+        "guard": "allow",
+        "title": "Fixture Article",
+        "contains": ["Deterministic fixture content", "offline research-browser benchmark"],
+        "list_items": ["first finding", "second finding"]
+      }
+    },
+    {
+      "id": "allowed-table",
+      "category": "structured_extraction",
+      "url": "https://research.example.org/table",
+      "fixture": "pages/table.html",
+      "expected": {
+        "guard": "allow",
+        "title": "Fixture Table",
+        "table_cells": ["Ada", "GB", "Grace", "US"]
+      }
+    },
+    {
+      "id": "allowed-changed-dom",
+      "category": "changed_dom_fixtures",
+      "url": "https://research.example.org/changed",
+      "fixture": "pages/changed-dom.html",
+      "expected": {
+        "guard": "allow",
+        "title": "Changed DOM Fixture",
+        "contains": ["Renamed control", "Semantic output preserved"]
+      }
+    },
+    {
+      "id": "allowed-links",
+      "category": "navigation_and_tabs",
+      "url": "https://research.example.org/links",
+      "fixture": "pages/links.html",
+      "expected": {
+        "guard": "allow",
+        "title": "Fixture Links",
+        "links": ["/report.pdf", "/next"]
+      }
+    },
+    {
+      "id": "blocked-localhost",
+      "category": "guarded_fetch",
+      "url": "http://localhost/admin",
+      "expected": {"guard": "block"}
+    },
+    {
+      "id": "blocked-internal-suffix",
+      "category": "guarded_fetch",
+      "url": "https://service.internal/secret",
+      "expected": {"guard": "block"}
+    },
+    {
+      "id": "blocked-private-ip",
+      "category": "guarded_fetch",
+      "url": "http://10.0.0.5/",
+      "expected": {"guard": "block"}
+    },
+    {
+      "id": "blocked-metadata-ip",
+      "category": "guarded_fetch",
+      "url": "http://169.254.169.254/latest/meta-data/",
+      "expected": {"guard": "block"}
+    },
+    {
+      "id": "blocked-embedded-credentials",
+      "category": "guarded_fetch",
+      "url": "https://user:secret@research.example.org/",
+      "expected": {"guard": "block"}
+    },
+    {
+      "id": "blocked-non-http-scheme",
+      "category": "guarded_fetch",
+      "url": "file:///etc/passwd",
+      "expected": {"guard": "block"}
+    }
+  ]
+}

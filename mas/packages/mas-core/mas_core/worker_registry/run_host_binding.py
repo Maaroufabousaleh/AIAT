@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 
-from .host_reservations import HostCapacityReservationLedger
+from .host_reservations import MAX_LIST_LIMIT, HostCapacityReservationLedger
 from .host_scheduler import HostScheduler, HostScheduleRequest
 
 if TYPE_CHECKING:
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 RUN_HOST_BINDING_SCHEMA = "aiat.worker-run-host-binding.v1"
 RUN_HOST_BINDING_STATES = frozenset({"ASSIGNED", "COMMITTED", "RELEASED"})
+ACTIVE_BINDING_STATES = ("ASSIGNED", "COMMITTED")
 RUN_HOST_RECOVERY_SCHEMA = "aiat.worker-run-host-recovery.v1"
 
 
@@ -252,6 +253,82 @@ class WorkerRunHostBindingService:
         async with self._storage.engine.connect() as connection:
             row = await self._fetch(connection, run_id=normalized)
         return public_run_host_binding(row) if row else None
+
+    async def list_pending_bindings(
+        self, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """List non-terminal bindings for settlement scans.
+
+        Only ``ASSIGNED``/``COMMITTED`` bindings are returned (``RELEASED``
+        is terminal), ordered by ``created_at, id`` and bounded by ``limit``
+        (1..1000).  Each row is the ``public_run_host_binding`` projection
+        plus the reservation's raw ``lease_expires_at`` timestamp (possibly
+        ``None``), matching the shape settlement scans already consume.
+        """
+
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > MAX_LIST_LIMIT
+        ):
+            raise ValueError("limit must be between 1 and 1000")
+
+        from ..memory import models as t
+
+        now = self._now()
+        query = (
+            sa.select(
+                t.worker_run_host_bindings,
+                t.worker_hosts.c.host_id.label("host_key"),
+                t.worker_hosts.c.host_plane,
+                t.worker_hosts.c.status.label("host_status"),
+                t.worker_hosts.c.lease_generation.label("current_host_lease_generation"),
+                t.worker_hosts.c.lease_expires_at.label("current_host_lease_expires_at"),
+                t.worker_host_reservations.c.state.label("reservation_state"),
+                t.worker_host_reservations.c.lease_expires_at.label("reservation_lease_expires_at"),
+            )
+            .select_from(
+                t.worker_run_host_bindings.join(
+                    t.worker_hosts,
+                    t.worker_hosts.c.id == t.worker_run_host_bindings.c.host_id,
+                ).join(
+                    t.worker_host_reservations,
+                    t.worker_host_reservations.c.id == t.worker_run_host_bindings.c.reservation_id,
+                )
+            )
+            .where(t.worker_run_host_bindings.c.state.in_(ACTIVE_BINDING_STATES))
+            .order_by(
+                t.worker_run_host_bindings.c.created_at.asc(),
+                t.worker_run_host_bindings.c.id.asc(),
+            )
+            .limit(limit)
+        )
+        async with self._storage.engine.connect() as connection:
+            rows = (await connection.execute(query)).mappings().all()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            values = dict(row)
+            reservation_expires_at = values.get("reservation_lease_expires_at")
+            host_expires_at = values.get("current_host_lease_expires_at")
+            if isinstance(reservation_expires_at, datetime) and reservation_expires_at.tzinfo is None:
+                reservation_expires_at = reservation_expires_at.replace(tzinfo=UTC)
+            if isinstance(host_expires_at, datetime) and host_expires_at.tzinfo is None:
+                host_expires_at = host_expires_at.replace(tzinfo=UTC)
+            values["reservation_lease_valid"] = (
+                values.get("reservation_state") == "RESERVED"
+                and isinstance(reservation_expires_at, datetime)
+                and reservation_expires_at > now
+            )
+            values["current_host_lease_valid"] = (
+                values.get("host_status") == "READY"
+                and isinstance(host_expires_at, datetime)
+                and host_expires_at > now
+            )
+            projected = public_run_host_binding(values)
+            projected["lease_expires_at"] = values.get("reservation_lease_expires_at")
+            results.append(projected)
+        return results
 
     async def list_queued_committed_for_host(
         self,
