@@ -591,6 +591,29 @@ in the completion evidence path, not scheduling. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 22 update — 2026-12-11
+
+Baseline `d4fa1a25`. Server-side profiling exonerates evidence
+collection (1–2 ms per phase, ~7 ms/attempt, tiny rows). The
+`kpi_saved` gate rejects on exactly `flow_terminal`,
+`documents_exist`, `required_document_type` — constant from
+~25 s to 900 s (440 attempts) while the run had SUCCEEDED and
+package readiness read complete. In wave21a the gate cleared
+once at ~1092 s; in wave22e/f it never cleared within widened
+budgets (driver 1700 s, poll 1500 s, thread 1600 s) — clearing
+is nondeterministic and upstream: governed flow advancement +
+required-document production takes ≥1090 s, sometimes >1600 s,
+in the disposable stack. Runner-side improvements landed:
+`kpi_saved` POSTs now gated on run SUCCEEDED via cheap GET poll
+(fail-closed on terminal failure states), retry logging captures
+failed-check names; deadline alignment applied but explicitly
+not a reliable fix. Slice remains 16/17. Remaining: flow-node
+investigation (who advances flow to terminal / creates required
+documents, and why ~18 min+), then two consecutive 17/17 passes.
+Evidence: `provenance/level_a_vertical_e2e_wave22.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

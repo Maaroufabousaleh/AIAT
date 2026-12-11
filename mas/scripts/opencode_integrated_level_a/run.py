@@ -1903,10 +1903,10 @@ EVENTS_EARLY = [
     ("decision", "human_approval"), "rr_submitted", "sprints_created",
     "infra_ready", "all_sprints_done", "retrospective_done",
 ]
-DEADLINE_SECONDS = 1300
+DEADLINE_SECONDS = 1600
 
 
-def request(method, path, payload=None, timeout=30):
+def request(method, path, payload=None, timeout=600):
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(
         BASE + path,
@@ -1927,6 +1927,9 @@ def request(method, path, payload=None, timeout=30):
             detail = None
         if isinstance(detail, dict) and isinstance(detail.get("code"), str):
             code = detail["code"][:80]
+            names = detail.get("failed_check_names")
+            if isinstance(names, list) and names:
+                code = (code + ":" + ",".join(str(n) for n in names))[:80]
         if isinstance(detail, str):
             code = detail[:80]
         return exc.code, {"__error_code__": code or ("HTTP_%d" % exc.code)}
@@ -1991,14 +1994,31 @@ else:
             halted = True
             break
     if not halted:
-        # The completion gate is authoritative: retry the governed final
-        # transition until the server accepts it (rejections do not mutate
-        # state). This lands completion as soon as settle evidence persists,
-        # before the passive driver reads final project state.
+        # Wait for the governed run to reach a terminal state (cheap GET
+        # poll), then retry the evidence-gated final transition until the
+        # server accepts it. Rejections do not mutate state; this avoids
+        # paying full completion-attempt latency on every retry tick while
+        # the run is still executing.
         saved = False
         last_code = ""
         attempts = 0
         while time.monotonic() < deadline and not saved:
+            status, payload = request(
+                "GET", "/workers/runs?project_id=" + project_id + "&limit=10"
+            )
+            run_state = ""
+            if status == 200 and isinstance(payload, list):
+                for row in payload:
+                    if isinstance(row, dict):
+                        run_state = str(row.get("state") or "").upper()
+                        if run_state:
+                            break
+            if run_state in {"FAILED", "TIMED_OUT", "CANCELLED"}:
+                last_code = "MILESTONE_RUN_" + run_state
+                break
+            if run_state != "SUCCEEDED":
+                time.sleep(1)
+                continue
             attempts += 1
             status, payload = request(
                 "POST",
@@ -2009,9 +2029,9 @@ else:
                 saved = True
                 break
             last_code = error_code(payload)
-            if attempts % 5 == 0:
+            if attempts % 10 == 0:
                 print(json.dumps({"milestone_step": {"step": "kpi_saved_retry", "status": "WAIT", "code": last_code, "attempts": attempts, "elapsed_s": round(time.monotonic() - started, 1)}}), flush=True)
-            time.sleep(0.25)
+            time.sleep(2)
         record("kpi_saved", saved, None if saved else (last_code or "MILESTONE_KPI_SAVED_FAILED"))
 
 final_state = None
@@ -2575,10 +2595,10 @@ def _run_driver(
                 "python",
                 destination,
                 "--timeout-seconds",
-                "1200",
+                "1700",
             ],
             env=env,
-            timeout=1500,
+            timeout=1900,
             check=False,
         )
     finally:
@@ -2791,6 +2811,8 @@ def run_profile(
                                 "adapter",
                                 "WorkerRunError",
                                 "WORKER_TOOL_EFFECT_UNRESOLVED",
+                                "transition_timing",
+                                "evidence_collect_timing",
                             )
                         )
                     ]

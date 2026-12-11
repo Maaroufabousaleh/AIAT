@@ -1202,7 +1202,7 @@ def _run_project_journey(
         if evidence_chain_passed and final_state not in {"COMPLETED", "ARCHIVED", "FAILED"}:
             # Bounded GET-only poll: governed completion may land moments
             # after settle evidence persists (external milestone drivers).
-            poll_deadline = min(time.monotonic() + 900, deadline)
+            poll_deadline = min(time.monotonic() + 1500, deadline)
             while final_state not in {"COMPLETED", "ARCHIVED", "FAILED"} and time.monotonic() < poll_deadline:
                 time.sleep(1)
                 _, _, final_project, _ = api.request(
