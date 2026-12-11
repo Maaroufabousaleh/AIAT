@@ -434,6 +434,28 @@ tool-service. Evidence:
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 15 update — 2026-12-11
+
+Baseline `0ac30999`. Writes 2–4 stall classified: with up to 200
+MCP tool lines retained, exactly one MCP completion exists in
+the full trace — calls 2–4 never reach the registry (excerpt
+crowding ruled out). Most likely: MCP envelope wrapping of the
+tool result breaks the fixture's `parseToolReply`
+(`JSON.parse(contentText(...))`) → `tool_failed` 409 → retry
+loop. Pytest sandbox wired in the disposable profile only:
+`Dockerfile.tool-service` gains pinned Docker CLI 27.5.1
+(checksum-pinned, inert without socket; the shipped
+`TOOL_SANDBOX_COMMAND` prerequisite was missing from the image
+— product gap closed); Level-A compose (only) sets
+`TOOL_SANDBOX_COMMAND` + socket mount + docker group on
+tool-service with an explicit deviation comment; production
+compose unchanged. Profile validator pins socket scope
+(worker-host + tool-service only). Sandbox path not yet
+exercised in situ (stall precedes pytest). Evidence:
+`provenance/level_a_vertical_e2e_wave15.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

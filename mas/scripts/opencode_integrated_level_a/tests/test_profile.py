@@ -293,7 +293,7 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.HarnessError, "local_gateway_client_key_mismatch:tool-service"):
             MODULE._assert_profile_config(config)
 
-    def test_docker_socket_is_exclusive_to_dedicated_worker_host(self) -> None:
+    def test_docker_socket_limited_to_worker_host_and_disposable_tool_service_sandbox(self) -> None:
         config = rendered_config()
         services = config["services"]
         worker_host = services["worker-host"]
@@ -311,7 +311,7 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
                     or volume.get("target") == "/var/run/docker.sock"
                 )
             ]
-            if service_name == "worker-host":
+            if service_name in {"worker-host", "tool-service"}:
                 self.assertEqual(len(socket_mounts), 1)
                 self.assertEqual(socket_mounts[0]["type"], "bind")
                 self.assertTrue(
@@ -322,6 +322,16 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
             else:
                 self.assertEqual(socket_mounts, [], service_name)
                 self.assertNotIn("/var/run/docker.sock", str(service).lower())
+        # Disposable-profile deviation: only tool-service may spawn runsc
+        # sandboxes, and only in this profile (production compose grants no
+        # socket to tool-service).
+        self.assertEqual(
+            services["tool-service"]["environment"].get("TOOL_SANDBOX_COMMAND"),
+            "aiat-sandbox-runner --json-stdin",
+        )
+        for service_name, service in services.items():
+            if service_name != "tool-service":
+                self.assertNotIn("TOOL_SANDBOX_COMMAND", service.get("environment") or {})
         self.assertEqual(services["orchestrator-api"]["environment"]["AIAT_LOCAL_HOST_QUEUE_ENABLED"], "false")
 
     def test_docker_socket_identity_accepts_only_the_selected_local_unix_socket(self) -> None:

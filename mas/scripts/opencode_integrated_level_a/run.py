@@ -509,6 +509,20 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
                 raise HarnessError("worker_host_docker_socket_group_invalid")
             if (service.get("environment") or {}).get("AIAT_LOCAL_HOST_QUEUE_ENABLED") != "true":
                 raise HarnessError("worker_host_queue_opt_in_missing")
+        elif name == "tool-service":
+            # Disposable-profile deviation: tool-service spawns runsc
+            # sandboxes for governed tools; production grants no socket.
+            tool_group_add = service.get("group_add") or []
+            if (
+                len(socket_mounts) != 1
+                or socket_mounts[0].get("type") != "bind"
+                or socket_mounts[0].get("target") != "/var/run/docker.sock"
+                or len(tool_group_add) != 1
+                or not str(tool_group_add[0]).isdigit()
+                or (service.get("environment") or {}).get("TOOL_SANDBOX_COMMAND")
+                != "aiat-sandbox-runner --json-stdin"
+            ):
+                raise HarnessError("tool_service_sandbox_authority_boundary_invalid")
         elif socket_mounts or "/var/run/docker.sock" in json.dumps(service).lower():
             raise HarnessError(f"docker_socket_mount_forbidden:{name}")
         build = service.get("build")
@@ -2558,9 +2572,17 @@ def run_profile(
                             )
                         )
                     ]
+                    # MCP tool-call lines are the primary execution trace:
+                    # retain up to 200 ahead of the general 60-line excerpt.
+                    tool_lines = [
+                        line for line in interesting if "opencode_mcp_tool" in line
+                    ][-200:]
+                    general_lines = [
+                        line for line in interesting if "opencode_mcp_tool" not in line
+                    ][-60:]
                     log_excerpt = "\n".join(
                         str(_safe_driver_result(line, set(values.values())))
-                        for line in interesting[-60:]
+                        for line in tool_lines + general_lines
                     )
                 except Exception:
                     log_excerpt = ""

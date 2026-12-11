@@ -172,6 +172,8 @@ services:
         TOOL_SERVICE_PROFILE: core
     restart: "no"
     user: "10001:10001"
+    group_add:
+      - ${AIAT_LEVEL_A_DOCKER_GID:?runner must detect the local Docker socket group}
     environment:
       MAS_ENVIRONMENT: development
       REDIS_URL: redis://toolcache_user:${AIAT_LEVEL_A_TOOLCACHE_PASSWORD:?runner must generate an ephemeral tool-cache ACL password}@redis:6379/1
@@ -189,9 +191,18 @@ services:
       AIAT_MCP_SERVERS_JSON: '{"workspace":{"transport":"stdio","command":"python","args":["-m","tool_service.mcp_workspace_server"]}}'
       AIAT_BROWSER_RUNTIME_LOCATION: operator_laptop
       LOG_LEVEL: INFO
+      # Disposable Level-A deviation: the sandbox adapter needs the Docker
+      # daemon socket inside tool-service to spawn runsc pytest sandboxes.
+      # Production compose deliberately does not grant this; socket access
+      # here is bounded by the disposable profile (grant/token checks and
+      # the 30s tool timeout still apply).
+      TOOL_SANDBOX_COMMAND: aiat-sandbox-runner --json-stdin
     volumes:
       - level_a_workspace:/workspace
       - level_a_workspace:/opencode-workspace
+      - type: bind
+        source: ${AIAT_LEVEL_A_DOCKER_SOCKET_PATH:?runner must identify the local Docker Unix socket}
+        target: /var/run/docker.sock
     depends_on:
       redis:
         condition: service_healthy

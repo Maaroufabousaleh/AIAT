@@ -4,6 +4,8 @@ FROM python:3.11-slim@sha256:90744cff8f32887f075c47d747a173ff333e9e98801667af93c
 ARG TOOL_SERVICE_PROFILE=core
 ARG OPENTOFU_VERSION=1.11.7
 ARG OPENTOFU_SHA256=2ae4434e08da9a17372c11509d11b07f1cb3730dea0bf7ff658bdb4b83b1cbab
+ARG DOCKER_CLI_VERSION=27.5.1
+ARG DOCKER_CLI_SHA256=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
 ARG MERMAID_CLI_VERSION=11.12.0
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
@@ -21,6 +23,16 @@ RUN curl -fsSLo /tmp/tofu.zip \
     && unzip /tmp/tofu.zip -d /usr/local/bin \
     && rm /tmp/tofu.zip \
     && tofu version
+
+# Docker CLI is inert without a daemon socket: deployments that enable the
+# sandbox adapter (TOOL_SANDBOX_COMMAND) must also grant socket access.
+RUN curl -fsSLo /tmp/docker-cli.tgz \
+        "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_CLI_VERSION}.tgz" \
+    && echo "${DOCKER_CLI_SHA256}  /tmp/docker-cli.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/docker-cli.tgz -C /tmp \
+    && install -m 0755 /tmp/docker/docker /usr/local/bin/docker \
+    && rm -rf /tmp/docker-cli.tgz /tmp/docker \
+    && docker --version
 
 RUN if [ "$TOOL_SERVICE_PROFILE" = "extensions" ]; then \
       PUPPETEER_SKIP_DOWNLOAD=true npm install --global \
