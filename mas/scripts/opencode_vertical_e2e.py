@@ -782,7 +782,7 @@ def _run_project_journey(
             "tool_grants": TOOL_GRANTS,
             "permission_requirements": PERMISSION_REQUIREMENTS,
             "workspace_mode": "isolated",
-            "timeout_seconds": timeout_seconds,
+            "timeout_seconds": max(30, timeout_seconds - 180),
             "budget_usd": float(MAX_RUN_BUDGET_USD),
             "dispatch_mode": "queued",
             "queue_priority": 10,
