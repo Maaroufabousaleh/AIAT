@@ -34,6 +34,7 @@ def rendered_config() -> dict[str, Any]:
             **MODULE._service_addresses("10.254.240.0/28"),
             "AIAT_LEVEL_A_SUBNET": "10.254.240.0/28",
             "AIAT_LEVEL_A_IMAGE_NAMESPACE": "aiat-level-a-123456789abc",
+            "AIAT_LEVEL_A_WORKSPACE_ROOT": str(tempdir / "workspace"),
             "AIAT_LEVEL_A_DOCKER_GID": "10001",
             "AIAT_LEVEL_A_LITELLM_IMAGE": MODULE.LITELLM_IMAGE,
             "AIAT_LEVEL_A_DB_PASSWORD": "test-db-password",
@@ -328,6 +329,11 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
         self.assertEqual(
             services["tool-service"]["environment"].get("TOOL_SANDBOX_COMMAND"),
             "aiat-sandbox-runner --json-stdin",
+        )
+        self.assertTrue(
+            str(services["tool-service"]["environment"].get("AIAT_SANDBOX_IMAGE", "")).endswith(
+                "/tool-service:local"
+            )
         )
         for service_name, service in services.items():
             if service_name != "tool-service":
