@@ -478,6 +478,35 @@ external-host path. Next gate: name the exact denial
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 17 update — 2026-12-11
+
+Baseline `51fad3bb`. Effect-completion chain fixed layer by
+layer (each named by evidence, claim gate exonerated throughout
+— `validate_worker_run_claim` passed in every wave):
+(1) tool-service `usage.py` raw SQL reused `$3` in effect
+completion UPDATE (`AmbiguousParameterError`) — `completed_at`
+now bound from Python; storage.py SQLAlchemy updates got
+distinct bindparam names (same defect class, hardening).
+(2) Settled-row readback compared `response_json` by exact
+representation — after jsonb round-trip the durable value is a
+string where the handler dumped a dict; bridge now uses
+`_canonical_json` semantic equality (corrupt-field tests still
+reject). (3) Sandbox image unset in disposable profile (exit
+125) — Level-A compose sets `AIAT_SANDBOX_IMAGE` to the
+runner-built tool-service image. (4) Sandbox bind mount used a
+container path the host daemon cannot resolve (exit 125) —
+`sandbox_runner` now mounts `type=volume` +
+`volume-subpath=<run-id>` (fail-closed translation, verified vs
+daemon 29.8). **Wave17l: writes 1–4 + pytest executed in the
+runsc sandbox (5/5 effects, `TOOL_EFFECT_PERSISTED` PASS,
+pytest certification PASSED in situ).** Remaining gate:
+settlement FAILED fast after pytest acceptance (cause unnamed
+in excerpt — adapter final-turn or settle-path downgrade);
+FILE_GENERATED/ARTIFACT/EVIDENCE cascades downstream. Evidence:
+`provenance/level_a_vertical_e2e_wave17.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit

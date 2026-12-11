@@ -207,6 +207,11 @@ async def test_storage_completion_locks_current_run_claim_before_settlement() ->
     assert "worker_tool_effects.run_id" in completion_sql
     assert "worker_tool_effects.state" in completion_sql
     assert "IN_FLIGHT" in completion_query.compile(dialect=postgresql.dialect()).params.values()
+    # Regression: the WHERE state bind must not reuse the VALUES "state" bind
+    # name; asyncpg raises AmbiguousParameterError on the duplicate name.
+    completion_params = completion_query.compile(dialect=postgresql.dialect()).params
+    assert completion_params["effect_in_flight_state"] == "IN_FLIGHT"
+    assert completion_params["state"] == "COMPLETED"
 
 
 @pytest.mark.asyncio

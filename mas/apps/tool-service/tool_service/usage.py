@@ -264,7 +264,7 @@ class WorkerToolEffectRepository:
                     SET state = $3,
                         response_json = $4::jsonb,
                         updated_at = $5,
-                        completed_at = CASE WHEN $3 = 'COMPLETED' THEN $5 ELSE NULL END
+                        completed_at = $6
                     WHERE id = $1 AND run_id = $2 AND state = 'IN_FLIGHT'
                     RETURNING id, run_id, request_id, idempotency_key, tool_name,
                               request_sha256, state, response_json
@@ -274,6 +274,7 @@ class WorkerToolEffectRepository:
                 normalized_state,
                 json.dumps(response_json, separators=(",", ":")),
                 now,
+                now if normalized_state == "COMPLETED" else None,
             )
         return dict(row) if row is not None else None
 

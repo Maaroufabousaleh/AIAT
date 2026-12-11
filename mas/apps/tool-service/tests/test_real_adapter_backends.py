@@ -119,6 +119,44 @@ def test_sandbox_runner_scrubs_service_environment_and_can_mount_read_only(tmp_p
     assert any(value.endswith(",readonly") for value in command)
 
 
+def test_sandbox_runner_mounts_workspace_volume_subpath(tmp_path, monkeypatch):
+    captured = {}
+
+    class CompletedProcess:
+        def wait(self, timeout=None):
+            return 0
+
+    container_root = tmp_path / "container-workspace"
+    run_root = container_root / "run-1"
+    run_root.mkdir(parents=True)
+    monkeypatch.setenv("TOOL_WORKSPACE_ROOT", str(container_root))
+    monkeypatch.setenv("AIAT_SANDBOX_WORKSPACE_VOLUME", "aiat-level-a-test_level_a_workspace")
+    monkeypatch.setattr("tool_service.sandbox_runner.shutil.which", lambda _name: "/usr/bin/docker")
+    monkeypatch.setattr(
+        "tool_service.sandbox_runner._runtime_probe",
+        lambda *_args: (True, ""),
+    )
+    monkeypatch.setattr(
+        "tool_service.sandbox_runner.subprocess.Popen",
+        lambda command, **_kwargs: captured.setdefault("command", command) and CompletedProcess(),
+    )
+
+    result = execute_sandbox(
+        {
+            "argv": ["python", "-m", "pytest", "-q"],
+            "workspace_root": str(run_root),
+            "cwd": ".",
+            "profile": "gvisor",
+            "network_mode": "egress-deny-all",
+        }
+    )
+
+    assert result["available"] is True
+    mount = next(value for value in captured["command"] if value.startswith("type=volume"))
+    assert "src=aiat-level-a-test_level_a_workspace" in mount
+    assert "volume-subpath=run-1" in mount
+
+
 @pytest.mark.parametrize(
     ("probe_error", "reason"),
     [

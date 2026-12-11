@@ -197,6 +197,10 @@ services:
       # here is bounded by the disposable profile (grant/token checks and
       # the 30s tool timeout still apply).
       TOOL_SANDBOX_COMMAND: aiat-sandbox-runner --json-stdin
+      # Sandbox containers must use the runner-built tool-service image; the
+      # runner's default mas/tool-service:latest does not exist on this daemon.
+      AIAT_SANDBOX_IMAGE: ${AIAT_LEVEL_A_IMAGE_NAMESPACE:?runner must generate a unique disposable image namespace}/tool-service:local
+      AIAT_SANDBOX_WORKSPACE_VOLUME: ${AIAT_LEVEL_A_IMAGE_NAMESPACE:?runner must generate a unique disposable image namespace}_level_a_workspace
     volumes:
       - level_a_workspace:/workspace
       - level_a_workspace:/opencode-workspace

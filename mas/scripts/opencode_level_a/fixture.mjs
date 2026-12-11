@@ -250,6 +250,11 @@ function operationForRequest(normalized) {
         `FIXTURE_SHAPE ${JSON.stringify({
           kind: "reply_mismatch",
           operation_id: operation.id,
+          certification_status: typeof result.certification_status === "string" ? result.certification_status : null,
+          exit_code: Number.isInteger(result.exit_code) ? result.exit_code : null,
+          passed: Number.isInteger(result.passed) ? result.passed : null,
+          failed: Number.isInteger(result.failed) ? result.failed : null,
+          reason: typeof result.reason === "string" ? result.reason.slice(0, 48) : null,
           valid: reply?.valid ?? false,
           success: reply?.success ?? false,
           tool_name_match: reply?.response?.tool_name === operation.toolName,
@@ -258,8 +263,10 @@ function operationForRequest(normalized) {
             operation.toolName === "opencode.workspace_write"
               ? result.bytes_written === Buffer.byteLength(operation.arguments.content)
               : null,
-          certification_status: typeof result.certification_status === "string" ? result.certification_status : null,
-          exit_code: Number.isInteger(result.exit_code) ? result.exit_code : null,
+          error_code:
+            typeof reply?.response?.error_code === "string"
+              ? reply.response.error_code.slice(0, 48)
+              : null,
         })}`,
       );
       return { kind: "tool_failed" };

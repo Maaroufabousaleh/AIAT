@@ -39,6 +39,28 @@ _MAX_MCP_REQUEST_ID_LENGTH = 256
 logger = logging.getLogger(__name__)
 
 
+def _canonical_json(value: Any) -> Any:
+    """Normalize a persisted JSON value for semantic equality comparison.
+
+    The durable row may return ``response_json`` as a JSON string or with
+    numeric representation differences introduced by Postgres ``jsonb``
+    (for example ``53`` vs ``53.0``); both denote the same JSON value.
+    """
+
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return value
+    if isinstance(value, dict):
+        return {key: _canonical_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_canonical_json(item) for item in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
 def create_opencode_mcp_app(parent: FastAPI):
     """Build the authenticated ASGI MCP app mounted below ``/opencode``."""
     server = FastMCP(
@@ -355,7 +377,11 @@ def create_opencode_mcp_app(parent: FastAPI):
                 state=outcome_state,
                 response_json=response_json,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "opencode_mcp_tool_complete_exception",
+                extra={"tool_name": tool_name, "error_code": type(exc).__name__},
+            )
             settled = None
         if (
             not isinstance(settled, dict)
@@ -365,8 +391,37 @@ def create_opencode_mcp_app(parent: FastAPI):
             or settled.get("tool_name") != tool_name
             or settled.get("request_sha256") != request_sha256
             or str(settled.get("state") or "").upper() != outcome_state
-            or settled.get("response_json") != response_json
+            or _canonical_json(settled.get("response_json")) != _canonical_json(response_json)
         ):
+            _mismatch = "settled_not_dict"
+            if isinstance(settled, dict):
+                if str(settled.get("id") or "") != str(effect.get("id") or ""):
+                    _mismatch = "id"
+                elif str(settled.get("run_id") or "") != str(grant.run_id):
+                    _mismatch = "run_id"
+                elif settled.get("idempotency_key") != str(request_id):
+                    _mismatch = "idempotency_key"
+                elif settled.get("tool_name") != tool_name:
+                    _mismatch = "tool_name"
+                elif settled.get("request_sha256") != request_sha256:
+                    _mismatch = "request_sha256"
+                elif str(settled.get("state") or "").upper() != outcome_state:
+                    _mismatch = "state"
+                elif _canonical_json(settled.get("response_json")) != _canonical_json(response_json):
+                    _mismatch = "response_json"
+                else:
+                    _mismatch = "unknown"
+            logger.warning(
+                "opencode_mcp_tool_completion_unavailable",
+                extra={
+                    "tool_name": tool_name,
+                    "settled_none": settled is None,
+                    "mismatch": _mismatch,
+                    "resp_type": type(
+                        settled.get("response_json") if isinstance(settled, dict) else None
+                    ).__name__,
+                },
+            )
             return _error_response(
                 tool_name,
                 grant.run_id,

@@ -377,6 +377,33 @@ async def test_completion_readback_must_match_reserved_effect(
 
 
 @pytest.mark.asyncio
+async def test_completion_readback_accepts_json_string_response_json() -> None:
+    class StringResponseLedger(_EffectLedger):
+        async def complete_worker_tool_effect(
+            self, *args: Any, **values: Any
+        ) -> dict[str, Any] | None:
+            settled = await super().complete_worker_tool_effect(*args, **values)
+            if settled is not None and values.get("state") == "COMPLETED":
+                settled = {**settled, "response_json": json.dumps(settled["response_json"])}
+            return settled
+
+    parent, registry, base_ledger, _, token = _parent()
+    assert base_ledger is not None
+    ledger = StringResponseLedger(
+        claim_owner=base_ledger.claim_owner,
+        attempt_count=base_ledger.attempt_count,
+    )
+    parent.state.worker_tool_effects = ledger
+    registry.ledger = ledger
+
+    async with _open_mcp_client(parent, token) as client:
+        result = await _call_tool(client, request_id="string-response-readback")
+
+    assert result["success"] is True
+    assert len(registry.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_completed_same_request_replays_without_second_registry_dispatch() -> None:
     parent, registry, ledger, _, token = _parent()
     assert ledger is not None

@@ -133,7 +133,34 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
 
     image = os.getenv("AIAT_SANDBOX_IMAGE", "mas/tool-service:latest")
     container_name = f"aiat-sandbox-{uuid4().hex[:12]}"
-    mount = f"type=bind,src={root},dst=/workspace"
+    # The Docker daemon resolves bind sources on the host, where the caller
+    # container's workspace path does not exist. When the workspace is a
+    # named volume, mount that volume with a subpath instead; fail closed
+    # if the run root is outside the container workspace root.
+    workspace_volume = os.getenv("AIAT_SANDBOX_WORKSPACE_VOLUME", "").strip()
+    if workspace_volume:
+        subpath = None
+        for _env_name in ("TOOL_WORKSPACE_ROOT", "OPENCODE_WORKSPACE_ROOT"):
+            _candidate = os.getenv(_env_name, "").strip()
+            if not _candidate:
+                continue
+            try:
+                subpath = root.relative_to(Path(_candidate).resolve()).as_posix() or "."
+                break
+            except (OSError, RuntimeError, ValueError):
+                continue
+        if subpath is None:
+            return {
+                "available": False,
+                "configured": True,
+                "reason": f"{runtime_name}_workspace_volume_mapping_invalid",
+                "sandbox_profile": sandbox_class,
+                "sandbox_class": sandbox_class,
+                "sandbox_runtime": runtime_name,
+            }
+        mount = f"type=volume,src={workspace_volume},dst=/workspace,volume-subpath={subpath}"
+    else:
+        mount = f"type=bind,src={root},dst=/workspace"
     if workspace_read_only:
         mount += ",readonly"
     command = [

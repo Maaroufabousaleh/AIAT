@@ -479,6 +479,11 @@ async def test_completion_updates_only_an_in_flight_row() -> None:
         inputs["run_id"],
         "COMPLETED",
     )
+    # Regression: completed_at is bound from Python ($6); reusing $3 in a
+    # CASE WHEN made Postgres raise AmbiguousParameterError at runtime.
+    assert "completed_at = $6" in update_query
+    assert "CASE WHEN $3" not in update_query
+    assert completion_calls[1][1][5] == completion_calls[1][1][4]
 
 
 @pytest.mark.asyncio

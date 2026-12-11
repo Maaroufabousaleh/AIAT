@@ -13379,7 +13379,10 @@ class AgentStorage:
                         t.worker_runs.c.id == run_id,
                         t.worker_runs.c.claim_owner == owner,
                         t.worker_runs.c.attempt_count == attempt_count,
-                        t.worker_runs.c.lease_expires_at > now,
+                        # Distinct bind name: VALUES binds lease_expires_at to
+                        # the renewed expiry below.
+                        t.worker_runs.c.lease_expires_at
+                        > sa.bindparam("heartbeat_lease_now", value=now),
                         t.worker_runs.c.state.notin_(TERMINAL_WORKER_RUN_STATES),
                     )
                 )
@@ -13875,10 +13878,16 @@ class AgentStorage:
                 .where(
                     sa.and_(
                         t.worker_runs.c.id == run_id,
-                        t.worker_runs.c.state == from_state,
-                        t.worker_runs.c.claim_owner == claim_owner,
+                        # Distinct bind names: VALUES binds these column names
+                        # to new values; reusing them here makes asyncpg
+                        # raise AmbiguousParameterError.
+                        t.worker_runs.c.state
+                        == sa.bindparam("settle_from_state", value=from_state),
+                        t.worker_runs.c.claim_owner
+                        == sa.bindparam("settle_claim_owner", value=claim_owner),
                         t.worker_runs.c.attempt_count == attempt_count,
-                        t.worker_runs.c.lease_expires_at > now,
+                        t.worker_runs.c.lease_expires_at
+                        > sa.bindparam("settle_lease_now", value=now),
                         t.worker_runs.c.cancel_requested_at.is_(None),
                     )
                 )
@@ -14476,6 +14485,10 @@ class AgentStorage:
         if normalized_state == "COMPLETED" and (
             not isinstance(claim_owner, str) or not claim_owner.strip() or attempt_count < 1
         ):
+            logger.warning(
+                "worker_tool_effect_complete_none",
+                extra={"reason": "claim_owner_invalid", "state": normalized_state},
+            )
             return None
         if normalized_state == "AMBIGUOUS" and response_json.get("success") is True:
             return None
@@ -14496,6 +14509,18 @@ class AgentStorage:
                     now=now,
                     reject_cancel_requested=True,
                 ):
+                    logger.warning(
+                        "worker_tool_effect_complete_none",
+                        extra={
+                            "reason": "claim_mismatch",
+                            "state": normalized_state,
+                            "run_state": str((worker_run or {}).get("state") or "MISSING"),
+                            "owner_present": bool((worker_run or {}).get("claim_owner")),
+                            "attempt_count": int((worker_run or {}).get("attempt_count") or 0),
+                            "lease_expires_at_present": (worker_run or {}).get("lease_expires_at") is not None,
+                            "cancel_requested": (worker_run or {}).get("cancel_requested_at") is not None,
+                        },
+                    )
                     return None
             else:
                 now = datetime.now(tz=UTC)
@@ -14505,7 +14530,11 @@ class AgentStorage:
                     sa.and_(
                         t.worker_tool_effects.c.id == effect_id,
                         t.worker_tool_effects.c.run_id == run_id,
-                        t.worker_tool_effects.c.state == "IN_FLIGHT",
+                        # Distinct bind name: VALUES binds "state" to the new
+                        # state; reusing the column name here makes asyncpg
+                        # raise AmbiguousParameterError.
+                        t.worker_tool_effects.c.state
+                        == sa.bindparam("effect_in_flight_state", value="IN_FLIGHT"),
                     )
                 )
                 .values(
@@ -14517,7 +14546,13 @@ class AgentStorage:
                 .returning(t.worker_tool_effects)
             )
             row = result.mappings().first()
-        return dict(row) if row else None
+        if row is None:
+            logger.warning(
+                "worker_tool_effect_complete_none",
+                extra={"reason": "update_no_rows", "state": normalized_state},
+            )
+            return None
+        return dict(row)
 
     async def append_worker_event(self, *, run_id: UUID, sequence: int, event_type: str, event: dict[str, Any], event_sha256: str, max_event_count: int | None = None) -> dict[str, Any]:
         values = {"id": uuid4(), "run_id": run_id, "sequence": sequence, "event_type": event_type, "event_json": event, "event_sha256": event_sha256}
