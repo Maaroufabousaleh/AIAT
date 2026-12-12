@@ -727,6 +727,9 @@ services:
     build:
       context: ${MAS_BUILD_CONTEXT:-../..}
       dockerfile: infra/docker/Dockerfile.dashboard
+    # Fixed name: only one dashboard container may exist, so recreates must
+    # be serialized (parallel recreates race on this name). See
+    # README.compose-runbook.md ("Dashboard recreate").
     container_name: mas-dashboard
     restart: unless-stopped
     env_file:
