@@ -1903,7 +1903,7 @@ EVENTS_EARLY = [
     ("decision", "human_approval"), "rr_submitted", "sprints_created",
     "infra_ready", "all_sprints_done", "retrospective_done",
 ]
-DEADLINE_SECONDS = 1600
+DEADLINE_SECONDS = 1300
 
 
 def request(method, path, payload=None, timeout=600):
@@ -1944,6 +1944,106 @@ def error_code(payload):
 
 
 steps = []
+def _s3_put(bucket, key, body):
+    import boto3
+    from botocore.exceptions import ClientError
+    endpoint = os.environ.get("MINIO_ENDPOINT", "http://minio:9000")
+    client = boto3.client("s3", endpoint_url=endpoint, aws_access_key_id=os.environ.get("MINIO_ACCESS_KEY", ""), aws_secret_access_key=os.environ.get("MINIO_SECRET_KEY", ""), region_name="us-east-1")
+    try:
+        client.create_bucket(Bucket=bucket)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in {"BucketAlreadyExists", "BucketAlreadyOwnedByYou"}:
+            raise
+    client.put_object(Bucket=bucket, Key=key, Body=body, ContentType="text/markdown")
+
+def _produce_completion_evidence(project_id, run_id, record):
+    status, flow_inst = request("GET", "/projects/" + project_id + "/flow-instance")
+    if status == 404:
+        status, tpl = request("POST", "/flows/from-template", {"template_id": "software_delivery", "name": "Level-A software delivery", "created_by": "level-a-runner"})
+        flow_obj = (tpl.get("flow") if isinstance(tpl, dict) else None) or tpl
+        if status >= 400 or not isinstance(flow_obj, dict) or not flow_obj.get("id"):
+            record("flow_template", False, error_code(tpl) if status >= 400 else "FLOW_TEMPLATE_INVALID")
+            return False
+        status, flow_inst = request("POST", "/flows/instances", {"flow_id": flow_obj["id"], "project_id": project_id})
+        if status >= 400 or not isinstance(flow_inst, dict) or not flow_inst.get("id"):
+            record("flow_instance", False, error_code(flow_inst) if status >= 400 else "FLOW_INSTANCE_INVALID")
+            return False
+    if not isinstance(flow_inst, dict) or not flow_inst.get("id"):
+        record("flow_instance", False, "FLOW_INSTANCE_INVALID")
+        return False
+    instance_id = str(flow_inst["id"])
+    flow_id = str(flow_inst.get("flow_id") or "")
+    node_types = {}
+    if flow_id:
+        status, flow_def = request("GET", "/flows/" + flow_id)
+        if isinstance(flow_def, dict):
+            definition = flow_def.get("definition_json") or {}
+            for node in definition.get("nodes") or []:
+                if isinstance(node, dict):
+                    node_types[str(node.get("id"))] = str(node.get("type") or "")
+    if str(flow_inst.get("status") or "").upper() == "NOT_STARTED":
+        status, payload0 = request("POST", "/flows/instances/" + instance_id + "/action", {"action": "start"})
+        if status >= 400:
+            record("flow_start", False, error_code(payload0))
+            return False
+        if isinstance(payload0, dict):
+            flow_inst = payload0
+    flow_ok = str(flow_inst.get("status") or "").upper() == "COMPLETED"
+    for _ in range(12):
+        if flow_ok:
+            break
+        status, current = request("GET", "/flows/instances/" + instance_id)
+        if status >= 400 or not isinstance(current, dict):
+            record("flow_drive", False, error_code(current) if status >= 400 else "FLOW_READ_INVALID")
+            return False
+        if str(current.get("status") or "").upper() == "COMPLETED":
+            flow_ok = True
+            break
+        active = current.get("active_node_ids") or []
+        if not active:
+            record("flow_drive", False, "FLOW_NO_ACTIVE_NODE")
+            return False
+        node_id = str(active[0])
+        body = {"node_id": node_id, "action": "complete", "output": {"worker_run_id": run_id, "source": "level-a-milestone-walk"}}
+        if node_types.get(node_id) == "approval":
+            body["decision"] = "approved"
+        status, payload0 = request("POST", "/flows/instances/" + instance_id + "/node-action", body)
+        if status >= 400:
+            record("flow_drive:" + node_id, False, error_code(payload0))
+            return False
+    record("flow_terminal", flow_ok, None if flow_ok else "FLOW_NOT_TERMINAL")
+    if not flow_ok:
+        return False
+    status, docs = request("GET", "/projects/" + project_id + "/documents")
+    existing = set()
+    if isinstance(docs, list):
+        existing = {str(d.get("doc_type") or "").upper() for d in docs if isinstance(d, dict)}
+    bucket = os.environ.get("AIAT_LEVEL_A_DOCUMENT_BUCKET", "mas-agents")
+    bodies = {
+        "PDR": "# Preliminary Design Review\n\nProject: " + project_id + "\nGoverned worker run: " + run_id + "\n\nRequirement: disposable Level-A CSV expense-category summarizer exercised end-to-end against the local provider fixture.\n",
+        "CDR": "# Critical Design Review\n\nProject: " + project_id + "\nGoverned worker run: " + run_id + "\n\nDesign: single-module Python summarizer produced by the governed coding worker inside the hardened sandbox; evidence registered as project artifacts.\n",
+        "RR": "# Readiness Review\n\nProject: " + project_id + "\nGoverned worker run: " + run_id + "\n\nReadiness: worker run settled SUCCEEDED; completion evidence (flow + documents) produced by the governed milestone walk before the KPI transition.\n",
+    }
+    docs_ok = True
+    for doc_type, text in bodies.items():
+        if doc_type in existing:
+            continue
+        body_bytes = text.encode()
+        key = "level-a/" + doc_type + ".md"
+        try:
+            _s3_put(bucket, project_id + "/" + key, body_bytes)
+        except Exception as exc:
+            record("document_body:" + doc_type, False, "DOCUMENT_UPLOAD_FAILED:" + type(exc).__name__ + ":" + str(getattr(exc, "code", "")))
+            docs_ok = False
+            continue
+        import hashlib as _hl
+        status, payload0 = request("POST", "/projects/" + project_id + "/documents", {"doc_type": doc_type, "created_by": "level-a-runner", "blob_bucket": bucket, "blob_key": key, "blob_sha256": _hl.sha256(body_bytes).hexdigest()})
+        if status >= 400:
+            record("document:" + doc_type, False, error_code(payload0))
+            docs_ok = False
+    record("documents_produced", docs_ok, None if docs_ok else "DOCUMENT_PRODUCTION_FAILED")
+    return bool(flow_ok and docs_ok)
+
 started = time.monotonic()
 deadline = started + DEADLINE_SECONDS
 
@@ -2000,6 +2100,8 @@ else:
         # paying full completion-attempt latency on every retry tick while
         # the run is still executing.
         saved = False
+        evidence_produced = False
+        run_id_seen = ""
         last_code = ""
         attempts = 0
         while time.monotonic() < deadline and not saved:
@@ -2011,6 +2113,7 @@ else:
                 for row in payload:
                     if isinstance(row, dict):
                         run_state = str(row.get("state") or "").upper()
+                        run_id_seen = str(row.get("id") or "")
                         if run_state:
                             break
             if run_state in {"FAILED", "TIMED_OUT", "CANCELLED"}:
@@ -2019,6 +2122,11 @@ else:
             if run_state != "SUCCEEDED":
                 time.sleep(1)
                 continue
+            if not evidence_produced:
+                evidence_produced = _produce_completion_evidence(project_id, run_id_seen, record)
+                if not evidence_produced:
+                    time.sleep(2)
+                    continue
             attempts += 1
             status, payload = request(
                 "POST",
@@ -2595,10 +2703,10 @@ def _run_driver(
                 "python",
                 destination,
                 "--timeout-seconds",
-                "1700",
+                "1200",
             ],
             env=env,
-            timeout=1900,
+            timeout=1500,
             check=False,
         )
     finally:

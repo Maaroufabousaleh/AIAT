@@ -654,6 +654,7 @@ def _run_project_journey(
             else "Disposable local integration task: create a CSV expense category-total module, test, sample, and README."
         ),
         "start_immediately": False,
+        "workspace": {"mode": "init", "branch": "main"},
         "idempotency_key": project_key,
         "config": {
             "integration_profile": "deterministic-file-worker-level-a"
@@ -1202,7 +1203,7 @@ def _run_project_journey(
         if evidence_chain_passed and final_state not in {"COMPLETED", "ARCHIVED", "FAILED"}:
             # Bounded GET-only poll: governed completion may land moments
             # after settle evidence persists (external milestone drivers).
-            poll_deadline = min(time.monotonic() + 1500, deadline)
+            poll_deadline = min(time.monotonic() + 900, deadline)
             while final_state not in {"COMPLETED", "ARCHIVED", "FAILED"} and time.monotonic() < poll_deadline:
                 time.sleep(1)
                 _, _, final_project, _ = api.request(
@@ -1213,15 +1214,18 @@ def _run_project_journey(
                     if isinstance(final_project, dict)
                     else "UNKNOWN"
                 )
-            if final_state == "COMPLETED":
-                _, _, evidence_package, _ = api.request(
-                    "GET", f"/projects/{urllib.parse.quote(project_id)}/evidence/package"
-                )
-                _, evidence_policy_reason, evidence_policy_summary = _project_evidence_readiness(
-                    evidence_package,
-                    project_id=project_id,
-                    artifact_ids=verified_artifact_ids,
-                )
+        if final_state == "COMPLETED":
+            # The package fetched at EVIDENCE_AVAILABLE predates governed
+            # completion evidence (flow/documents/repository) produced by
+            # the milestone walk; always re-read it once completed.
+            _, _, evidence_package, _ = api.request(
+                "GET", f"/projects/{urllib.parse.quote(project_id)}/evidence/package"
+            )
+            _, evidence_policy_reason, evidence_policy_summary = _project_evidence_readiness(
+                evidence_package,
+                project_id=project_id,
+                artifact_ids=verified_artifact_ids,
+            )
         policy_ready, _, _ = _project_evidence_readiness(
             evidence_package,
             project_id=project_id,

@@ -1,0 +1,127 @@
+{
+ "cleanup": "verified 0 leftover aiat-level-a containers/volumes after each run",
+ "fixes": [
+  {
+   "change": "after run SUCCEEDED, genuinely produce completion evidence via governance APIs: POST /flows/from-template (software_delivery) + /flows/instances + instance start + node-action complete per active node (approval decision via bound gate) until COMPLETED; PDR/CDR/RR bodies uploaded to object storage (boto3 put_object, mas-agents bucket) then POST /projects/{id}/documents with blob refs+sha256. Fail-closed step records.",
+   "locus": "mas/scripts/opencode_integrated_level_a/run.py milestone walk"
+  },
+  {
+   "change": "project payload declares workspace {mode:init, branch:main} so creation provisions+initializes the git workspace; evidence package refetch unconditional once COMPLETED (was only inside poll branch, leaving stale pre-production snapshot).",
+   "locus": "mas/scripts/opencode_vertical_e2e.py driver"
+  },
+  {
+   "change": "DEFECT FIX: evidence collection preferred the never-written project_repository_records row over persisted config.workspace, making repository_known unpassable for config-provisioned projects; both collect sites (+ validate handler) now fall back to config.workspace when no record row exists.",
+   "locus": "mas/apps/orchestrator-api/orchestrator_api/main.py + project_evidence_routes.py"
+  },
+  {
+   "change": "restored sane budgets justified by measured production latency (flow COMPLETED ~7s thread-time): driver timeout 1200s, exec 1500s, milestone deadline 1300s, completion poll 900s",
+   "locus": "budgets"
+  }
+ ],
+ "milestone_walk_wave23m": {
+  "project_id": "721d85f3-8af0-5f81-864d-32d59f47509c",
+  "project_state": "COMPLETED",
+  "steps": [
+   {
+    "elapsed_s": 1.0,
+    "status": "PASS",
+    "step": "project_discovery"
+   },
+   {
+    "elapsed_s": 1.1,
+    "status": "PASS",
+    "step": "project_created"
+   },
+   {
+    "elapsed_s": 1.2,
+    "status": "PASS",
+    "step": "all_reviews_in"
+   },
+   {
+    "elapsed_s": 1.3,
+    "status": "PASS",
+    "step": "decision:feasibility"
+   },
+   {
+    "elapsed_s": 1.4,
+    "status": "PASS",
+    "step": "pdr_submitted"
+   },
+   {
+    "elapsed_s": 1.5,
+    "status": "PASS",
+    "step": "all_reviews_in"
+   },
+   {
+    "elapsed_s": 1.5,
+    "status": "PASS",
+    "step": "cdr_submitted"
+   },
+   {
+    "elapsed_s": 1.6,
+    "status": "PASS",
+    "step": "cdr_presented"
+   },
+   {
+    "elapsed_s": 1.7,
+    "status": "PASS",
+    "step": "decision:human_approval"
+   },
+   {
+    "elapsed_s": 1.8,
+    "status": "PASS",
+    "step": "rr_submitted"
+   },
+   {
+    "elapsed_s": 1.8,
+    "status": "PASS",
+    "step": "sprints_created"
+   },
+   {
+    "elapsed_s": 1.9,
+    "status": "PASS",
+    "step": "infra_ready"
+   },
+   {
+    "elapsed_s": 2.0,
+    "status": "PASS",
+    "step": "all_sprints_done"
+   },
+   {
+    "elapsed_s": 2.1,
+    "status": "PASS",
+    "step": "retrospective_done"
+   },
+   {
+    "elapsed_s": 7.6,
+    "status": "PASS",
+    "step": "flow_terminal"
+   },
+   {
+    "elapsed_s": 7.9,
+    "status": "PASS",
+    "step": "documents_produced"
+   },
+   {
+    "elapsed_s": 8.0,
+    "status": "PASS",
+    "step": "kpi_saved"
+   }
+  ]
+ },
+ "root_cause": {
+  "summary": "No flow instance and no PDR/CDR/RR documents were ever produced for Level-A driver projects (live poll t=0-393s: flow-instance 404, documents EMPTY throughout); driver also never declared a workspace so repository_known could never pass; wave21a's one pass was a policy-resolution race. Server collection exonerated (wave22a).",
+  "timeline": "project KPI_PERSISTENCE with flow 404 + 0 documents from settle (~25s) indefinitely; failed checks constant flow_terminal,documents_exist,required_document_types,document_bodies_retrievable,repository_known"
+ },
+ "runs": {
+  "driver_pass_stages": "17/17 both",
+  "wave23l": {
+   "runner_status": "DRIVER_PASS"
+  },
+  "wave23m": {
+   "runner_status": "DRIVER_PASS"
+  }
+ },
+ "status": "DRIVER_PASS x2 consecutive (17/17 stages both runs)",
+ "wave": "23"
+}

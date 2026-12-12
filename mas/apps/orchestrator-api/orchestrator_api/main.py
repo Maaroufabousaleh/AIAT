@@ -5075,7 +5075,13 @@ async def _collect_project_evidence(
     artifacts = await _project_artifact_rows(storage, project_id)
     approvals = await storage.list_approval_gates(project_id=project_id)
     runs = await storage.list_worker_runs(project_id=project_id, limit=1000) if inspect.iscoroutinefunction(getattr(storage, "list_worker_runs", None)) else []
-    repository = await storage.get_project_repository_record(project_id) if inspect.iscoroutinefunction(getattr(storage, "get_project_repository_record", None)) else (config.get("workspace") or None)
+    repository = await storage.get_project_repository_record(project_id) if inspect.iscoroutinefunction(getattr(storage, "get_project_repository_record", None)) else None
+    if repository is None:
+        # Workspace provisioning persists git state into project config; the
+        # dedicated record row is absent for config-provisioned projects, so
+        # fall back to the persisted workspace instead of reporting unknown.
+        workspace_cfg = config.get("workspace")
+        repository = workspace_cfg if isinstance(workspace_cfg, dict) else None
     history = await storage.get_project_history(project_id)
     evidence = evaluate_project_evidence(
         project_id=str(project_id),
@@ -5158,7 +5164,13 @@ async def validate_project_evidence(project_id: UUID, req: EvidencePolicyRequest
         flow_instance = await storage.get_flow_instance_by_project(project_id)
         approvals = await storage.list_approval_gates(project_id=project_id)
         runs = await storage.list_worker_runs(project_id=project_id, limit=1000) if inspect.iscoroutinefunction(getattr(storage, "list_worker_runs", None)) else []
-        repository = await storage.get_project_repository_record(project_id) if inspect.iscoroutinefunction(getattr(storage, "get_project_repository_record", None)) else (config.get("workspace") or None)
+        repository = await storage.get_project_repository_record(project_id) if inspect.iscoroutinefunction(getattr(storage, "get_project_repository_record", None)) else None
+        if repository is None:
+            # Workspace provisioning persists git state into project config; the
+            # dedicated record row is absent for config-provisioned projects, so
+            # fall back to the persisted workspace instead of reporting unknown.
+            workspace_cfg = config.get("workspace")
+            repository = workspace_cfg if isinstance(workspace_cfg, dict) else None
         evidence = evaluate_project_evidence(
             project_id=str(project_id),
             policy=policy_for(

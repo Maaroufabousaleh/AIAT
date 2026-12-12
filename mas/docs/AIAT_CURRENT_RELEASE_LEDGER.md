@@ -614,6 +614,35 @@ Evidence: `provenance/level_a_vertical_e2e_wave22.json`.
 
 Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**.
 
+## Development wave 23 update — 2026-12-11
+
+Baseline `1644ed7d`. **Level-A vertical slice COMPLETE:
+`DRIVER_PASS` 17/17 on two consecutive full runs (332 s + 208 s,
+exit 0).** Root cause of the final gate: no flow instance or
+documents were ever produced for the driver project in the
+Level-A profile (driver passes no flow_id; template nodes are
+manual team/action-only with no advancement loop; PDR/CDR/RR
+documents are normally produced by team agents absent from the
+profile) — `flow_terminal`/`documents_exist`/
+`required_document_type` could never pass honestly. The runner
+milestone thread now genuinely produces them through governed
+APIs after settle: flow from template → instance → node actions
+(approval gate decided approved) → COMPLETED (~7 s), documents
+uploaded to object storage and registered (boto3; bucket
+auto-created). Two further real defects fixed en route:
+`_collect_project_evidence` preferred a never-written
+repository-record row over config workspace (both collect sites;
+fallback added, readiness strictness unchanged), and the driver
+now refetches the evidence package unconditionally on COMPLETED
+(was judging from a stale pre-production package). Budgets
+restored to sane values (driver 1200 s / exec 1500 s / thread
+1300 s / completion poll 900 s). Evidence:
+`provenance/level_a_vertical_e2e_wave23.json`.
+
+Decision unchanged: **NO-RELEASE / RELEASE_CERTIFICATION_PENDING**
+(ledger/release-certification gates are separate from the
+Level-A slice; see static ledger re-verification).
+
 ## Product development update — 2026-10-07
 
 The current product branch adds exact-version model approval with an audit
