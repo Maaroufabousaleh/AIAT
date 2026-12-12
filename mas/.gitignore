@@ -67,3 +67,4 @@ codex_tmp/
 temp_pytest/
 pytest_base/
 tmp_work/
+!.env.example
