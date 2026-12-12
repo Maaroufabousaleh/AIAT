@@ -1427,6 +1427,15 @@ OPERATIONS: dict[str, ApiOperation] = {
         request_body_type='RollbackRequest',
         response_types=('HTTPValidationError',),
     ),
+    'record_rollout_shadow_sample_capabilities_workers__worker_id__steward_rollouts__rollout_id__shadow_sample_post': ApiOperation(
+        operation_id='record_rollout_shadow_sample_capabilities_workers__worker_id__steward_rollouts__rollout_id__shadow_sample_post',
+        method='POST',
+        path='/capabilities/workers/{worker_id}/steward/rollouts/{rollout_id}/shadow-sample',
+        path_params=('rollout_id', 'worker_id'),
+        query_params=(),
+        request_body_type=None,
+        response_types=('HTTPValidationError',),
+    ),
     'scan_first_party_worker_security_source_capabilities_workers__worker_id__steward_security_scan_post': ApiOperation(
         operation_id='scan_first_party_worker_security_source_capabilities_workers__worker_id__steward_security_scan_post',
         method='POST',
@@ -3716,7 +3725,7 @@ OPERATIONS: dict[str, ApiOperation] = {
 }
 
 MODEL_COUNT = 148
-OPERATION_COUNT = 284
+OPERATION_COUNT = 285
 
 __all__ = [
     "ApiOperation",

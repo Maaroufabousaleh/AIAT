@@ -9933,6 +9933,59 @@
         "summary": "Rollback Steward Rollout"
       }
     },
+    "/capabilities/workers/{worker_id}/steward/rollouts/{rollout_id}/shadow-sample": {
+      "post": {
+        "description": "Execute one governed shadow probe and record one observed sample.\n\nA sample is counted only after the certified candidate adapter passes\nthe same conformance suite used at certification (constructed through\nthe shared governed builder, so model resolution and secret leases match\ndispatch). The persisted count increments under the rollout row lock;\npromotion thresholds then read the durable count, never a caller claim.",
+        "operationId": "record_rollout_shadow_sample_capabilities_workers__worker_id__steward_rollouts__rollout_id__shadow_sample_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Worker Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rollout_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rollout Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Record Rollout Shadow Sample Capabilities Workers  Worker Id  Steward Rollouts  Rollout Id  Shadow Sample Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Rollout Shadow Sample"
+      }
+    },
     "/capabilities/workers/{worker_id}/steward/security-scan": {
       "post": {
         "description": "Run the fixed, local source-bound scan for the first-party OCI worker.\n\nThis action accepts no report, source path, command, or candidate override.\nIt scans only the checked-in source and Dockerfile after matching them to\nthe immutable manifest and persisted worker/provenance records.",
