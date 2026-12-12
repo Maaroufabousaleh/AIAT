@@ -42,6 +42,7 @@ from ..company_manifest import (
     validate_external_worker_assignment_approvals,
 )
 from ..observability.native_spans import build_native_trace_span
+from ..observability.otel_export import FireAndForgetOtelExporter, OtelExportConfig
 from ..observability.tracing import current_span_id, current_trace_id, new_span_id
 from ..sandbox_policy import canonical_sandbox_class
 from ..worker_registry.worker_run_readiness import (
@@ -420,6 +421,11 @@ class AgentStorage:
         Connection pool size (default 5, suitable for a single team-runner).
     max_overflow : int
         Extra connections above ``pool_size`` (default 5).
+    otel_export_config : OtelExportConfig, optional
+        Opt-in OTel export gate for native spans.  ``None`` (the default)
+        builds one from the environment via ``OtelExportConfig.from_env()``
+        (``AIAT_OTEL_EXPORT_ENABLED``, default off); export stays inert
+        until a caller also supplies a sink through the config.
     """
 
     def __init__(
@@ -428,11 +434,14 @@ class AgentStorage:
         *,
         pool_size: int = 5,
         max_overflow: int = 5,
+        otel_export_config: OtelExportConfig | None = None,
     ) -> None:
         self._dsn = dsn
         self._engine: AsyncEngine | None = None
         self._pool_size = pool_size
         self._max_overflow = max_overflow
+        self._otel_export_config = otel_export_config
+        self._otel_exporter: FireAndForgetOtelExporter | None = None
 
     async def connect(self) -> None:
         """Create the async engine and validate connectivity."""
@@ -7766,11 +7775,47 @@ class AgentStorage:
         await conn.execute(statement)
         return values
 
+    def _get_otel_exporter(self) -> FireAndForgetOtelExporter:
+        """Lazily build the (single) fire-and-forget OTel exporter.
+
+        Uses ``getattr`` defaults so instances created without ``__init__``
+        (test doubles) still resolve a disabled-by-default exporter.
+        """
+
+        exporter = getattr(self, "_otel_exporter", None)
+        if exporter is None:
+            config = (
+                getattr(self, "_otel_export_config", None)
+                or OtelExportConfig.from_env()
+            )
+            exporter = FireAndForgetOtelExporter(config)
+            self._otel_exporter = exporter
+        return exporter
+
+    def _export_native_span_post_commit(self, span: dict[str, Any]) -> None:
+        """Best-effort OTel export of one persisted span; never raises.
+
+        Called only after the evidence transaction has committed, so a
+        telemetry failure can never affect the persisted row or the caller.
+        The stored row carries ``attributes_json``; the projector expects
+        ``attributes``, so map it across for the export copy only.
+        """
+
+        export_span = {
+            **span,
+            "attributes": span.get("attributes") or span.get("attributes_json") or {},
+        }
+        self._get_otel_exporter().export_native_span(export_span)
+
     async def create_native_trace_span(self, **fields: Any) -> dict[str, Any]:
         """Persist one normalized native span without accepting payload data."""
 
         async with self.engine.begin() as conn:
-            return await self._insert_native_trace_span_tx(conn, **fields)
+            span = await self._insert_native_trace_span_tx(conn, **fields)
+        # Post-commit only: exiting ``begin()`` commits the transaction, and
+        # the fire-and-forget export must never run inside it.
+        self._export_native_span_post_commit(span)
+        return span
 
     async def list_native_trace_spans_by_trace(
         self,
