@@ -186,6 +186,11 @@ async def _collect(project_id: UUID, storage: Any) -> tuple[dict[str, Any], Any,
     approvals = await _maybe_call(storage, "list_approval_gates", project_id=project_id, default=[])
     worker_runs = await _maybe_call(storage, "list_worker_runs", project_id=project_id, limit=1000, default=[])
     repository = await _maybe_call(storage, "get_project_repository_record", project_id, default=None)
+    if repository is None:
+        # Config-provisioned workspaces persist git state in project config
+        # without a dedicated record row; fall back to it (see main.py).
+        workspace_cfg = config.get("workspace")
+        repository = workspace_cfg if isinstance(workspace_cfg, dict) else None
     history = await _maybe_call(storage, "get_project_history", project_id, default=[])
     evidence = evaluate_project_evidence(
         project_id=str(project_id),
