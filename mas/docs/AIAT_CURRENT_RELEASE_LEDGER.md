@@ -1901,3 +1901,19 @@ suite rejects a direct `LICENSE_REVIEW` → `BLOCKED` transition.
 The next ledger revision must be generated from a clean frozen commit and an
 environment manifest, then include live, recovery, security, and resource
 evidence rather than inheriting these static results.
+
+## Supervised local deployment — 2026-12-11 (operator window)
+
+`/home/maaro/aiat-deploy` updated from `74c978f7` to `96ef34e9` (includes the
+`mas/apps/mas-dashboard/next.config.mjs` standalone-output restoration;
+`3723721a` had dropped `output: "standalone"`, making the dashboard image
+unbuildable). Pre-deploy backup (DB dump verified with `pg_restore --list`,
+config copies, rollback image tags) retained under
+`/home/maaro/aiat-deploy-backups/20261211-201111`. The deploy checkout's local
+`main.py` modification was folded into the `eventlog_truncate_guard` rewrite
+wave and was not reapplied. Alembic migrated `0048 -> 0049`
+(`0049_worker_evidence_idempotency`, additive). Services recreated with
+`--profile mail-local`; dashboard published on port 14000. Post-deploy:
+containers healthy, `GET /login` HTTP 200, orchestrator `/health` ok,
+21 projects intact, no new startup errors. `NO-RELEASE` unchanged: no live
+full-stack certification has been run against this deployment.
