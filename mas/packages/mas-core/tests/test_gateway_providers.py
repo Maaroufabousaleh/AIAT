@@ -20,6 +20,7 @@ import httpx
 import pytest
 
 from mas_core.llm_gateway import model_selector
+from mas_core.llm_gateway.audit import AuditLevel, AuditLog
 from mas_core.llm_gateway.client import (
     RETRYABLE_LLM_STATUS_CODES,
     LLMGatewayClient,
@@ -1194,3 +1195,167 @@ class TestApiStyleEnum:
     def test_model_entry_defaults_to_chat_completions(self):
         entry = ModelEntry(model_id="x", provider="p", endpoint="http://test/")
         assert entry.api_style == ApiStyle.CHAT_COMPLETIONS
+
+
+# ===========================================================================
+# TestStreamRetryNoDuplication
+# ===========================================================================
+#
+# Regression tests for the streaming-retry defect: a TransportError raised
+# mid-stream used to restart the request from the first byte, so consumers
+# saw the already-yielded SSE prefix a second time. Retries are now only
+# allowed before the first line is yielded; after that the error propagates.
+#
+# Audit-once evidence: the raw SSE paths bypass chat_completion's AuditLog
+# wrapper and record failures through _record_stream_failure (rate-limit
+# cooldown parity hook) exactly once, after the retry loop. The tests spy
+# on that hook and assert the AuditLog sink stays empty — no AuditEvent is
+# emitted (and none duplicated) for a logical streaming call.
+
+
+class _FakeStreamResponse:
+    """Minimal stand-in for an httpx streaming response."""
+
+    def __init__(
+        self,
+        *,
+        status_code=200,
+        lines=(),
+        fail_mid_stream=False,
+        body=b"upstream error",
+    ):
+        self.status_code = status_code
+        self._lines = list(lines)
+        self._fail_mid_stream = fail_mid_stream
+        self._body = body
+
+    async def aread(self):
+        return self._body
+
+    async def aiter_lines(self):
+        for line in self._lines:
+            yield line
+        if self._fail_mid_stream:
+            raise httpx.TransportError("connection dropped mid-stream")
+
+
+class _FakeStreamContext:
+    """Async context manager returned by _FakeStreamClient.stream()."""
+
+    def __init__(self, client):
+        self._client = client
+
+    async def __aenter__(self):
+        behaviour = self._client._behaviours.pop(0)
+        if isinstance(behaviour, Exception):
+            raise behaviour
+        return behaviour
+
+    async def __aexit__(self, *_exc):
+        return False
+
+
+class _FakeStreamClient:
+    """Each stream() connect consumes one queued behaviour (response or error)."""
+
+    def __init__(self, behaviours):
+        self._behaviours = list(behaviours)
+        self.stream_calls = 0
+
+    def stream(self, method, url, **kwargs):
+        self.stream_calls += 1
+        return _FakeStreamContext(self)
+
+
+def _spy_stream_failure(client):
+    """Wrap client._record_stream_failure, returning the recorded calls."""
+    calls = []
+    original = client._record_stream_failure
+
+    def spy(model, exc, *, provider=None):
+        calls.append((model, exc, provider))
+        return original(model, exc, provider=provider)
+
+    client._record_stream_failure = spy
+    return calls
+
+
+class TestStreamRetryNoDuplication:
+    _LINES = ['data: {"delta":"a"}', 'data: {"delta":"b"}', "data: [DONE]"]
+
+    def _build(self, kind, behaviours, *, max_retries=2):
+        """Return (client, fake, audit_events, model) for one streaming path."""
+        audit_events: list = []
+        audit_log = AuditLog(level=AuditLevel.STANDARD, sinks=[audit_events.append])
+        fake = _FakeStreamClient(behaviours)
+        if kind == "provider":
+            # Legacy backend: provider client resolved from the registry cache.
+            config = _make_legacy_config(max_retries=max_retries)
+            client = LLMGatewayClient(
+                config, registry=_make_registry(), audit_log=audit_log
+            )
+            client._provider_clients["test_zen"] = fake
+            return client, fake, audit_events, "test-pickle"
+        # Default LiteLLM backend: _stream_default_raw_sse via _require_http().
+        config = _make_config(max_retries=max_retries)
+        client = LLMGatewayClient(config, registry=_make_registry(), audit_log=audit_log)
+        client._http = fake
+        return client, fake, audit_events, "auto"
+
+    async def _collect(self, client, model):
+        lines, error = [], None
+        try:
+            async for line in client.stream_raw_sse(
+                [{"role": "user", "content": "hi"}], model=model
+            ):
+                lines.append(line)
+        except httpx.TransportError as exc:
+            error = exc
+        return lines, error
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", ["provider", "litellm"])
+    async def test_mid_stream_transport_error_is_not_retried(self, kind):
+        """2 lines then a drop: exactly those 2 lines, error raised, 1 connect."""
+        client, fake, audit_events, model = self._build(
+            kind,
+            [
+                _FakeStreamResponse(lines=self._LINES[:2], fail_mid_stream=True),
+                # A retry would consume this and re-yield the prefix.
+                _FakeStreamResponse(lines=self._LINES),
+            ],
+        )
+        failures = _spy_stream_failure(client)
+
+        lines, error = await self._collect(client, model)
+
+        assert error is not None
+        assert "mid-stream" in str(error)
+        assert lines == [line + "\n\n" for line in self._LINES[:2]]
+        assert fake.stream_calls == 1
+        # Failure recorded exactly once for the logical call; no AuditEvent.
+        assert len(failures) == 1
+        assert failures[0][1] is error
+        assert audit_events == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", ["provider", "litellm"])
+    async def test_pre_byte_transport_error_is_retried(self, kind):
+        """Connect fails before any line: existing retry policy applies."""
+        client, fake, audit_events, model = self._build(
+            kind,
+            [
+                httpx.TransportError("connect failed"),
+                _FakeStreamResponse(lines=self._LINES),
+            ],
+        )
+        failures = _spy_stream_failure(client)
+
+        lines, error = await self._collect(client, model)
+
+        assert error is None
+        assert lines == [line + "\n\n" for line in self._LINES]
+        assert fake.stream_calls == 2
+        # Retry-then-success records no failure and emits no AuditEvent.
+        assert failures == []
+        assert audit_events == []

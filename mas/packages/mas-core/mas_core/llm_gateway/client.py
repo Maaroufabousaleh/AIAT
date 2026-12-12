@@ -630,6 +630,11 @@ class LLMGatewayClient:
         wait_s = self._config.retry_min_wait_s
         max_retries = self._config.max_retries
         last_exc: Exception | None = None
+        # Once any SSE line has reached the consumer, a retry would re-yield
+        # the prefix and duplicate it — failures must propagate instead.
+        # (Retryable-status retries are checked before the first yield, so
+        # they are unaffected.)
+        yielded_any = False
 
         for attempt in range(max_retries + 1):
             try:
@@ -637,6 +642,7 @@ class LLMGatewayClient:
                     if response.status_code == 200:
                         async for raw_line in response.aiter_lines():
                             if raw_line:
+                                yielded_any = True
                                 yield raw_line + "\n\n"
                         if pool is not None:
                             # Token counts aren't available without parsing;
@@ -658,6 +664,8 @@ class LLMGatewayClient:
                     raise LLMGatewayError(response.status_code, detail)
             except httpx.TransportError as exc:
                 last_exc = exc
+                if yielded_any:
+                    break
                 if attempt < max_retries:
                     await asyncio.sleep(min(wait_s, self._config.retry_max_wait_s))
                     wait_s *= 2
@@ -1551,6 +1559,8 @@ class LLMGatewayClient:
         wait_s = self._config.retry_min_wait_s
         max_retries = self._config.max_retries
         last_exc: Exception | None = None
+        # See stream_raw_sse: never retry once a line reached the consumer.
+        yielded_any = False
 
         for attempt in range(max_retries + 1):
             try:
@@ -1562,6 +1572,7 @@ class LLMGatewayClient:
                     if response.status_code == 200:
                         async for raw_line in response.aiter_lines():
                             if raw_line:
+                                yielded_any = True
                                 yield raw_line + "\n\n"
                         return
                     detail = (await response.aread()).decode("utf-8", errors="replace")
@@ -1579,6 +1590,8 @@ class LLMGatewayClient:
                     raise LLMGatewayError(response.status_code, detail)
             except httpx.TransportError as exc:
                 last_exc = exc
+                if yielded_any:
+                    break
                 if attempt < max_retries:
                     await asyncio.sleep(min(wait_s, self._config.retry_max_wait_s))
                     wait_s *= 2
