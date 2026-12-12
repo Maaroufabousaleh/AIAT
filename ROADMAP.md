@@ -1243,6 +1243,8 @@ executive-form, and confirmation controls (`f4ae7eb`).
 
 ## 1. How to use this documentation
 
+**External dependency reference.** The [OpenSandbox and MCP workspace proposal](Docs/current/OPEN_SANDBOX_MCP.md) is implemented separately from AIAT and AdvisorAI. No service build, deployment or certification belongs to this roadmap. Optional client evaluation follows the [worker-host contract](Docs/current/FEATURE_WORKER_HOST_EXECUTION.md) and P2 Workstream 3. Existing delivery order and release gates stand.
+
 | Need | Read |
 | --- | --- |
 | Compact index of implemented capabilities, evidence, remaining work, and next documents | [AIAT Implementation Index](Docs/current/AIAT_IMPLEMENTATION_INDEX.md) |

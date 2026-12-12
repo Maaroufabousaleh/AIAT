@@ -86,6 +86,16 @@ result is [`dev_host_readiness.json`](../../mas/docs/provenance/dev_host_readine
 
 ## Contract
 
+### Proposed OpenSandbox adapter sequence
+
+The [external MCP gateway](OPEN_SANDBOX_MCP.md) sits behind the worker adapter. Preserve the existing host request schema and admission checks below.
+
+1. After committed binding validation and atomic run claim, negotiate the approved profile. Resolve grants through AIAT. Bind the workspace request to project, worker, run, attempt, host generation and policy version.
+2. Map sandboxed to qualified runsc and vm_isolated to qualified Kata. Reserve trusted runc for AIAT-owned code. Reject unsupported profiles and hidden secondary execution paths. Verify effective isolation before staging data.
+3. Persist ticket, lease generation and expiry with run evidence. Bound queue waits by the current claim. Cancel pending acquisition on host loss. Renew only while host, run, budget and tool grants remain valid.
+4. Route actions through the tool service. Keep side-effect approval and deduplication in AIAT. On lease loss fence dispatch and reject late results. Reconcile unknown outcomes before retrying under a fresh attempt.
+5. Validate artifact digests, normalize usage and events into the existing worker lifecycle and release on every exit. Record cleanup debt durably if the gateway is unreachable. Keep provider capacity charged until confirmed clean without weakening AIAT's binding release rules.
+
 The implementation is in
 [`host_executor.py`](../../mas/packages/mas-core/mas_core/worker_registry/host_executor.py)
 and exposes `aiat.worker-host-execution.v1`.
