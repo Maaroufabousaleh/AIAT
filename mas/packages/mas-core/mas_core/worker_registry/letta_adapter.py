@@ -6,8 +6,11 @@ import importlib
 import logging
 from typing import TYPE_CHECKING, Any
 
+from mas_core.worker_contract import NativeWorkerAdapter
+
 if TYPE_CHECKING:
     from mas_core.protocols.worker_manifest import WorkerManifest
+    from mas_core.worker_contract import AdapterContext
 
 logger = logging.getLogger(__name__)
 
@@ -37,27 +40,52 @@ class LettaCapabilities:
         )
 
 
-class LettaAdapter:
+class LettaAdapter(NativeWorkerAdapter):
     """Wraps a Letta agent as an AIAT worker.
 
     Letta is a memory-heavy research specialist runtime. It is read-only by
     default and requires a memory audit before activation. It cannot make
     network calls or access the filesystem directly.
+
+    The manifest constructor is the compatibility surface used by the legacy
+    adapter factory; the canonical ``WorkerAdapter`` lifecycle comes from
+    :class:`NativeWorkerAdapter`.  No certified Letta client endpoint is
+    configured, so the canonical worker reports compatibility-only and the
+    legacy ``send_task`` surface remains the bounded translation API —
+    the same arrangement as the canonical AutoGen/LangGraph/CrewAI adapters.
     """
+
+    runtime_type = "letta"
 
     def __init__(
         self,
         manifest: WorkerManifest,
         capabilities: LettaCapabilities | None = None,
+        *,
+        context: AdapterContext | None = None,
+        runtime_version: str | None = None,
     ) -> None:
         self.manifest = manifest
-        self.capabilities = capabilities or LettaCapabilities.from_config(
+        self._framework_capabilities = capabilities or LettaCapabilities.from_config(
             manifest.runtime_config
         )
         self._client = None
         self._agent_id = None
         self._initialized = False
         self._availability_reason: str | None = None
+
+        async def unavailable_worker(_request: Any, _adapter: NativeWorkerAdapter) -> dict[str, Any]:
+            return {
+                "success": False,
+                "error": {"code": "COMPATIBILITY_ONLY", "message": "use send_task()"},
+            }
+
+        super().__init__(
+            unavailable_worker,
+            worker_id=str(getattr(getattr(manifest, "metadata", None), "id", "letta-worker")),
+            context=context,
+            runtime_version=runtime_version,
+        )
 
     async def initialize(self) -> None:
         """Connect to the Letta server or embed the Letta runtime."""
@@ -75,7 +103,7 @@ class LettaAdapter:
             logger.exception("Letta import failed for %s", self.manifest.metadata.id)
             return
 
-        if not self.capabilities.persona:
+        if not self._framework_capabilities.persona:
             logger.warning(
                 "LettaAdapter %s unavailable: no persona defined in runtime_config",
                 self.manifest.metadata.id,
@@ -131,6 +159,9 @@ class LettaAdapter:
         return self._initialized
 
     async def shutdown(self) -> None:
+        # Pinned inherited boundary (AutoGen precedent): legacy shutdown()
+        # does not call canonical close(), so health()/start() stay open;
+        # the canonical surface is compatibility-only in any case.
         self._client = None
         self._agent_id = None
         self._initialized = False

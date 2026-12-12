@@ -13,16 +13,29 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from mas_core.worker_contract import NativeWorkerAdapter
+
 from .maf_compatibility import evaluate_microsoft_agent_framework_compatibility
 
 if TYPE_CHECKING:
     from mas_core.protocols.worker_manifest import WorkerManifest
+    from mas_core.worker_contract import AdapterContext
 
 logger = logging.getLogger(__name__)
 
 
-class MicrosoftAgentFrameworkAdapter:
-    """Configuration-driven adapter for Microsoft's Agent Framework."""
+class MicrosoftAgentFrameworkAdapter(NativeWorkerAdapter):
+    """Configuration-driven adapter for Microsoft's Agent Framework.
+
+    The manifest constructor is the compatibility surface used by the legacy
+    adapter factory; the canonical ``WorkerAdapter`` lifecycle comes from
+    :class:`NativeWorkerAdapter`.  The canonical worker reports
+    compatibility-only and the legacy ``send_task`` surface remains the
+    bounded translation API — the same arrangement as the canonical
+    AutoGen/LangGraph/CrewAI adapters.
+    """
+
+    runtime_type = "microsoft_agent_framework"
 
     def __init__(
         self,
@@ -30,6 +43,8 @@ class MicrosoftAgentFrameworkAdapter:
         capabilities: dict[str, Any] | None = None,
         *,
         client: Any | None = None,
+        context: AdapterContext | None = None,
+        runtime_version: str | None = None,
     ) -> None:
         """Create an adapter around an optional MAF agent.
 
@@ -39,11 +54,24 @@ class MicrosoftAgentFrameworkAdapter:
         and must never carry live client objects or credentials.
         """
         self.manifest = manifest
-        self.capabilities = capabilities or dict(manifest.runtime_config or {})
+        self._framework_capabilities = capabilities or dict(manifest.runtime_config or {})
         self._client = client
         self._agent: Any | None = None
         self._initialized = False
         self._availability_reason: str | None = None
+
+        async def unavailable_worker(_request: Any, _adapter: NativeWorkerAdapter) -> dict[str, Any]:
+            return {
+                "success": False,
+                "error": {"code": "COMPATIBILITY_ONLY", "message": "use send_task()"},
+            }
+
+        super().__init__(
+            unavailable_worker,
+            worker_id=str(getattr(getattr(manifest, "metadata", None), "id", "microsoft-agent-framework-worker")),
+            context=context,
+            runtime_version=runtime_version,
+        )
 
     async def initialize(self) -> None:
         if self._initialized or self._availability_reason:
@@ -64,8 +92,8 @@ class MicrosoftAgentFrameworkAdapter:
         if agent_cls is None:
             self._availability_reason = "agent_framework.Agent/ChatAgent is unavailable in the installed package"
             return
-        name = str(self.capabilities.get("agent_name") or self.manifest.metadata.id)
-        instructions = str(self.capabilities.get("instructions") or "")
+        name = str(self._framework_capabilities.get("agent_name") or self.manifest.metadata.id)
+        instructions = str(self._framework_capabilities.get("instructions") or "")
         if not instructions:
             self._availability_reason = "runtime_config.instructions is required"
             return
@@ -153,6 +181,9 @@ class MicrosoftAgentFrameworkAdapter:
         return self._initialized and self._agent is not None
 
     async def shutdown(self) -> None:
+        # Pinned inherited boundary (AutoGen precedent): legacy shutdown()
+        # does not call canonical close(), so health()/start() stay open;
+        # the canonical surface is compatibility-only in any case.
         close = getattr(self._agent, "close", None)
         if callable(close):
             result = close()
