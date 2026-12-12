@@ -1,0 +1,16 @@
+<!doctype html>
+<title>Changed Field Attributes</title>
+<form id="fixture-form">
+  <label for="zz-arbitrary-id">Display name</label>
+  <input id="zz-arbitrary-id" class="zz-changed-class" data-variant="v2" type="text">
+  <button type="submit">Save display name</button>
+</form>
+<p id="saved-name" hidden></p>
+<script>
+document.getElementById('fixture-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const el = document.getElementById('saved-name');
+  el.hidden = false;
+  el.textContent = 'saved: ' + document.getElementById('zz-arbitrary-id').value;
+});
+</script>

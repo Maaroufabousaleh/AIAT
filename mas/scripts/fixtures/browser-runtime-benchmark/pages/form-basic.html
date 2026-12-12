@@ -1,0 +1,22 @@
+<!doctype html>
+<title>Fixture Form</title>
+<form id="fixture-form">
+  <label for="name">Full name</label><input id="name" name="name" type="text">
+  <label for="email">Email</label><input id="email" name="email" type="email">
+  <button type="submit">Submit fixture form</button>
+</form>
+<p id="submission-count" hidden>0</p>
+<p id="success-state" hidden></p>
+<script>
+let count = 0;
+document.getElementById('fixture-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  count += 1;
+  const name = document.getElementById('name').value;
+  document.getElementById('submission-count').hidden = false;
+  document.getElementById('submission-count').textContent = String(count);
+  const s = document.getElementById('success-state');
+  s.hidden = false;
+  s.textContent = 'Submitted: ' + name;
+});
+</script>

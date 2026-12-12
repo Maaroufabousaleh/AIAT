@@ -1,0 +1,22 @@
+<!doctype html>
+<title>Upload Form</title>
+<form id="fixture-form">
+  <label for="upload">Fixture file</label>
+  <input id="upload" name="upload" type="file">
+</form>
+<p id="file-name" hidden></p>
+<p id="checksum" hidden></p>
+<script>
+document.getElementById('upload').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('file-name').hidden = false;
+  document.getElementById('file-name').textContent = file.name;
+  const buf = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const el = document.getElementById('checksum');
+  el.hidden = false;
+  el.textContent = hex;
+});
+</script>

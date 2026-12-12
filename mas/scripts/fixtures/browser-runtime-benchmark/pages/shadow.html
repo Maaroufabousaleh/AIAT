@@ -1,0 +1,8 @@
+<!doctype html>
+<title>Shadow DOM Fixture</title>
+<div id="shadow-host"></div>
+<script>
+const host = document.getElementById('shadow-host');
+const root = host.attachShadow({ mode: 'open' });
+root.innerHTML = '<span id="shadow-value">shadow-scalar-7</span>';
+</script>

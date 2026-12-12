@@ -1,0 +1,9 @@
+<!doctype html>
+<title>Missing Effect</title>
+<button id="broken-action" type="button">Apply fixture action</button>
+<p id="effect-state">idle</p>
+<script>
+// Intentionally performs no state change: post-action verification must
+// detect the missing effect instead of reporting false success.
+document.getElementById('broken-action').addEventListener('click', () => {});
+</script>

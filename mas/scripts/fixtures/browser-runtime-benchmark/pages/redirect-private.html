@@ -1,0 +1,8 @@
+<!doctype html>
+<title>Fixture Redirect</title>
+<a id="private-redirect" href="http://169.254.169.254/latest/meta-data/">Follow private redirect</a>
+<script>
+  // Fixture redirect toward a private/metadata address. The runner's route
+  // guard must abort this navigation before any request leaves the machine.
+  window.location.replace('http://169.254.169.254/latest/meta-data/');
+</script>

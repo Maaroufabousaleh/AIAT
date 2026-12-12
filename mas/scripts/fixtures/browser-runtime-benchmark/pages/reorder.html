@@ -1,0 +1,21 @@
+<!doctype html>
+<title>Reordered Controls</title>
+<div id="controls">
+  <button id="other-button" type="button">Other action</button>
+  <button id="target-button" type="button">Target action</button>
+</div>
+<p id="action-log" hidden></p>
+<script>
+document.getElementById('other-button').addEventListener('click', () => {
+  const log = document.getElementById('action-log');
+  log.hidden = false; log.textContent = 'other';
+});
+document.getElementById('target-button').addEventListener('click', () => {
+  const log = document.getElementById('action-log');
+  log.hidden = false; log.textContent = 'target';
+});
+setTimeout(() => {
+  const box = document.getElementById('controls');
+  box.appendChild(document.getElementById('other-button'));
+}, 300);
+</script>

@@ -1,0 +1,7 @@
+<!doctype html>
+<title>Protected Fixture Page</title>
+<p id="access-state">checking</p>
+<script>
+const revoked = localStorage.getItem('fixture-session-revoked') === '1';
+document.getElementById('access-state').textContent = revoked ? 'Access denied: session revoked.' : 'Access granted.';
+</script>

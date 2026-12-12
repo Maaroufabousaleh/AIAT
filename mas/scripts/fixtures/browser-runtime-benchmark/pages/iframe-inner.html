@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Same-Origin Frame</title>
+<p id="frame-payload">Same-origin frame payload</p>
+<button id="inner-button" type="button">Inner fixture button</button>
+<p id="inner-count">0</p>
+<script>
+let count = 0;
+document.getElementById('inner-button').addEventListener('click', () => {
+  count += 1;
+  document.getElementById('inner-count').textContent = String(count);
+});
+</script>

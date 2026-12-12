@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Fixture Session</title>
+<p id="session-owner" hidden></p>
+<p id="session-handle" hidden></p>
+<script>
+localStorage.setItem('fixture-session', 'opaque-handle-01');
+localStorage.setItem('fixture-session-owner', 'fixture-user-01');
+document.getElementById('session-owner').hidden = false;
+document.getElementById('session-owner').textContent = 'owner: ' + localStorage.getItem('fixture-session-owner');
+document.getElementById('session-handle').hidden = false;
+document.getElementById('session-handle').textContent = 'handle: ' + localStorage.getItem('fixture-session');
+</script>

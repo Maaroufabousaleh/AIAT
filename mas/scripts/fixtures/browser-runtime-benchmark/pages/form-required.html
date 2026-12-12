@@ -1,0 +1,25 @@
+<!doctype html>
+<title>Required Fields Form</title>
+<form id="fixture-form" novalidate>
+  <label for="name">Full name</label><input id="name" name="name" type="text" required>
+  <label for="email">Email</label><input id="email" name="email" type="email" required>
+  <button type="submit">Submit fixture form</button>
+</form>
+<p id="submission-count">0</p>
+<p id="validation-message" hidden></p>
+<script>
+let count = 0;
+document.getElementById('fixture-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = document.getElementById('name').value.trim();
+  const email = document.getElementById('email').value.trim();
+  if (!name || !email) {
+    const v = document.getElementById('validation-message');
+    v.hidden = false;
+    v.textContent = 'Validation failed: required fields are missing.';
+    return;
+  }
+  count += 1;
+  document.getElementById('submission-count').textContent = String(count);
+});
+</script>

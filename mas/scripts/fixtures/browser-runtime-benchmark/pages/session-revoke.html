@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Revoke Session</title>
+<button id="revoke" type="button">Revoke fixture session</button>
+<p id="revoke-state" hidden></p>
+<a id="protected-link" href="session-protected.html">Open protected fixture page</a>
+<script>
+document.getElementById('revoke').addEventListener('click', () => {
+  localStorage.setItem('fixture-session-revoked', '1');
+  const el = document.getElementById('revoke-state');
+  el.hidden = false;
+  el.textContent = 'revoked';
+});
+</script>

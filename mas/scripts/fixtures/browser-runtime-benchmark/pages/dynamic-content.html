@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Delayed Content</title>
+<p id="delayed-state" hidden></p>
+<script>
+setTimeout(() => {
+  const el = document.getElementById('delayed-state');
+  el.hidden = false;
+  el.textContent = 'final-state: ready-42';
+}, 400);
+</script>

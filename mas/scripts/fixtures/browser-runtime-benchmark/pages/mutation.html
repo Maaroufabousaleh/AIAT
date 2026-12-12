@@ -1,0 +1,15 @@
+<!doctype html>
+<title>Local Mutation</title>
+<button id="mutate" type="button">Apply fixture mutation</button>
+<p id="mutation-count">0</p>
+<p id="mutation-state" hidden></p>
+<script>
+let count = 0;
+document.getElementById('mutate').addEventListener('click', () => {
+  count += 1;
+  document.getElementById('mutation-count').textContent = String(count);
+  const s = document.getElementById('mutation-state');
+  s.hidden = false;
+  s.textContent = 'mutated-once';
+});
+</script>

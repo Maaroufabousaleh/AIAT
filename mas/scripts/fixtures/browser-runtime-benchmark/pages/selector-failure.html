@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Selector Failure</title>
+<div id="fallback-target" role="button" tabindex="0" data-testid="fallback-target" aria-label="">&#128228;</div>
+<p id="action-count">0</p>
+<script>
+let count = 0;
+document.getElementById('fallback-target').addEventListener('click', () => {
+  count += 1;
+  document.getElementById('action-count').textContent = String(count);
+});
+</script>
