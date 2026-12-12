@@ -173,6 +173,7 @@ from mas_core.workflow import (
     SelfImprovementAuthorityError,
     SelfImprovementLifecycle,
     SelfImprovementTransitionError,
+    StaleStateError,
     WatchdogConfig,
     WorkflowController,
     WorkflowEvent,
@@ -2919,7 +2920,20 @@ async def watchdog_loop(
     *,
     max_iterations: int | None = None,
 ) -> None:
-    """Periodic loop that fires ``watchdog_timeout`` for stuck projects."""
+    """Periodic loop that fires ``watchdog_timeout`` for stuck projects.
+
+    Transitions persist through the storage-bound workflow controller
+    (``AgentStorage.transition_project`` appends the history row in the same
+    transaction as the state change), so a watchdog firing survives process
+    death.  A storage-less (pure-validation) controller passed by legacy
+    callers is upgraded to a storage-bound one here rather than silently
+    dropping the transition.
+    """
+    if storage is not None and getattr(controller, "storage", None) is None:
+        controller = WorkflowController(
+            storage=storage,
+            event_publisher=getattr(controller, "_event_publisher", None),
+        )
     iteration = 0
     while not stop_event.is_set():
         try:
@@ -2973,6 +2987,29 @@ async def watchdog_loop(
                             "Watchdog: cannot transition project=%s from state=%s",
                             pid,
                             state_str,
+                        )
+                    except StaleStateError:
+                        # Persistent CAS rejection: the row moved since the
+                        # sweep read it (e.g. another process already fired
+                        # the watchdog).  Exactly-once is preserved by the
+                        # storage guard; skip without aborting the sweep.
+                        logger.debug(
+                            "Watchdog: stale state for project=%s state=%s; skipping",
+                            pid,
+                            state_str,
+                        )
+                    except ValueError as exc:
+                        # Any other ValueError (UUID parsing, publisher or
+                        # metrics errors, ...) is a real failure, not a lost
+                        # CAS race: surface it at WARNING instead of silently
+                        # skipping this project on every sweep.  The sweep
+                        # still continues with the remaining projects.
+                        logger.warning(
+                            "Watchdog: transition failed for project=%s state=%s: %s: %s",
+                            pid,
+                            state_str,
+                            type(exc).__name__,
+                            exc,
                         )
 
             iteration += 1

@@ -49,6 +49,17 @@ class InvalidTransitionError(ValueError):
         self.event = event
 
 
+class StaleStateError(ValueError):
+    """Raised when the storage CAS guard rejects a transition because the
+    project row moved (state/revision changed) since it was read.
+
+    Subclasses ``ValueError`` so existing ``except ValueError`` callers keep
+    working, while callers that care (e.g. the watchdog sweep) can tell a
+    benign lost-race CAS rejection apart from unrelated ``ValueError``s
+    (UUID parsing, publisher/metrics errors).
+    """
+
+
 @dataclass(slots=True, frozen=True)
 class WorkflowTransitionResult:
     """Transition result — returned by both pure and persistent modes."""
@@ -253,7 +264,7 @@ class WorkflowController:
             )
 
             if updated is None:
-                raise ValueError(
+                raise StaleStateError(
                     f"Project {project_id} not found or state has changed "
                     f"(expected {current_state}) — retry after re-reading"
                 )

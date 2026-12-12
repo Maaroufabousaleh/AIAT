@@ -5,6 +5,7 @@ Tests for the watchdog background loop and schedule-aware logic.
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -12,6 +13,7 @@ import pytest
 
 from mas_core.workflow import (
     InvalidTransitionError,
+    StaleStateError,
     WatchdogConfig,
     WorkflowEvent,
     should_watchdog_fire,
@@ -251,3 +253,147 @@ async def test_watchdog_handles_invalid_transition():
     # Should not raise
     with patch("orchestrator_api.main.WATCHDOG_INTERVAL_S", 0):
         await watchdog_loop(storage, controller, config, boot_at, stop_event, max_iterations=1)
+
+
+@pytest.mark.anyio
+async def test_watchdog_upgrades_storage_less_controller_and_persists():
+    """A pure-validation controller must be upgraded so the firing persists
+    via AgentStorage.transition_project (state + history in one transaction)."""
+    from mas_core.workflow import WorkflowController
+
+    storage = MagicMock()
+    storage.get_config = AsyncMock(return_value="RUNNING")
+    storage.list_projects = AsyncMock(
+        return_value=[
+            {
+                "id": "00000000-0000-4000-a000-000000000e32",
+                "state": "IN_PROGRESS",
+                "updated_at": datetime.now(tz=UTC) - timedelta(hours=2),
+            }
+        ]
+    )
+    storage.transition_project = AsyncMock(return_value={"id": "x", "state": "FAILED"})
+
+    config = WatchdogConfig(timeout_seconds=3600, grace_seconds_after_boot=60)
+    boot_at = datetime.now(tz=UTC) - timedelta(hours=3)
+
+    from orchestrator_api.main import watchdog_loop
+
+    with patch("orchestrator_api.main.WATCHDOG_INTERVAL_S", 0):
+        await watchdog_loop(
+            storage, WorkflowController(storage=None), config, boot_at, asyncio.Event(), max_iterations=1
+        )
+
+    storage.transition_project.assert_called_once()
+    kwargs = storage.transition_project.call_args.kwargs
+    assert kwargs["new_state"] == "FAILED"
+    assert kwargs["event"] == "watchdog_timeout"
+    assert kwargs["triggered_by"] == "watchdog"
+    assert kwargs["expected_state"] == "IN_PROGRESS"
+
+
+@pytest.mark.anyio
+async def test_watchdog_stale_state_value_error_skips_and_continues_sweep(caplog):
+    """A generic ValueError from the transition call is not a CAS rejection:
+    the sweep must log it at WARNING (project + exception type) so it is not
+    silently swallowed at debug forever, but still continue with the rest
+    of the sweep."""
+    storage = MagicMock()
+    storage.get_config = AsyncMock(return_value="RUNNING")
+    stale = {
+        "id": "proj-stale",
+        "state": "IN_PROGRESS",
+        "updated_at": datetime.now(tz=UTC) - timedelta(hours=2),
+    }
+    fresh = {
+        "id": "proj-fresh",
+        "state": "IN_PROGRESS",
+        "updated_at": datetime.now(tz=UTC) - timedelta(hours=2),
+    }
+    storage.list_projects = AsyncMock(return_value=[stale, fresh])
+
+    controller = MagicMock()
+    controller.storage = MagicMock()  # already storage-bound: no upgrade
+    # transition returns a result object used for metrics recording
+    controller.transition = AsyncMock()
+    ok_result = MagicMock()
+    ok_result.prior_state = ProjectState.IN_PROGRESS
+    ok_result.next_state = ProjectState.FAILED
+    controller.transition.side_effect = [ValueError("state has changed"), ok_result]
+
+    config = WatchdogConfig(timeout_seconds=3600, grace_seconds_after_boot=60)
+    boot_at = datetime.now(tz=UTC) - timedelta(hours=3)
+
+    from orchestrator_api.main import watchdog_loop
+
+    with (
+        caplog.at_level(logging.WARNING, logger="orchestrator_api.main"),
+        patch("orchestrator_api.main.WATCHDOG_INTERVAL_S", 0),
+    ):
+        await watchdog_loop(storage, controller, config, boot_at, asyncio.Event(), max_iterations=1)
+
+    assert controller.transition.await_count == 2
+    # Filter to the transition-failure warning specifically: the loop also
+    # logs a per-project "Watchdog timeout" warning before firing.
+    warnings = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "transition failed" in r.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert "proj-stale" in warnings[0].getMessage()
+    assert "ValueError" in warnings[0].getMessage()
+
+
+@pytest.mark.anyio
+async def test_watchdog_cas_stale_state_error_skips_at_debug_and_continues_sweep(caplog):
+    """StaleStateError (the persistent controller's CAS rejection) means the
+    row already moved; the sweep must skip that project at debug level
+    without aborting, and must not raise a WARNING for it."""
+    # Compatibility: existing `except ValueError` callers must keep catching
+    # the CAS rejection via the subclass.
+    assert issubclass(StaleStateError, ValueError)
+
+    storage = MagicMock()
+    storage.get_config = AsyncMock(return_value="RUNNING")
+    stale = {
+        "id": "proj-stale",
+        "state": "IN_PROGRESS",
+        "updated_at": datetime.now(tz=UTC) - timedelta(hours=2),
+    }
+    fresh = {
+        "id": "proj-fresh",
+        "state": "IN_PROGRESS",
+        "updated_at": datetime.now(tz=UTC) - timedelta(hours=2),
+    }
+    storage.list_projects = AsyncMock(return_value=[stale, fresh])
+
+    controller = MagicMock()
+    controller.storage = MagicMock()  # already storage-bound: no upgrade
+    controller.transition = AsyncMock()
+    ok_result = MagicMock()
+    ok_result.prior_state = ProjectState.IN_PROGRESS
+    ok_result.next_state = ProjectState.FAILED
+    controller.transition.side_effect = [
+        StaleStateError("Project proj-stale not found or state has changed"),
+        ok_result,
+    ]
+
+    config = WatchdogConfig(timeout_seconds=3600, grace_seconds_after_boot=60)
+    boot_at = datetime.now(tz=UTC) - timedelta(hours=3)
+
+    from orchestrator_api.main import watchdog_loop
+
+    with (
+        caplog.at_level(logging.DEBUG, logger="orchestrator_api.main"),
+        patch("orchestrator_api.main.WATCHDOG_INTERVAL_S", 0),
+    ):
+        await watchdog_loop(storage, controller, config, boot_at, asyncio.Event(), max_iterations=1)
+
+    assert controller.transition.await_count == 2
+    debug_messages = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
+    assert any("stale state for project=proj-stale" in m for m in debug_messages)
+    # No WARNING-level transition-failure for the stale project (the
+    # per-project "Watchdog timeout" warning is unrelated and expected).
+    warning_messages = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert not any("transition failed" in m and "proj-stale" in m for m in warning_messages)

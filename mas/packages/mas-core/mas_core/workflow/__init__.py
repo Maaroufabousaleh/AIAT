@@ -2,6 +2,7 @@
 
 from mas_core.workflow.controller import (
     InvalidTransitionError,
+    StaleStateError,
     WorkflowController,
     WorkflowTransitionResult,
 )
@@ -120,6 +121,7 @@ __all__ = [
     "FlowTraversalResult",
     "FlowValidationError",
     "InvalidTransitionError",
+    "StaleStateError",
     "ProjectState",
     "RESTORE_LAST_SAFE_STATE",
     "RESTORE_PRIOR_STATE",
