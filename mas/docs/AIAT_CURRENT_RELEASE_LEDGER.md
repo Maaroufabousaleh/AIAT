@@ -1917,3 +1917,50 @@ wave and was not reapplied. Alembic migrated `0048 -> 0049`
 containers healthy, `GET /login` HTTP 200, orchestrator `/health` ok,
 21 projects intact, no new startup errors. `NO-RELEASE` unchanged: no live
 full-stack certification has been run against this deployment.
+
+## Development wave — 2026-12-11/12 (generator + ops + capability slices)
+
+Eleven commits on `agent/fix-review-p1` (`93014002`..`2bb8e1d6`, pushed;
+source tested at those commits, **not** redeployed — live deployment remains
+`96ef34e9` code / migration `0049`):
+
+- **API-contract generator wave** (`93014002`): `bff_spec_gen` (128 dashboard
+  routes / 156 ops), AST-based `stream_spec_registry` (4 SSE/stream endpoints),
+  `check_api_contract_drift` umbrella wired into provenance + CI (`8d2bf9bc`).
+  Drift umbrella verified exit 0 post-review-fix; artifacts byte-identical.
+- **Deployment ops hardening** (`d9b75ee24c`, `2bb8e1d6`): standalone-output
+  regression test (config⇔Dockerfile), backup restore drill (real run green
+  against disposable PG; supervised dump = `0048` / 21 projects as expected
+  pre-migration), compose runbook (port 14000, fixed-name recreate,
+  `--no-deps`/`exec` migration around release-held `redis-acl-init`).
+  `docker-compose.yml` diff is +3 comment lines (CR 231→234).
+- **PR-G remainder** (`8e3542a4`): Letta + MAF adapters onto
+  `NativeWorkerAdapter` (AutoGen pattern, legacy SPI preserved, factory
+  surface unchanged); cross-lifecycle pins documented.
+- **Watchdog** (`40da1fad`): transitions persist via storage-bound controller
+  (storage-less controllers upgraded, not silently dropped); `StaleStateError`
+  splits CAS races from real `ValueError`s; `--cold-recovery` kill/reopen
+  proof green on disposable PG (exactly-once retry, teardown verified).
+- **OTel boundary** (`7c4d64aa`): native-span → OTLP projection behind
+  opt-in, default-off, post-commit fire-and-forget hook; redaction reused.
+- **Factory-removal prover** (`83e94e54`): AST+config inventory, 134 sites,
+  0 unapproved; `removal_decision` remains `not_evaluated_operator_gate`.
+- **Evidence-policy `--live`** (`f5c124a8`): proven 6/6 on a disposable stack
+  with zero residue (pre-hardening-fix); error-path fixes covered by fake-API
+  tests. Live deployment provably untouched (container Id/StartedAt identical).
+- **Certification-eval harness** (`4585fc38`): 12-case corpus, stub provider
+  (`NOT_RUN` semantics), domain-separated SHA-256 digest, fail-closed secret
+  scan incl. JSON shapes. Live provider execution remains operator-gated.
+- **Pause/resume restart proof** (`bc7f104d`): kill-during-PAUSING/RESUMING
+  on disposable PG; phase + checkpoint cursor survive reopen; explicit safe
+  failure; tests-only (no controller defect found).
+
+Verification (supervisor-run, post-fix): drift umbrella exit 0; scripts tests
+83 passed; app/core batch 109 passed; pause+invariants passed; watchdog cold
+smoke 10 passed; `check_secret_boundary` PASS. Two independent reviews: no
+blockers; all majors fixed pre-commit. `NO-RELEASE` unchanged — the
+`3723721a` Playwright certification (262/2/3) does not transfer to these
+commits, and no live full-stack certification has been run against them.
+Deployment-relevant leftovers for the next supervised window: recompose
+orchestrator/tool-service/dashboard/team images and recreate; migration head
+already `0049` live.
