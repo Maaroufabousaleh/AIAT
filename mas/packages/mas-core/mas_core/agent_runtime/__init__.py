@@ -23,6 +23,7 @@ from .budget import BudgetExhausted, BudgetTracker
 from .config import AgentConfig, GovernanceModelBinding
 from .csuite import CSuiteAgent
 from .executive import ExecutiveAgent
+from .pydantic_benchmark import FixturePydanticAgent, GovernanceContext, InMemoryCheckpointStore, subset_cases
 from .router_client import RouterClient, RouterDuplicateMessage, RouterError
 from .sub_agent import SubAgent
 from .worker import WorkerAgent
@@ -43,5 +44,9 @@ __all__ = [
     "AdminAgent",
     "SubAgent",
     "ExecutiveAgent",
+    "FixturePydanticAgent",
+    "GovernanceContext",
+    "InMemoryCheckpointStore",
+    "subset_cases",
     "CSuiteAgent",
 ]
