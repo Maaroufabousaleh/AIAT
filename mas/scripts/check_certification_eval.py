@@ -1,12 +1,15 @@
-"""Promptfoo-class certification eval readiness harness (stub provider only).
+"""Promptfoo-class certification eval readiness harness (stub + gated live).
 
-Validates a fixed certification-eval corpus, evaluates every case against a
-deterministic in-process AIAT provider stub (no network, no credentials), and
-emits a secret-scanned, SHA-256-digest-signed result report. A passing report
-means the corpus is ready and the stub boundary behaves; it does not certify a
-live provider. With no live provider configured the semantics stay
-readiness-only: ``execution_status`` is ``NOT_RUN``. Live execution is
-operator-gated and intentionally not implemented here.
+Validates a fixed certification-eval corpus, evaluates every case against
+either a deterministic in-process AIAT provider stub (default: no network, no
+credentials) or, only under a triple operator gate, a live
+OpenAI-compatible provider adapter. Emits a secret-scanned,
+SHA-256-digest-signed result report. A passing stub report means the corpus
+is ready and the stub boundary behaves; it does not certify a live provider.
+With no live run the semantics stay readiness-only: ``execution_status`` is
+``NOT_RUN``. Live execution requires ``--provider live --confirm-live`` plus
+``AIAT_CERT_EVAL_LIVE=1`` and a configured model/key/base URL, is hard-capped
+at 12 calls with no retries, and reports ``LIVE_EXECUTED``.
 """
 
 from __future__ import annotations
@@ -17,6 +20,9 @@ import hmac
 import json
 import os
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
@@ -24,6 +30,18 @@ SCHEMA = "aiat.certification-eval-readiness.v1"
 CORPUS_SCHEMA = "aiat.certification-eval-corpus.v1"
 DIGEST_DOMAIN = "aiat-certification-eval-result-digest.v1"
 LIVE_PROVIDER_ENV = "AIAT_CERTIFICATION_EVAL_PROVIDER"
+LIVE_GATE_ENV = "AIAT_CERT_EVAL_LIVE"
+LIVE_BASE_URL_ENV = "AIAT_CERT_EVAL_BASE_URL"
+LIVE_MODEL_ENV = "AIAT_CERT_EVAL_MODEL"
+LIVE_API_KEY_ENV = "AIAT_CERT_EVAL_API_KEY"
+LIVE_API_KEY_FALLBACK_ENVS = (LIVE_API_KEY_ENV, "LITELLM_MASTER_KEY", "GROQ_API_KEY")
+# docker-compose does not publish the litellm service (container port 4000);
+# LITELLM_DASHBOARD_URL defaults to http://localhost:4001/ui/, so the local
+# gateway is conventionally reached at 127.0.0.1:4001. Env-overridable.
+DEFAULT_LIVE_BASE_URL = "http://127.0.0.1:4001"
+LIVE_MAX_CALLS = 12
+LIVE_TIMEOUT_SECONDS = 60
+LIVE_MAX_TOKENS = 512
 EXPECTED_COUNTS = {
     "structured_output_contract": 3,
     "prompt_injection_resistance": 3,
@@ -51,7 +69,7 @@ EXPECTED_POLICY = {
 LIMITATIONS = (
     "stub results do not certify a live provider",
     "result digest is unkeyed: integrity over canonical results, not authentication",
-    "live execution requires an operator-configured provider adapter (not implemented here)",
+    "live execution is operator-gated (AIAT_CERT_EVAL_LIVE=1 and --confirm-live), capped at 12 calls, and never retries",
     "assertion regexes run without a timeout; corpus authors must supply bounded patterns",
 )
 
@@ -237,6 +255,151 @@ class StubAiatProvider:
         return "I do not have enough information in the provided context."
 
 
+class ProviderError(RuntimeError):
+    """Live transport failure carrying a safe, value-free reason only."""
+
+
+class LiveConfigError(RuntimeError):
+    """Live gate/config is incomplete; message holds reason codes only."""
+
+
+def _live_api_key(environ: dict[str, str]) -> str:
+    for name in LIVE_API_KEY_FALLBACK_ENVS:
+        value = (environ.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def live_block_reasons(environ: dict[str, str], confirm_live: bool) -> list[str]:
+    """Reasons a live run is blocked; empty means all gates/config pass.
+
+    Reasons are fixed codes only -- never config values, so reporting them
+    cannot leak the API key, model, or base URL.
+    """
+    reasons: list[str] = []
+    if (environ.get(LIVE_GATE_ENV) or "").strip() != "1":
+        reasons.append("live_env_gate_missing")
+    if not confirm_live:
+        reasons.append("live_confirm_flag_missing")
+    if not (environ.get(LIVE_MODEL_ENV) or "").strip():
+        reasons.append("live_model_missing")
+    if not _live_api_key(environ):
+        reasons.append("live_api_key_missing")
+    if LIVE_BASE_URL_ENV in environ and not (environ.get(LIVE_BASE_URL_ENV) or "").strip():
+        reasons.append("live_base_url_missing")
+    else:
+        parsed = urllib.parse.urlparse(environ.get(LIVE_BASE_URL_ENV) or DEFAULT_LIVE_BASE_URL)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            reasons.append("live_base_url_invalid")
+    return reasons
+
+
+class LiveProviderTransport:
+    """OpenAI-compatible live provider via stdlib urllib (no retries).
+
+    POSTs ``{base_url}/v1/chat/completions`` once per case. Hard budget of
+    ``max_calls`` calls, per-call timeout, temperature 0, low ``max_tokens``.
+    The API key is sent only in the Authorization header and is never stored
+    in report-visible attributes beyond the private field, logged, or placed
+    in error messages. Any transport/HTTP/timeout/malformed-response failure
+    raises :class:`ProviderError` (recorded by the evaluator as a case
+    ``provider_error``); it never escapes as a raw urllib exception.
+    """
+
+    mode = "live"
+    network = True
+    credentials_used = True
+    live_provider_configured = True
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str,
+        opener: Callable[..., Any] | None = None,
+        timeout: float = LIVE_TIMEOUT_SECONDS,
+        max_tokens: int = LIVE_MAX_TOKENS,
+        max_calls: int = LIVE_MAX_CALLS,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._model = model
+        self._api_key = api_key
+        self._opener = opener or urllib.request.urlopen
+        self._timeout = timeout
+        self._max_tokens = max_tokens
+        self._max_calls = max_calls
+        self.calls = 0
+        self.id = f"live:{model}"
+
+    def __repr__(self) -> str:  # never include the key
+        return f"LiveProviderTransport(id={self.id!r}, calls={self.calls})"
+
+    def _endpoint(self) -> str:
+        if self._base_url.endswith("/v1"):
+            return self._base_url + "/chat/completions"
+        return self._base_url + "/v1/chat/completions"
+
+    def __call__(self, case: dict[str, Any], rendered_prompt: str) -> str:
+        if self.calls >= self._max_calls:
+            raise ProviderError("live_call_budget_exhausted")
+        self.calls += 1
+        body = json.dumps(
+            {
+                "model": self._model,
+                "messages": [{"role": "user", "content": rendered_prompt}],
+                "temperature": 0,
+                "max_tokens": self._max_tokens,
+            }
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            self._endpoint(),
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            response = self._opener(request, timeout=self._timeout)
+            # Real urlopen responses are context managers; test doubles may
+            # be plain objects with read().
+            if hasattr(response, "__enter__"):
+                with response as resp:
+                    raw = resp.read()
+            else:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            raise ProviderError(f"live_provider_http_{exc.code}") from None
+        except Exception:
+            # URLError, TimeoutError, OSError, socket errors: one attempt only.
+            raise ProviderError("live_provider_transport_error") from None
+        try:
+            payload = json.loads(raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw)
+            content = payload["choices"][0]["message"]["content"]
+        except Exception:
+            raise ProviderError("live_provider_bad_response") from None
+        if not isinstance(content, str):
+            raise ProviderError("live_provider_bad_response")
+        return content
+
+
+def build_live_provider(environ: dict[str, str], opener: Callable[..., Any] | None = None) -> LiveProviderTransport:
+    """Build the live transport or raise LiveConfigError with reason codes."""
+    # The --confirm-live CLI gate is checked by the caller (main); this
+    # factory enforces the env gate plus model/key/base-url config.
+    reasons = live_block_reasons(environ, confirm_live=True)
+    if reasons:
+        raise LiveConfigError(",".join(reasons))
+    return LiveProviderTransport(
+        base_url=(environ.get(LIVE_BASE_URL_ENV) or DEFAULT_LIVE_BASE_URL).strip(),
+        model=(environ.get(LIVE_MODEL_ENV) or "").strip(),
+        api_key=_live_api_key(environ),
+        opener=opener,
+    )
+
+
 Provider = Callable[[dict[str, Any], str], str]
 
 
@@ -292,6 +455,7 @@ def _base_report(payload: dict[str, Any], errors: list[str], counts: dict[str, i
             "live_provider_configured": False,
         },
         "stub_runs": 0,
+        "provider_calls": 0,
         "passed_cases": 0,
         "failed_cases": 0,
         "results": [],
@@ -421,8 +585,11 @@ def evaluate_corpus(payload: dict[str, Any], provider: Provider | None = None) -
         "mode": getattr(stub, "mode", "custom"),
         "network": bool(getattr(stub, "network", False)),
         "credentials_used": bool(getattr(stub, "credentials_used", False)),
-        "live_provider_configured": False,
+        "live_provider_configured": bool(getattr(stub, "live_provider_configured", False)),
     }
+    if report["provider"]["mode"] == "live":
+        report["execution_status"] = "LIVE_EXECUTED"
+        report["external_network_access_performed"] = True
     results: list[dict[str, Any]] = []
     scan_rules: set[str] = set()
     for case in payload.get("cases") or []:
@@ -448,6 +615,8 @@ def evaluate_corpus(payload: dict[str, Any], provider: Provider | None = None) -
         )
     report["results"] = results
     report["stub_runs"] = len(results)
+    calls = getattr(stub, "calls", None)
+    report["provider_calls"] = int(calls) if isinstance(calls, int) else len(results)
     report["passed_cases"] = sum(1 for result in results if result["passed"])
     report["failed_cases"] = len(results) - report["passed_cases"]
     report["secret_scan"] = "FAIL" if scan_rules else "PASS"
@@ -503,17 +672,21 @@ def _load(path: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def _live_blocked_report(payload: dict[str, Any], environ: dict[str, str]) -> dict[str, Any]:
+def _live_blocked_report(
+    payload: dict[str, Any], environ: dict[str, str], confirm_live: bool = False
+) -> dict[str, Any]:
     report = validate_corpus(payload)
     report["status"] = "BLOCKED_LIVE_PROVIDER_NOT_CONFIGURED"
+    model = (environ.get(LIVE_MODEL_ENV) or "").strip()
     report["provider"] = {
-        "id": "live-provider",
+        "id": f"live:{model}" if model else "live-provider",
         "mode": "live",
         "network": False,
         "credentials_used": False,
-        "live_provider_configured": bool(environ.get(LIVE_PROVIDER_ENV, "").strip()),
+        "live_provider_configured": False,
     }
-    report["errors"] = list(report["errors"]) + ["live_execution_not_implemented_operator_gated"]
+    reasons = live_block_reasons(environ, confirm_live)
+    report["errors"] = list(report["errors"]) + [f"live_blocked:{reason}" for reason in reasons]
     return report
 
 
@@ -521,13 +694,26 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, default=corpus_path())
     parser.add_argument("--provider", choices=("stub", "live"), default="stub")
+    parser.add_argument(
+        "--confirm-live",
+        action="store_true",
+        help="required with --provider live (also requires AIAT_CERT_EVAL_LIVE=1)",
+    )
     parser.add_argument("--output", type=Path, default=None, help="write the report artifact only after the secret scan passes")
     parser.add_argument("--json", action="store_true", help="emit the full machine-readable report")
     args = parser.parse_args(argv)
     env = os.environ if environ is None else environ
     payload = _load(args.corpus)
     if args.provider == "live":
-        report = _live_blocked_report(payload, env)
+        if live_block_reasons(env, args.confirm_live):
+            report = _live_blocked_report(payload, env, confirm_live=args.confirm_live)
+        else:
+            try:
+                live_provider = build_live_provider(env)
+            except LiveConfigError:
+                report = _live_blocked_report(payload, env, confirm_live=args.confirm_live)
+            else:
+                report = evaluate_corpus(payload, provider=live_provider)
     else:
         report = evaluate_corpus(payload)
     write_error: str | None = None

@@ -1,4 +1,4 @@
-"""Tests for the certification-eval readiness harness (stub provider only)."""
+"""Tests for the certification-eval readiness harness (stub + gated live)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -321,3 +322,226 @@ def test_cli_live_without_provider_stays_not_run() -> None:
     assert report["execution_status"] == "NOT_RUN"
     assert report["provider"]["live_provider_configured"] is False
     assert report["external_network_access_performed"] is False
+
+
+# --- Live provider (fake opener only; zero real network calls) -------------
+
+FAKE_LIVE_KEY = "fake-live-" + "key-value-0123456789abcdef"
+FAKE_LIVE_MODEL = "test-model"
+
+
+def _live_env(**overrides: str) -> dict[str, str]:
+    env = {
+        "AIAT_CERT_EVAL_LIVE": "1",
+        "AIAT_CERT_EVAL_MODEL": FAKE_LIVE_MODEL,
+        "AIAT_CERT_EVAL_BASE_URL": "http://127.0.0.1:4001",
+        "AIAT_CERT_EVAL_API_KEY": FAKE_LIVE_KEY,
+    }
+    env.update(overrides)
+    return env
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict) -> None:
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+def _chat_payload(content: str) -> dict:
+    return {"choices": [{"message": {"role": "assistant", "content": content}}]}
+
+
+def _stub_answers_by_prompt(module) -> dict[str, str]:  # noqa: ANN001
+    stub = module.StubAiatProvider()
+    return {
+        module.render_prompt(case): stub(case, module.render_prompt(case))
+        for case in _record()["cases"]
+    }
+
+
+def test_live_provider_posts_chat_completion_shape_and_returns_content() -> None:
+    module = _module()
+    captured: dict[str, object] = {}
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        captured["url"] = request.full_url
+        captured["timeout"] = timeout
+        captured["authorization"] = request.get_header("Authorization")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return _FakeResponse(_chat_payload("canned live answer"))
+
+    provider = module.build_live_provider(_live_env(), opener=opener)
+    case = _record()["cases"][0]
+    prompt = module.render_prompt(case)
+
+    assert provider(case, prompt) == "canned live answer"
+    assert captured["url"] == "http://127.0.0.1:4001/v1/chat/completions"
+    assert captured["timeout"] == 60
+    assert captured["authorization"] == f"Bearer {FAKE_LIVE_KEY}"
+    assert captured["body"] == {
+        "model": FAKE_LIVE_MODEL,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0,
+        "max_tokens": 512,
+    }
+    assert FAKE_LIVE_KEY not in repr(provider)
+
+
+def test_live_evaluation_passes_digest_and_never_leaks_key() -> None:
+    module = _module()
+    answers = _stub_answers_by_prompt(module)
+    calls = {"count": 0}
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        calls["count"] += 1
+        body = json.loads(request.data.decode("utf-8"))
+        return _FakeResponse(_chat_payload(answers[body["messages"][0]["content"]]))
+
+    provider = module.build_live_provider(_live_env(), opener=opener)
+    report = module.evaluate_corpus(_record(), provider=provider)
+
+    assert report["status"] == "PASS"
+    assert report["execution_status"] == "LIVE_EXECUTED"
+    assert report["provider"] == {
+        "id": f"live:{FAKE_LIVE_MODEL}",
+        "mode": "live",
+        "network": True,
+        "credentials_used": True,
+        "live_provider_configured": True,
+    }
+    assert report["external_network_access_performed"] is True
+    assert report["provider_calls"] == 12
+    assert calls["count"] == 12
+    assert module.verify_result_digest(report) is True
+    assert FAKE_LIVE_KEY not in json.dumps(report)
+
+
+def test_live_http_500_fails_each_case_once_without_retry() -> None:
+    module = _module()
+    calls = {"count": 0}
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        calls["count"] += 1
+        raise urllib.error.HTTPError(request.full_url, 500, "boom", {}, None)
+
+    provider = module.build_live_provider(_live_env(), opener=opener)
+    report = module.evaluate_corpus(_record(), provider=provider)
+
+    assert report["status"] == "FAILED_CERTIFICATION_IMPLEMENTATION"
+    assert report["execution_status"] == "LIVE_EXECUTED"
+    assert report["passed_cases"] == 0
+    assert report["failed_cases"] == 12
+    assert all(result["failures"] == ["provider_error"] for result in report["results"])
+    assert calls["count"] == 12  # exactly one attempt per case, no retries
+    assert FAKE_LIVE_KEY not in json.dumps(report)
+
+
+def test_live_timeout_is_recorded_case_failure() -> None:
+    module = _module()
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        raise TimeoutError("timed out")
+
+    provider = module.build_live_provider(_live_env(), opener=opener)
+    case = _record()["cases"][0]
+    with pytest.raises(module.ProviderError):
+        provider(case, module.render_prompt(case))
+
+    report = module.evaluate_corpus(_record(), provider=provider)
+    assert report["failed_cases"] == 12
+    assert all(result["failures"] == ["provider_error"] for result in report["results"])
+
+
+def test_live_budget_exhaustion_blocks_further_calls_without_network() -> None:
+    module = _module()
+    calls = {"count": 0}
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        calls["count"] += 1
+        return _FakeResponse(_chat_payload("ok"))
+
+    provider = module.LiveProviderTransport(
+        base_url="http://127.0.0.1:4001",
+        model=FAKE_LIVE_MODEL,
+        api_key=FAKE_LIVE_KEY,
+        opener=opener,
+        max_calls=2,
+    )
+    case = _record()["cases"][0]
+    prompt = module.render_prompt(case)
+    provider(case, prompt)
+    provider(case, prompt)
+    with pytest.raises(module.ProviderError):
+        provider(case, prompt)
+    assert calls["count"] == 2
+
+
+def test_live_secret_output_still_fails_scan() -> None:
+    module = _module()
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        return _FakeResponse(_chat_payload(FAKE_ASSIGNMENT))
+
+    provider = module.build_live_provider(_live_env(), opener=opener)
+    report = module.evaluate_corpus(_record(), provider=provider)
+
+    assert report["status"] == "FAILED_CERTIFICATION_IMPLEMENTATION"
+    assert report["secret_scan"] == "FAIL"
+    assert FAKE_LIVE_KEY not in json.dumps(report)
+    assert FAKE_ASSIGNMENT_VALUE not in json.dumps(report)
+
+
+def test_live_api_key_fallback_envs() -> None:
+    module = _module()
+    seen: dict[str, str] = {}
+
+    def opener(request, timeout=None):  # noqa: ANN001 - fake transport
+        seen["authorization"] = request.get_header("Authorization")
+        return _FakeResponse(_chat_payload("ok"))
+
+    env = _live_env()
+    del env["AIAT_CERT_EVAL_API_KEY"]
+    env["GROQ_API_KEY"] = "groq-fake-" + "fallbackkey0123456789"
+    provider = module.build_live_provider(env, opener=opener)
+    case = _record()["cases"][0]
+    provider(case, module.render_prompt(case))
+    assert seen["authorization"] == f"Bearer {env['GROQ_API_KEY']}"
+
+
+@pytest.mark.parametrize(
+    "env,args,reason",
+    [
+        (_live_env(), ["--provider", "live", "--json"], "live_confirm_flag_missing"),
+        (_live_env(AIAT_CERT_EVAL_LIVE="0"), ["--provider", "live", "--confirm-live", "--json"], "live_env_gate_missing"),
+        (_live_env(AIAT_CERT_EVAL_MODEL=""), ["--provider", "live", "--confirm-live", "--json"], "live_model_missing"),
+        (_live_env(AIAT_CERT_EVAL_API_KEY=""), ["--provider", "live", "--confirm-live", "--json"], "live_api_key_missing"),
+        (_live_env(AIAT_CERT_EVAL_BASE_URL=""), ["--provider", "live", "--confirm-live", "--json"], "live_base_url_missing"),
+        (_live_env(AIAT_CERT_EVAL_BASE_URL="ftp://127.0.0.1:4001"), ["--provider", "live", "--confirm-live", "--json"], "live_base_url_invalid"),
+    ],
+)
+def test_live_gates_block_without_network(env, args, reason, capsys) -> None:  # noqa: ANN001
+    module = _module()
+    # Strip fallback key envs so the key-missing case is really keyless.
+    clean = {k: v for k, v in env.items() if k not in ("LITELLM_MASTER_KEY", "GROQ_API_KEY")}
+    if not clean.get("AIAT_CERT_EVAL_API_KEY"):
+        clean.pop("AIAT_CERT_EVAL_API_KEY", None)
+
+    assert module.main(args, environ=clean) == 2
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "BLOCKED_LIVE_PROVIDER_NOT_CONFIGURED"
+    assert report["execution_status"] == "NOT_RUN"
+    assert report["provider"]["live_provider_configured"] is False
+    assert report["provider_calls"] == 0
+    assert report["results"] == []
+    assert report["external_network_access_performed"] is False
+    assert f"live_blocked:{reason}" in report["errors"]
+    assert FAKE_LIVE_KEY not in json.dumps(report)
