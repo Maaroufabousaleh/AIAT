@@ -358,6 +358,21 @@ Licence metadata never needs a CEO override because it is not a gate. Source aut
 
 ## 6. Worker and steward architecture
 
+### Optional agent workspaces
+
+The [external workspace design](Docs/current/OPEN_SANDBOX_MCP.md) describes a replaceable execution provider. AIAT retains orchestration, project state, identity, approvals, credentials, budget and evidence. Expose only authorized actions through the tool service and versioned worker adapters. Never give a runtime the gateway's administrator credentials.
+
+| Role | Execution policy | Evidence and limits |
+| --- | --- | --- |
+| CEO, chiefs and managers | Plan and delegate without compute by default. | Bind child grants to project, purpose and remaining budget. Fan-out cannot increase total capacity. |
+| Research and browser workers | Prefer governed APIs, then a private browser with approved destinations. | Capture source references and sanitized outputs. Never inherit another worker's login. |
+| Coding workers including OpenHands or OpenCode | One isolated CLI per active task. Qualify the provider's execution backend first. | Stage a scoped checkout and return a patch and tests. Deny host sockets, nested privileged launch and direct publishing. |
+| QA and security reviewers | Independent clean lease with reviewed inputs. | Verify patch digest and attach results to the Worker Run. Require separate approval for external effects. |
+| GUI specialists and operator handoff | Lease a desktop only when necessary. Give one actor input control at a time. | Audit takeover, suspend automated input and expire the session on revocation. |
+| Stewards and operations | Observe through AIAT events and status. | Show owner, purpose, queue age, expiry, costs and cleanup failures. Route cancellation through AIAT policy. |
+
+A project workspace remains a durable AIAT record. A leased execution workspace is disposable. Multiple workers on a project exchange reviewed artifacts through AIAT and retain separate identities.
+
 ### 6.1 Three-layer worker model
 
 Every specialist worker is composed of:
