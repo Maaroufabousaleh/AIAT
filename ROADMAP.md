@@ -1848,11 +1848,14 @@ Required outcomes:
   proof remain;
 - [x] parallel branch declarations, join fan-in, and switch case targets are
   reconciled with persisted edges by `aiat.flow-topology-check.v1`; live
-  fan-out/join, watchdog, and crash/recovery proof remain;
+  fan-out/join proof remains (watchdog persistence and cold-crash recovery
+  are proved by `40da1fad`, with pause/resume kill-during-transition proof
+  in `bc7f104d`);
 - [x] real traversal semantics are covered by `aiat.flow-execution-semantics.v1`:
   branch fan-out, one-branch join waiting, exactly-once join scheduling,
-  selected switch routing, and unknown-case blocking; live fan-out/join,
-  watchdog, and crash/recovery proof remain;
+  selected switch routing, and unknown-case blocking; live fan-out/join
+  proof remains (watchdog persistence and cold-crash recovery are proved by
+  `40da1fad`, with pause/resume kill-during-transition proof in `bc7f104d`);
 - [x] governed asynchronous task binding is covered by
   `aiat.flow-worker-binding.v1`: queued/claimed/running runs keep their node
   active, terminal runs are the only settlement authority, parallel bindings
@@ -1865,7 +1868,9 @@ Required outcomes:
   `aiat.workflow-watchdog-recovery.v1`: boot grace, downtime-aware timeout,
   watchdog failure, recorded-safe-state retry, terminal-state exclusion,
   explicit cancellation, review-circuit escalation, node-timeout failure, and
-  invalid-transition rejection; native watchdog/cold-crash proof remains;
+  invalid-transition rejection; watchdog persistence and cold-crash recovery
+  are proved (`40da1fad`, with pause/resume kill-during-transition proof in
+  `bc7f104d`);
 - first terminal issue completion observations update durable agent profiles exactly once; terminal transitions also persist sprint-level KPI aggregates with source issue/profile lineage, while live transition/recovery proof remains;
 - parallel/join, switch, escalation, timeout, cancellation, watchdog, cold crash, and safe retry pass live;
 - one complete software-delivery project succeeds from UI and API, including archive and evidence.

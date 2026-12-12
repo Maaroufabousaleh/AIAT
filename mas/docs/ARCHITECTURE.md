@@ -16,9 +16,8 @@
 ## Verified Runtime Planes and Ownership
 
 The current AIAT runtime is intentionally split into two legitimate planes.
-This is a working-tree architecture fact based on `HEAD`
-`0f068476db908ee43bbc52900bf421394a121e6c`, not a proposal to force every
-agent through one interface.
+This is a working-tree architecture fact based on the current `HEAD` at the
+time of writing, not a proposal to force every agent through one interface.
 
 ### Governance/company-agent plane
 
@@ -103,11 +102,12 @@ budgets, model policy, credentials, or canonical evidence.
 empty `environment` mapping produces an explicitly empty environment; it is
 never replaced with `os.environ`. Callers must provide required non-secret
 values explicitly, and the adapter copies and validates that mapping before
-launch. `AdapterContext.secrets` is a compatibility channel for
-runtime-specific bootstrap credentials and is never copied into a process
-child; its values are also hidden from the context representation. New
-integrations should prefer opaque `secret_refs` resolved through an AIAT
-governed service boundary.
+launch. `AdapterContext` has no raw-secret field or accessor: secret material
+crosses only as opaque `SecretLeaseRef` values in `secret_leases` (plus
+legacy `secret_refs` names), resolved at the governed execution boundary via
+`resolve_secret` and never copied into a process child. New integrations
+should prefer opaque `secret_refs` resolved through an AIAT governed service
+boundary.
 
 This boundary does not make a process trusted: a process still has the host
 user's filesystem and network reach unless it is launched through a certified
@@ -119,8 +119,9 @@ diagnostics.
 The separate legacy/parallel adapter family under
 `mas/packages/mas-core/mas_core/worker_registry/` is inventoried in the
 [canonical AIAT OSS architecture and implementation plan](AIAT_OSS_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md).
-It remains unchanged until caller, import, manifest, and dynamic-reference
-analysis justifies a later consolidation.
+The AutoGen, Letta, and Microsoft Agent Framework adapters in that family now
+subclass `NativeWorkerAdapter`; further consolidation awaits caller, import,
+manifest, and dynamic-reference analysis.
 
 ---
 
