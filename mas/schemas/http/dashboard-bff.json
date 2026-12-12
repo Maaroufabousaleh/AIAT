@@ -1,0 +1,1225 @@
+{
+  "generator": "scripts/bff_spec_gen.py",
+  "operation_count": 156,
+  "route_count": 128,
+  "routes": [
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/approvals/project-decisions",
+      "source": "apps/mas-dashboard/app/api/approvals/project-decisions/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/auth/login",
+      "source": "apps/mas-dashboard/app/api/auth/login/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/auth/logout",
+      "source": "apps/mas-dashboard/app/api/auth/logout/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/ceo/messages",
+      "source": "apps/mas-dashboard/app/api/ceo/messages/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "record_id"
+      ],
+      "path": "/api/ceo/privileged-actions/[record_id]/approve",
+      "source": "apps/mas-dashboard/app/api/ceo/privileged-actions/[record_id]/approve/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/ceo/privileged-actions/audit",
+      "source": "apps/mas-dashboard/app/api/ceo/privileged-actions/audit/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/ceo/privileged-actions/pending",
+      "source": "apps/mas-dashboard/app/api/ceo/privileged-actions/pending/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/companies",
+      "source": "apps/mas-dashboard/app/api/companies/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/companies/[id]",
+      "source": "apps/mas-dashboard/app/api/companies/[id]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/companies/[id]/budgets",
+      "source": "apps/mas-dashboard/app/api/companies/[id]/budgets/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id",
+        "operation"
+      ],
+      "path": "/api/companies/[id]/manifest/[operation]",
+      "source": "apps/mas-dashboard/app/api/companies/[id]/manifest/[operation]/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/credentials",
+      "source": "apps/mas-dashboard/app/api/credentials/route.ts"
+    },
+    {
+      "methods": [
+        "DELETE",
+        "GET",
+        "PATCH"
+      ],
+      "params": [
+        "name"
+      ],
+      "path": "/api/credentials/[name]",
+      "source": "apps/mas-dashboard/app/api/credentials/[name]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/dlq",
+      "source": "apps/mas-dashboard/app/api/dlq/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/dlq/[id]/replay",
+      "source": "apps/mas-dashboard/app/api/dlq/[id]/replay/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/evaluations",
+      "source": "apps/mas-dashboard/app/api/evaluations/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "kind",
+        "id"
+      ],
+      "path": "/api/evidence/[kind]/[id]",
+      "source": "apps/mas-dashboard/app/api/evidence/[kind]/[id]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/executive/actions/catalogue",
+      "source": "apps/mas-dashboard/app/api/executive/actions/catalogue/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/executive/actions/ceo/privileged-actions",
+      "source": "apps/mas-dashboard/app/api/executive/actions/ceo/privileged-actions/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/executive/actions/cfo/model-overrides",
+      "source": "apps/mas-dashboard/app/api/executive/actions/cfo/model-overrides/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/executive/actions/cto/worker-runs",
+      "source": "apps/mas-dashboard/app/api/executive/actions/cto/worker-runs/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/executive/reconciliation",
+      "source": "apps/mas-dashboard/app/api/executive/reconciliation/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "role"
+      ],
+      "path": "/api/executive/views/[role]",
+      "source": "apps/mas-dashboard/app/api/executive/views/[role]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/flow-templates",
+      "source": "apps/mas-dashboard/app/api/flow-templates/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/flows",
+      "source": "apps/mas-dashboard/app/api/flows/route.ts"
+    },
+    {
+      "methods": [
+        "DELETE",
+        "GET",
+        "PUT"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/[id]",
+      "source": "apps/mas-dashboard/app/api/flows/[id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/[id]/migrate-legacy-tasks",
+      "source": "apps/mas-dashboard/app/api/flows/[id]/migrate-legacy-tasks/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/flows/dry-run",
+      "source": "apps/mas-dashboard/app/api/flows/dry-run/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/flows/instances",
+      "source": "apps/mas-dashboard/app/api/flows/instances/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/action",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/action/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/context",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/context/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/escalate",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/escalate/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/executions",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/executions/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/migrate",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/migrate/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/node-action",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/node-action/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/override",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/override/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/retry",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/retry/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/flows/instances/[id]/switch",
+      "source": "apps/mas-dashboard/app/api/flows/instances/[id]/switch/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/flows/instances/active",
+      "source": "apps/mas-dashboard/app/api/flows/instances/active/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/governance/model-profiles",
+      "source": "apps/mas-dashboard/app/api/governance/model-profiles/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/governance/model-profiles/catalogue",
+      "source": "apps/mas-dashboard/app/api/governance/model-profiles/catalogue/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/governance/model-profiles/resolve-preview",
+      "source": "apps/mas-dashboard/app/api/governance/model-profiles/resolve-preview/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/governance/runs",
+      "source": "apps/mas-dashboard/app/api/governance/runs/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "run_id"
+      ],
+      "path": "/api/governance/runs/[run_id]",
+      "source": "apps/mas-dashboard/app/api/governance/runs/[run_id]/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "run_id",
+        "resource"
+      ],
+      "path": "/api/governance/runs/[run_id]/[resource]",
+      "source": "apps/mas-dashboard/app/api/governance/runs/[run_id]/[resource]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/governance/stewards",
+      "source": "apps/mas-dashboard/app/api/governance/stewards/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "worker_id",
+        "action"
+      ],
+      "path": "/api/governance/stewards/[worker_id]/[[...action]]",
+      "source": "apps/mas-dashboard/app/api/governance/stewards/[worker_id]/[[...action]]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/health",
+      "source": "apps/mas-dashboard/app/api/health/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "resource"
+      ],
+      "path": "/api/identity/[resource]",
+      "source": "apps/mas-dashboard/app/api/identity/[resource]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/integrations/delta-readiness",
+      "source": "apps/mas-dashboard/app/api/integrations/delta-readiness/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/integrations/docling/certification-check",
+      "source": "apps/mas-dashboard/app/api/integrations/docling/certification-check/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/integrations/github/repository-metadata",
+      "source": "apps/mas-dashboard/app/api/integrations/github/repository-metadata/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/integrations/n8n/edge-policy",
+      "source": "apps/mas-dashboard/app/api/integrations/n8n/edge-policy/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/integrations/pm",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "conflict_id"
+      ],
+      "path": "/api/integrations/pm/conflicts/[conflict_id]/resolve",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/conflicts/[conflict_id]/resolve/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/integrations/pm/connections",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "connection_id"
+      ],
+      "path": "/api/integrations/pm/connections/[connection_id]/apply",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/[connection_id]/apply/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "connection_id"
+      ],
+      "path": "/api/integrations/pm/connections/[connection_id]/capabilities",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/[connection_id]/capabilities/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "connection_id"
+      ],
+      "path": "/api/integrations/pm/connections/[connection_id]/doctor",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/[connection_id]/doctor/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "connection_id"
+      ],
+      "path": "/api/integrations/pm/connections/[connection_id]/health",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/[connection_id]/health/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "connection_id"
+      ],
+      "path": "/api/integrations/pm/connections/[connection_id]/plan",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/[connection_id]/plan/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "connection_id"
+      ],
+      "path": "/api/integrations/pm/connections/[connection_id]/reconcile",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/connections/[connection_id]/reconcile/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]/approve",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/approve/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]/arm",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/arm/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]/audit-evidence",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/audit-evidence/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]/disarm",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/disarm/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]/expire",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/expire/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/inbound-canaries/[plan_id]/replay-verified-event",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/inbound-canaries/[plan_id]/replay-verified-event/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/integrations/pm/lifecycle-plans",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/lifecycle-plans/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/lifecycle-plans/[plan_id]",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/lifecycle-plans/[plan_id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/lifecycle-plans/[plan_id]/apply",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/lifecycle-plans/[plan_id]/apply/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/lifecycle-plans/[plan_id]/approve",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/lifecycle-plans/[plan_id]/approve/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "plan_id"
+      ],
+      "path": "/api/integrations/pm/lifecycle-plans/[plan_id]/reject",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/lifecycle-plans/[plan_id]/reject/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "project_id"
+      ],
+      "path": "/api/integrations/pm/projects/[project_id]/bindings",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/projects/[project_id]/bindings/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "project_id"
+      ],
+      "path": "/api/integrations/pm/projects/[project_id]/provisioning/apply",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/projects/[project_id]/provisioning/apply/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "project_id"
+      ],
+      "path": "/api/integrations/pm/projects/[project_id]/provisioning/plan",
+      "source": "apps/mas-dashboard/app/api/integrations/pm/projects/[project_id]/provisioning/plan/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "container"
+      ],
+      "path": "/api/logs/[container]",
+      "source": "apps/mas-dashboard/app/api/logs/[container]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/metrics",
+      "source": "apps/mas-dashboard/app/api/metrics/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/model-profiles",
+      "source": "apps/mas-dashboard/app/api/model-profiles/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "profile_id"
+      ],
+      "path": "/api/model-profiles/[profile_id]/versions",
+      "source": "apps/mas-dashboard/app/api/model-profiles/[profile_id]/versions/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "profile_id",
+        "version_id"
+      ],
+      "path": "/api/model-profiles/[profile_id]/versions/[version_id]/activate",
+      "source": "apps/mas-dashboard/app/api/model-profiles/[profile_id]/versions/[version_id]/activate/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/model-profiles/resolve-preview",
+      "source": "apps/mas-dashboard/app/api/model-profiles/resolve-preview/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "trace_id"
+      ],
+      "path": "/api/observability/incidents/[trace_id]",
+      "source": "apps/mas-dashboard/app/api/observability/incidents/[trace_id]/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/projects",
+      "source": "apps/mas-dashboard/app/api/projects/route.ts"
+    },
+    {
+      "methods": [
+        "DELETE",
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/archive",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/archive/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/artifacts",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/artifacts/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id",
+        "artifact_id"
+      ],
+      "path": "/api/projects/[id]/artifacts/[artifact_id]/download",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/artifacts/[artifact_id]/download/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/audit-timeline",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/audit-timeline/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/context",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/context/route.ts"
+    },
+    {
+      "methods": [
+        "DELETE",
+        "GET"
+      ],
+      "params": [
+        "id",
+        "item_id"
+      ],
+      "path": "/api/projects/[id]/context/[item_id]",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/context/[item_id]/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/decisions",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/decisions/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/documents",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/documents/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id",
+        "documentId",
+        "action"
+      ],
+      "path": "/api/projects/[id]/documents/[documentId]/[action]",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/documents/[documentId]/[action]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/evidence",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/evidence/route.ts"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/evidence-policy",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/evidence-policy/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/evidence/package",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/evidence/package/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/flow-instance",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/flow-instance/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/issues",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/issues/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "params": [
+        "id",
+        "issue_id"
+      ],
+      "path": "/api/projects/[id]/issues/[issue_id]",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/issues/[issue_id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id",
+        "issue_id"
+      ],
+      "path": "/api/projects/[id]/issues/[issue_id]/comments",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/issues/[issue_id]/comments/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/repository",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/repository/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/retry",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/retry/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/start",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/start/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/state-history",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/state-history/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/transition",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/transition/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/workspace",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/workspace/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/runtimes",
+      "source": "apps/mas-dashboard/app/api/runtimes/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/runtimes/validate",
+      "source": "apps/mas-dashboard/app/api/runtimes/validate/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "team_id"
+      ],
+      "path": "/api/streams/[team_id]",
+      "source": "apps/mas-dashboard/app/api/streams/[team_id]/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/system/company",
+      "source": "apps/mas-dashboard/app/api/system/company/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/system/hierarchy",
+      "source": "apps/mas-dashboard/app/api/system/hierarchy/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/system/orchestration",
+      "source": "apps/mas-dashboard/app/api/system/orchestration/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/system/org-graph",
+      "source": "apps/mas-dashboard/app/api/system/org-graph/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/system/permissions",
+      "source": "apps/mas-dashboard/app/api/system/permissions/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/system/resume",
+      "source": "apps/mas-dashboard/app/api/system/resume/route.ts"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "params": [],
+      "path": "/api/system/schedule",
+      "source": "apps/mas-dashboard/app/api/system/schedule/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/system/seed-default-company",
+      "source": "apps/mas-dashboard/app/api/system/seed-default-company/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/system/shutdown",
+      "source": "apps/mas-dashboard/app/api/system/shutdown/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/system/status",
+      "source": "apps/mas-dashboard/app/api/system/status/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [],
+      "path": "/api/tools",
+      "source": "apps/mas-dashboard/app/api/tools/route.ts"
+    },
+    {
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "params": [],
+      "path": "/api/workers",
+      "source": "apps/mas-dashboard/app/api/workers/route.ts"
+    },
+    {
+      "methods": [
+        "DELETE",
+        "GET",
+        "PUT"
+      ],
+      "params": [
+        "worker_id"
+      ],
+      "path": "/api/workers/[worker_id]",
+      "source": "apps/mas-dashboard/app/api/workers/[worker_id]/route.ts"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "params": [
+        "worker_id"
+      ],
+      "path": "/api/workers/[worker_id]/evaluate",
+      "source": "apps/mas-dashboard/app/api/workers/[worker_id]/evaluate/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "worker_id"
+      ],
+      "path": "/api/workers/[worker_id]/evaluations",
+      "source": "apps/mas-dashboard/app/api/workers/[worker_id]/evaluations/route.ts"
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "params": [
+        "worker_id"
+      ],
+      "path": "/api/workers/[worker_id]/status",
+      "source": "apps/mas-dashboard/app/api/workers/[worker_id]/status/route.ts"
+    }
+  ],
+  "schema_version": "1"
+}

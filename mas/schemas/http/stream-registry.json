@@ -1,0 +1,84 @@
+{
+  "dashboard_count": 2,
+  "endpoint_count": 4,
+  "endpoints": [
+    {
+      "dashboard_path": "/api/logs/[container]",
+      "derivations": [
+        "bff:source-text/event-stream",
+        "dashboard:route-source"
+      ],
+      "media_types": [
+        "text/event-stream"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "openapi_media_types": [],
+      "operation_id": null,
+      "origin": "dashboard-bff",
+      "path": "/api/logs/[container]",
+      "source": "apps/mas-dashboard/app/api/logs/[container]/route.ts"
+    },
+    {
+      "dashboard_path": "/api/streams/[team_id]",
+      "derivations": [
+        "bff:source-text/event-stream",
+        "dashboard:route-source",
+        "dashboard:streams-proxy-route"
+      ],
+      "media_types": [
+        "text/event-stream"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "openapi_media_types": [],
+      "operation_id": null,
+      "origin": "dashboard-bff",
+      "path": "/api/streams/[team_id]",
+      "source": "apps/mas-dashboard/app/api/streams/[team_id]/route.ts"
+    },
+    {
+      "dashboard_path": null,
+      "derivations": [
+        "openapi:stream-wording",
+        "source:StreamingResponse"
+      ],
+      "media_types": [
+        "text/event-stream"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "openapi_media_types": [
+        "application/json"
+      ],
+      "operation_id": "stream_container_logs_system_logs__container__get",
+      "origin": "orchestrator",
+      "path": "/system/logs/{container}",
+      "source": "apps/orchestrator-api/orchestrator_api/main.py"
+    },
+    {
+      "dashboard_path": null,
+      "derivations": [
+        "source:StreamingResponse",
+        "openapi:request-stream-flag"
+      ],
+      "media_types": [
+        "text/event-stream"
+      ],
+      "methods": [
+        "POST"
+      ],
+      "openapi_media_types": [],
+      "operation_id": null,
+      "origin": "orchestrator",
+      "path": "/v1/chat/completions",
+      "source": "apps/orchestrator-api/orchestrator_api/llm_gateway_compat.py"
+    }
+  ],
+  "generator": "scripts/stream_spec_registry.py",
+  "orchestrator_count": 2,
+  "schema_version": "1"
+}

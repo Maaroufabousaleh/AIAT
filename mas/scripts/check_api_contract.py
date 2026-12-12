@@ -3,7 +3,10 @@
 The orchestrator's OpenAPI document is generated from the running FastAPI
 application, canonicalized, and checked against the committed JSON artifact
 and its provenance record.  The existing protocol JSON Schema is checked in
-the same invocation so API and worker-message contracts cannot drift silently.
+the same invocation so API and worker-message contracts cannot drift silently.  The dashboard BFF route inventory
+(``schemas/http/dashboard-bff.json``) and the streaming/SSE endpoint
+registry (``schemas/http/stream-registry.json``) are regenerated and
+checked the same way, so dashboard proxy and stream drift is visible too.
 
 ``--write`` is intentionally an explicit developer/release action.  CI runs
 the default verification mode and fails when the generated contract changes
@@ -27,6 +30,8 @@ PROVENANCE_PATH = MAS_ROOT / "docs" / "provenance" / "api_contract.yaml"
 PROTOCOL_SCHEMA_PATH = MAS_ROOT / "packages" / "mas-core" / "schemas" / "protocol" / "aiat.v1.schema.json"
 TYPESCRIPT_PATH = MAS_ROOT / "apps" / "mas-dashboard" / "lib" / "generated" / "orchestrator-api.ts"
 PYTHON_SDK_PATH = MAS_ROOT / "packages" / "mas-api-sdk" / "mas_api_sdk" / "generated.py"
+BFF_PATH = MAS_ROOT / "schemas" / "http" / "dashboard-bff.json"
+STREAM_PATH = MAS_ROOT / "schemas" / "http" / "stream-registry.json"
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -53,9 +58,23 @@ def _protocol_schema() -> dict[str, Any]:
     return bundle
 
 
-def _write_json(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+def _int_or(value: Any, fallback: int = 0) -> int:
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _provenance_int(
+    record: dict[str, Any], key: str, errors: list[str], label: str
+) -> int:
+    """Parse a provenance integer, reporting bad values instead of raising."""
+    raw = record.get(key, -1)
+    try:
+        return int(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        errors.append(f"{label}.{key} is not an integer: {raw!r}")
+        return -1
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -65,18 +84,21 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return value
 
 
-def _verify_artifact(path: Path, expected: dict[str, Any]) -> list[str]:
+def _verify_artifact(
+    path: Path, expected: dict[str, Any], artifact: dict[str, Any] | None = None
+) -> list[str]:
     errors: list[str] = []
-    try:
-        artifact = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return [f"{path}: unable to read JSON artifact: {exc}"]
+    if artifact is None:
+        try:
+            artifact = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return [f"{path}: unable to read JSON artifact: {exc}"]
     if not isinstance(artifact, dict):
         return [f"{path}: JSON artifact must be an object"]
     actual_hash = hashlib.sha256(_canonical_bytes(artifact)).hexdigest()
     if actual_hash != str(expected.get("sha256", "")):
         errors.append(f"{path}: sha256 mismatch (expected {expected.get('sha256')}, got {actual_hash})")
-    expected_paths = int(expected.get("path_count", -1))
+    expected_paths = _provenance_int(expected, "path_count", errors, str(path))
     actual_paths = len(artifact.get("paths") or {})
     if expected_paths != actual_paths:
         errors.append(f"{path}: path_count mismatch (expected {expected_paths}, got {actual_paths})")
@@ -93,8 +115,16 @@ def verify(*, write: bool = False) -> tuple[dict[str, Any], list[str]]:
     openapi_hash = hashlib.sha256(_canonical_bytes(openapi)).hexdigest()
     protocol_hash = hashlib.sha256(_canonical_bytes(protocol)).hexdigest()
 
+    # --write is atomic across the JSON artifacts: nothing is written
+    # until the OpenAPI, BFF, and stream artifacts have all generated.
+    pending_writes: list[tuple[Path, bytes]] = []
     if write:
-        _write_json(OPENAPI_PATH, openapi)
+        pending_writes.append(
+            (
+                OPENAPI_PATH,
+                (json.dumps(openapi, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+            )
+        )
 
     errors: list[str] = []
     try:
@@ -109,26 +139,38 @@ def verify(*, write: bool = False) -> tuple[dict[str, Any], list[str]]:
     protocol_record = provenance.get("protocol") or {}
     typescript_record = provenance.get("typescript") or {}
     python_record = provenance.get("python_sdk") or {}
+    bff_record = provenance.get("dashboard_bff") or {}
+    stream_record = provenance.get("stream_registry") or {}
     if (
         not isinstance(openapi_record, dict)
         or not isinstance(protocol_record, dict)
         or not isinstance(typescript_record, dict)
         or not isinstance(python_record, dict)
+        or not isinstance(bff_record, dict)
+        or not isinstance(stream_record, dict)
     ):
         errors.append(
-            "API contract provenance must contain openapi, protocol, typescript, and python_sdk mappings"
+            "API contract provenance must contain openapi, protocol, typescript, python_sdk, "
+            "dashboard_bff, and stream_registry mappings"
         )
         openapi_record = openapi_record if isinstance(openapi_record, dict) else {}
         protocol_record = protocol_record if isinstance(protocol_record, dict) else {}
         typescript_record = typescript_record if isinstance(typescript_record, dict) else {}
         python_record = python_record if isinstance(python_record, dict) else {}
+        bff_record = bff_record if isinstance(bff_record, dict) else {}
+        stream_record = stream_record if isinstance(stream_record, dict) else {}
 
-    errors.extend(_verify_artifact(OPENAPI_PATH, openapi_record))
-    try:
-        checked_openapi = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        checked_openapi = None
-        errors.append(f"OpenAPI artifact could not be loaded for runtime comparison: {exc}")
+    errors.extend(
+        _verify_artifact(OPENAPI_PATH, openapi_record, artifact=openapi if write else None)
+    )
+    if write:
+        checked_openapi = openapi
+    else:
+        try:
+            checked_openapi = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            checked_openapi = None
+            errors.append(f"OpenAPI artifact could not be loaded for runtime comparison: {exc}")
     if checked_openapi is not None and checked_openapi != openapi:
         errors.append("checked-in OpenAPI artifact does not match runtime app.openapi()")
     if openapi_record.get("artifact") != str(OPENAPI_PATH.relative_to(MAS_ROOT)):
@@ -180,9 +222,9 @@ def verify(*, write: bool = False) -> tuple[dict[str, Any], list[str]]:
         for method in ("delete", "get", "head", "options", "patch", "post", "put", "trace")
         if isinstance(item, dict) and isinstance(item.get(method), dict)
     )
-    if int(typescript_record.get("model_count", -1)) != model_count:
+    if _provenance_int(typescript_record, "model_count", errors, "typescript") != model_count:
         errors.append("API contract provenance typescript.model_count does not match OpenAPI")
-    if int(typescript_record.get("operation_count", -1)) != operation_count:
+    if _provenance_int(typescript_record, "operation_count", errors, "typescript") != operation_count:
         errors.append("API contract provenance typescript.operation_count does not match OpenAPI")
 
     try:
@@ -203,10 +245,95 @@ def verify(*, write: bool = False) -> tuple[dict[str, Any], list[str]]:
         )
     if python_record.get("artifact") != str(PYTHON_SDK_PATH.relative_to(MAS_ROOT)):
         errors.append("API contract provenance python_sdk.artifact does not match the generated SDK file")
-    if int(python_record.get("model_count", -1)) != model_count:
+    if _provenance_int(python_record, "model_count", errors, "python_sdk") != model_count:
         errors.append("API contract provenance python_sdk.model_count does not match OpenAPI")
-    if int(python_record.get("operation_count", -1)) != operation_count:
+    if _provenance_int(python_record, "operation_count", errors, "python_sdk") != operation_count:
         errors.append("API contract provenance python_sdk.operation_count does not match OpenAPI")
+
+    generated_bff: dict[str, Any] = {}
+    checked_bff: dict[str, Any] | None = None
+    bff_hash = ""
+    bff_ok = False
+    try:
+        from bff_spec_gen import build_inventory, render as render_bff
+
+        generated_bff = build_inventory()
+        bff_ok = True
+        if write:
+            pending_writes.append((BFF_PATH, render_bff(generated_bff)))
+            checked_bff = generated_bff
+        else:
+            checked_bff = json.loads(BFF_PATH.read_text(encoding="utf-8"))
+        if not isinstance(checked_bff, dict):
+            raise ValueError("dashboard BFF inventory artifact must be a JSON object")
+    except (ImportError, OSError, TypeError, ValueError) as exc:
+        checked_bff = None
+        bff_ok = False
+        errors.append(f"dashboard BFF inventory could not be generated: {exc}")
+    if checked_bff is not None:
+        if checked_bff != generated_bff:
+            errors.append("checked-in dashboard BFF inventory does not match the scanned route handlers")
+        bff_hash = hashlib.sha256(_canonical_bytes(checked_bff)).hexdigest()
+        if bff_hash != str(bff_record.get("sha256", "")):
+            errors.append(
+                f"dashboard BFF inventory sha256 mismatch (expected {bff_record.get('sha256')}, got {bff_hash})"
+            )
+        if _provenance_int(bff_record, "route_count", errors, "dashboard_bff") != _int_or(
+            generated_bff.get("route_count"), -2
+        ):
+            errors.append("API contract provenance dashboard_bff.route_count does not match scanned routes")
+        if _provenance_int(bff_record, "operation_count", errors, "dashboard_bff") != _int_or(
+            generated_bff.get("operation_count"), -2
+        ):
+            errors.append("API contract provenance dashboard_bff.operation_count does not match scanned routes")
+    if bff_record.get("artifact") != str(BFF_PATH.relative_to(MAS_ROOT)):
+        errors.append("API contract provenance dashboard_bff.artifact does not match the BFF inventory path")
+
+    generated_streams: dict[str, Any] = {}
+    checked_streams: dict[str, Any] | None = None
+    stream_hash = ""
+    stream_ok = False
+    try:
+        from stream_spec_registry import build_registry, render as render_streams
+
+        generated_streams = build_registry(openapi, inventory=generated_bff or None)
+        stream_ok = True
+        if write:
+            pending_writes.append((STREAM_PATH, render_streams(generated_streams)))
+            checked_streams = generated_streams
+        else:
+            checked_streams = json.loads(STREAM_PATH.read_text(encoding="utf-8"))
+        if not isinstance(checked_streams, dict):
+            raise ValueError("stream registry artifact must be a JSON object")
+    except (ImportError, OSError, TypeError, ValueError) as exc:
+        checked_streams = None
+        stream_ok = False
+        errors.append(f"stream registry could not be generated: {exc}")
+    if checked_streams is not None:
+        if checked_streams != generated_streams:
+            errors.append("checked-in stream registry does not match the OpenAPI/dashboard stream scan")
+        stream_hash = hashlib.sha256(_canonical_bytes(checked_streams)).hexdigest()
+        if stream_hash != str(stream_record.get("sha256", "")):
+            errors.append(
+                f"stream registry sha256 mismatch (expected {stream_record.get('sha256')}, got {stream_hash})"
+            )
+        for count_key in ("endpoint_count", "orchestrator_count", "dashboard_count"):
+            if _provenance_int(stream_record, count_key, errors, "stream_registry") != _int_or(
+                generated_streams.get(count_key), -2
+            ):
+                errors.append(f"API contract provenance stream_registry.{count_key} does not match scanned streams")
+    if stream_record.get("artifact") != str(STREAM_PATH.relative_to(MAS_ROOT)):
+        errors.append("API contract provenance stream_registry.artifact does not match the stream registry path")
+
+    if write:
+        if bff_ok and stream_ok:
+            for pending_path, pending_content in pending_writes:
+                pending_path.parent.mkdir(parents=True, exist_ok=True)
+                pending_path.write_bytes(pending_content)
+        else:
+            errors.append(
+                "api-contract --write aborted: BFF/stream generation failed, no artifacts written"
+            )
 
     report = {
         "openapi": {
@@ -231,6 +358,19 @@ def verify(*, write: bool = False) -> tuple[dict[str, Any], list[str]]:
             "model_count": model_count,
             "operation_count": operation_count,
             "sha256": python_hash,
+        },
+        "dashboard_bff": {
+            "artifact": str(BFF_PATH.relative_to(MAS_ROOT)),
+            "operation_count": _int_or(generated_bff.get("operation_count"), 0),
+            "route_count": _int_or(generated_bff.get("route_count"), 0),
+            "sha256": bff_hash,
+        },
+        "stream_registry": {
+            "artifact": str(STREAM_PATH.relative_to(MAS_ROOT)),
+            "dashboard_count": _int_or(generated_streams.get("dashboard_count"), 0),
+            "endpoint_count": _int_or(generated_streams.get("endpoint_count"), 0),
+            "orchestrator_count": _int_or(generated_streams.get("orchestrator_count"), 0),
+            "sha256": stream_hash,
         },
         "status": "fail" if errors else "pass",
     }
@@ -259,6 +399,15 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"api-contract: protocol {report['protocol']['protocol_version']}, "
             f"sha256={report['protocol']['sha256']}"
+        )
+        print(
+            f"api-contract: dashboard BFF {report['dashboard_bff']['route_count']} routes, "
+            f"{report['dashboard_bff']['operation_count']} operations, "
+            f"sha256={report['dashboard_bff']['sha256']}"
+        )
+        print(
+            f"api-contract: streams {report['stream_registry']['endpoint_count']} endpoints, "
+            f"sha256={report['stream_registry']['sha256']}"
         )
         for error in errors:
             print(f"api-contract: {error}", file=sys.stderr)
