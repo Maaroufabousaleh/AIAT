@@ -35,17 +35,17 @@ python_sdk:
 dashboard_bff:
   artifact: schemas/http/dashboard-bff.json
   generator: scripts/bff_spec_gen.py
-  route_count: 128
-  operation_count: 156
-  sha256: 5b26ebe90a6c11c4e949ef6c1abdb48a0a7acabc1f8457c10f5a4cdc6dfff052
+  route_count: 127
+  operation_count: 155
+  sha256: 3490b740455a6c87b9f8236f5241dba414b3d7ac0c289043dfdc1abc269a425a
 
 stream_registry:
   artifact: schemas/http/stream-registry.json
   generator: scripts/stream_spec_registry.py
-  endpoint_count: 4
+  endpoint_count: 3
   orchestrator_count: 2
-  dashboard_count: 2
-  sha256: c7b3d2e208e3a50083c0bf8464448e0a41026f7661017002a13914a921773213
+  dashboard_count: 1
+  sha256: 4284fc2dc4c6b1349171ab848a792deadc5caa41914ec3fb9f3aa5c3f46c1693
 
 # Licence/notices and stated restrictions remain metadata elsewhere; they are
 # not part of API/protocol compatibility or activation predicates.

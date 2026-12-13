@@ -1,7 +1,7 @@
 {
   "generator": "scripts/bff_spec_gen.py",
-  "operation_count": 156,
-  "route_count": 128,
+  "operation_count": 155,
+  "route_count": 127,
   "routes": [
     {
       "methods": [
@@ -733,16 +733,6 @@
       ],
       "path": "/api/integrations/pm/projects/[project_id]/provisioning/plan",
       "source": "apps/mas-dashboard/app/api/integrations/pm/projects/[project_id]/provisioning/plan/route.ts"
-    },
-    {
-      "methods": [
-        "GET"
-      ],
-      "params": [
-        "container"
-      ],
-      "path": "/api/logs/[container]",
-      "source": "apps/mas-dashboard/app/api/logs/[container]/route.ts"
     },
     {
       "methods": [

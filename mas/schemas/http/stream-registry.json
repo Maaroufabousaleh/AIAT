@@ -1,25 +1,7 @@
 {
-  "dashboard_count": 2,
-  "endpoint_count": 4,
+  "dashboard_count": 1,
+  "endpoint_count": 3,
   "endpoints": [
-    {
-      "dashboard_path": "/api/logs/[container]",
-      "derivations": [
-        "bff:source-text/event-stream",
-        "dashboard:route-source"
-      ],
-      "media_types": [
-        "text/event-stream"
-      ],
-      "methods": [
-        "GET"
-      ],
-      "openapi_media_types": [],
-      "operation_id": null,
-      "origin": "dashboard-bff",
-      "path": "/api/logs/[container]",
-      "source": "apps/mas-dashboard/app/api/logs/[container]/route.ts"
-    },
     {
       "dashboard_path": "/api/streams/[team_id]",
       "derivations": [
