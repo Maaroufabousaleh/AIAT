@@ -187,6 +187,8 @@
 
 ## Workstream 3 — multi-host and high-risk execution
 
+**Conditional consumer tests.** If the [external workspace provider](../OPEN_SANDBOX_MCP.md) is evaluated, run two workers on the same project with separate identities. Prove cross-session denial, duplicate acquire convergence, bounded queueing and recovery after a lost host heartbeat. Race cancellation against artifact export and verify stale generations cannot publish. Deny unavailable Kata, reconcile an interrupted release and verify no duplicate external effect. Record actual runtime, peak usage and final inventory alongside existing host evidence. This exercise adds no service delivery milestone or release credit.
+
 - [x] Certify the bounded local Postgres worker-run lease boundary with
   [`check_worker_lease_recovery_postgres.py`](../../../mas/scripts/check_worker_lease_recovery_postgres.py)
   (`a413997`) and retained evidence at
