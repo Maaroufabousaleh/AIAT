@@ -265,6 +265,17 @@ See [Dashboard and Operator UX](FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operat
 and [P1 operator UX](plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#live-operations-center--planned-increment).
 No existing alpha scoreboard or release gate is advanced by this entry.
 
+
+### AWS Amplify — optional future DevOps target (2026-12-10)
+
+**Target / optional external; not implemented or certified.** Evaluate
+Amplify as a governed deployment provider for compatible AIAT-built web
+applications, preserving existing control-plane and execution infrastructure.
+No change to current release gates or default providers. See the
+[programme decision and acceptance](../../AIAT_TARGET_PROGRAMME.md#156-future-optional-application-deployment-provider--aws-amplify)
+and [roadmap increment](../../ROADMAP.md#optional-future-devops-increment--aws-amplify-2026-12-10)
+for scope, safeguards and the future preview/QA/promotion/rollback proof.
+
 ## Authoritative document map
 
 ### Programme and delivery order
