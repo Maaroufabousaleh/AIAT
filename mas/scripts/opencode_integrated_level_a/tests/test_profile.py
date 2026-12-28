@@ -155,6 +155,99 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
         self.assertIn(relative, MODULE.BUILD_CONTEXT_PATHS)
         self.assertTrue((MODULE.MAS_ROOT / relative).is_file())
 
+    def test_exec_ceo_team_runner_is_present_with_ceo_only_identity(self) -> None:
+        config = rendered_config()
+        services = config["services"]
+        self.assertIn("exec_ceo", services)
+        self.assertIn("exec_ceo", MODULE._HEALTHY_SERVICES)
+        service = services["exec_ceo"]
+        self.assertTrue(str(service["image"]).endswith("/team-runner:local"))
+        self.assertEqual(service["build"]["dockerfile"], "infra/docker/Dockerfile.team-runner")
+        environment = service["environment"]
+        self.assertEqual(environment["TEAM_CONFIG"], "/app/teams/exec_ceo.yaml")
+        self.assertEqual(
+            environment["AIAT_CEO_API_KEY"],
+            services["orchestrator-api"]["environment"]["AIAT_CEO_API_KEY"],
+        )
+        self.assertNotIn("AIAT_WORKER_API_KEY", environment)
+        self.assertEqual(environment["ROUTER_URL"], "http://message-router:8001")
+        self.assertEqual(environment["TOOL_SERVICE_URL"], "http://tool-service:8002")
+        self.assertEqual(environment["ORCHESTRATOR_URL"], "http://orchestrator-api:8000")
+        self.assertEqual(environment["LLM_GATEWAY_URL"], "http://litellm:4000")
+        self.assertEqual(
+            environment["LLM_API_KEY"],
+            services["litellm"]["environment"]["LITELLM_MASTER_KEY"],
+        )
+        self.assertEqual(set(service["networks"]), {"control", "sandbox_gateway"})
+        for dependency in ("message-router", "tool-service", "orchestrator-api"):
+            self.assertEqual(
+                service["depends_on"][dependency]["condition"], "service_healthy"
+            )
+        read_only_targets = {
+            volume["target"] for volume in service["volumes"] if volume.get("read_only")
+        }
+        self.assertTrue({"/app/teams", "/app/prompts", "/app/workers"} <= read_only_targets)
+
+    def test_validator_rejects_worker_key_on_exec_ceo(self) -> None:
+        config = rendered_config()
+        config["services"]["exec_ceo"]["environment"]["AIAT_WORKER_API_KEY"] = "sneaky"
+        with self.assertRaisesRegex(MODULE.HarnessError, "exec_ceo_identity_invalid"):
+            MODULE._assert_profile_config(config)
+
+    def test_build_context_includes_team_runner_inputs(self) -> None:
+        for relative in (
+            "apps/team-runner",
+            "infra/docker/Dockerfile.team-runner",
+            "teams",
+        ):
+            self.assertIn(relative, MODULE.BUILD_CONTEXT_PATHS)
+            self.assertTrue((MODULE.MAS_ROOT / relative).exists(), relative)
+        self.assertIn(
+            "exec_ceo",
+            (MODULE.MAS_ROOT / "infra/compose/level-a-opencode-integrated.yml").read_text(
+                encoding="utf-8"
+            ),
+        )
+
+    def test_build_context_stages_team_runner_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source_root = Path(temporary) / "source"
+            for relative, payload in (
+                ("apps/team-runner/team_runner/main.py", "main"),
+                ("infra/docker/Dockerfile.team-runner", "dockerfile"),
+                ("infra/compose/redis-acl-init.sh", "init"),
+                ("teams/exec_ceo.yaml", "team"),
+            ):
+                staged_source = source_root / relative
+                staged_source.parent.mkdir(parents=True, exist_ok=True)
+                staged_source.write_text(payload, encoding="utf-8")
+            original_root = MODULE.MAS_ROOT
+            original_paths = MODULE.BUILD_CONTEXT_PATHS
+            MODULE.MAS_ROOT = source_root
+            MODULE.BUILD_CONTEXT_PATHS = (
+                "apps/team-runner",
+                "infra/docker/Dockerfile.team-runner",
+                "infra/compose/redis-acl-init.sh",
+                "teams",
+            )
+            try:
+                context = MODULE._prepare_build_context(Path(temporary) / "context")
+            finally:
+                MODULE.MAS_ROOT = original_root
+                MODULE.BUILD_CONTEXT_PATHS = original_paths
+            self.assertEqual(
+                (context / "apps/team-runner/team_runner/main.py").read_text(encoding="utf-8"),
+                "main",
+            )
+            self.assertEqual(
+                (context / "infra/docker/Dockerfile.team-runner").read_text(encoding="utf-8"),
+                "dockerfile",
+            )
+            self.assertEqual(
+                (context / "teams/exec_ceo.yaml").read_text(encoding="utf-8"),
+                "team",
+            )
+
     def test_build_context_stages_redis_initializer_at_context_root(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             source_root = Path(temporary) / "source"
