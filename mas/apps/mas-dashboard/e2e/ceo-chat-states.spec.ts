@@ -372,6 +372,27 @@ test("CEO chat restores a pending confirmation from history and clears it after 
                 context: { confirmation_token: confirmationToken },
               },
             }),
+          }, {
+            // Unrelated later action (parallel request sharing history):
+            // carries confirmation_token: null and must not clear the
+            // pending privileged confirmation above.
+            entry_id: "ceo-unrelated-action-002",
+            envelope: JSON.stringify({
+              message_id: "ceo-unrelated-action-002",
+              correlation_id: "ceo-unrelated-action-002",
+              message_type: "RESPONSE",
+              sender_id: "ceo",
+              timestamp: "2026-10-09T12:00:00Z",
+              payload: {
+                response: "The company is running normally.",
+                action: {
+                  type: "company_overview",
+                  status: "completed",
+                  requires_confirmation: false,
+                },
+                context: { confirmation_token: null },
+              },
+            }),
           }],
         }),
       });

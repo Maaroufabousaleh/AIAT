@@ -298,27 +298,38 @@ export default function CeoChatPage() {
   }, [entries]);
 
   useEffect(() => {
-    const latestConfirmationResponse = entries.findLast((entry) => {
-      if (!isCeoResponse(entry)) return false;
+    // Pending token comes from the latest privileged (needs_confirmation)
+    // entry. Unrelated later actions carry confirmation_token: null and must
+    // not clear it (parallel requests share this history); only a later
+    // resolution of the same action type, or a privileged_confirmation
+    // receipt, clears it.
+    const actionOf = (entry: (typeof entries)[number]): Record<string, unknown> | null => {
+      if (!isCeoResponse(entry)) return null;
       const payload = entry.parsed?.payload;
       const action = payload?.action;
       const context = payload?.context;
-      return Boolean(
-        action && typeof action === "object" && !Array.isArray(action)
-        && context && typeof context === "object" && !Array.isArray(context)
-        && Object.prototype.hasOwnProperty.call(context, "confirmation_token"),
-      );
-    });
-    if (!latestConfirmationResponse) return;
-    const payload = latestConfirmationResponse.parsed?.payload;
-    const action = payload?.action as Record<string, unknown> | undefined;
-    const context = payload?.context as Record<string, unknown> | undefined;
-    const token = context?.confirmation_token;
-    setPendingConfirmationToken(
-      action?.requires_confirmation === true && typeof token === "string"
-        ? token
-        : null,
-    );
+      if (!action || typeof action !== "object" || Array.isArray(action)) return null;
+      if (!context || typeof context !== "object" || Array.isArray(context)) return null;
+      if (!Object.prototype.hasOwnProperty.call(context, "confirmation_token")) return null;
+      return action as Record<string, unknown>;
+    };
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const action = actionOf(entries[i]);
+      if (!action || action.requires_confirmation !== true) continue;
+      const token = (entries[i].parsed?.payload?.context as Record<string, unknown> | undefined)
+        ?.confirmation_token;
+      if (typeof token !== "string") continue;
+      const resolved = entries.slice(i + 1).some((later) => {
+        const laterAction = actionOf(later);
+        if (!laterAction) return false;
+        if (laterAction.type === "privileged_confirmation") return true;
+        return laterAction.type === action.type
+          && laterAction.status !== "needs_confirmation"
+          && laterAction.requires_confirmation !== true;
+      });
+      setPendingConfirmationToken(resolved ? null : token);
+      return;
+    }
   }, [entries]);
 
   useEffect(() => {
