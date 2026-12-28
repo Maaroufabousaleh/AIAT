@@ -358,6 +358,21 @@ Licence metadata never needs a CEO override because it is not a gate. Source aut
 
 ## 6. Worker and steward architecture
 
+### Optional agent workspaces
+
+The [external workspace design](Docs/current/OPEN_SANDBOX_MCP.md) describes a replaceable execution provider. AIAT retains orchestration, project state, identity, approvals, credentials, budget and evidence. Expose only authorized actions through the tool service and versioned worker adapters. Never give a runtime the gateway's administrator credentials.
+
+| Role | Execution policy | Evidence and limits |
+| --- | --- | --- |
+| CEO, chiefs and managers | Plan and delegate without compute by default. | Bind child grants to project, purpose and remaining budget. Fan-out cannot increase total capacity. |
+| Research and browser workers | Prefer governed APIs, then a private browser with approved destinations. | Capture source references and sanitized outputs. Never inherit another worker's login. |
+| Coding workers including OpenHands or OpenCode | One isolated CLI per active task. Qualify the provider's execution backend first. | Stage a scoped checkout and return a patch and tests. Deny host sockets, nested privileged launch and direct publishing. |
+| QA and security reviewers | Independent clean lease with reviewed inputs. | Verify patch digest and attach results to the Worker Run. Require separate approval for external effects. |
+| GUI specialists and operator handoff | Lease a desktop only when necessary. Give one actor input control at a time. | Audit takeover, suspend automated input and expire the session on revocation. |
+| Stewards and operations | Observe through AIAT events and status. | Show owner, purpose, queue age, expiry, costs and cleanup failures. Route cancellation through AIAT policy. |
+
+A project workspace remains a durable AIAT record. A leased execution workspace is disposable. Multiple workers on a project exchange reviewed artifacts through AIAT and retain separate identities.
+
 ### 6.1 Three-layer worker model
 
 Every specialist worker is composed of:
@@ -1274,6 +1289,39 @@ The CEO experience has two layers:
 The copilot cannot bypass tool grants, project scope, approvals, budget, model policy, CSO veto, or human-only operations. Deterministic API-owned actions and read responses now return and stream the secret-safe `aiat.ceo-evidence.v1` envelope, and the dashboard renders bounded scalar record references and traces. Known reference kinds link to encoded project/flow/governance/worker/credential/integration/tool/project-evidence/log sections and a dedicated `/evidence/{kind}/{id}` record route; artifact, model, runtime, usage, worker-run, and trace IDs remain citation-only and payload-free. The legacy model fallback accepts only explicit stripped `AIAT_EVIDENCE: kind=id` markers and labels those citations `unverified`; resource-specific detail loading and full golden paths remain. All responses must distinguish facts, inferences, and proposed actions.
 
 ---
+
+### Live Operations Center — Target (2026-12-08)
+
+Extend the existing Next.js operator dashboard with a runtime-agnostic,
+evidence-backed company work tracker. It shall expose a live office, dynamic
+organisation and communication graphs, work/run tracker, parallel timeline,
+department workload and bottlenecks, historical replay (within retained
+evidence), and an attention queue linking to existing approvals and incidents.
+Navigation shall follow company → department → team → worker → run → evidence,
+using canonical identities and current organisation membership rather than a
+fixed office layout. Reuse existing System Visualization, Agent Streams,
+project activity, run, trace and governance surfaces instead of duplicating them.
+
+AIAT remains the sole business authority: both TeamRunner/AgentBase governance
+activity and WorkerAdapter specialist execution are observed through existing
+authoritative lifecycle, router, tool, trace, budget and approval records.
+A rebuildable, read-only activity projection shall expose bounded snapshots and
+resumable live updates, with source timestamps, provenance, explicit stale,
+unknown, offline, partial and access-denied states. Telemetry does not grant
+permission, settle a run, advance a workflow or prove completion. No additional
+agents, inference requests or mandatory service are required for the first
+version. The office renderer is optional and replaceable; its failure must not
+impair execution or accessible work tracking.
+
+Evaluate Paperclip Office as a visualization-only renderer candidate and
+Don't Be Michael as a business-UX reference; do not adopt either agent
+runtime, local terminal orchestration or external control plane. Selection
+requires measured compatibility, security, privacy, dependency and resource
+evidence. This is an additive operator-UX target, not an implementation or
+release claim. The detailed contract and delivery steps are in
+[Dashboard and Operator UX](Docs/current/FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operations-center--target)
+and the [P1 plan](Docs/current/plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#live-operations-center--planned-increment).
+Existing release gates, worker activation decisions and P0 priorities are unchanged.
 
 ## 15. Deployment and operations
 

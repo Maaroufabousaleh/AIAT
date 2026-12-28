@@ -253,6 +253,18 @@ linked feature document rather than being copied here.
 | Dashboard and operator experience | **Implemented foundation; selected current-source UI paths tested** | Projects, flows, workers, governance, tools, integrations, credentials, identity, CEO, analytics, logs, streams, DLQ, system controls, and visualization; guided company editor 1/1, company manifest flow 1/1, company budgets/reconciliation 2/2 and BFF 3/3, canonical executive choices 6/6, CEO receipt/inbox/refresh safety 5/5, issue-to-CTO action 5/5. Selected runs use mocked APIs and no provider dispatch; the company page scoped typecheck passes excluding malformed generated `.next/dev/types` | Provider-backed execution remains unauthorized; workspace-wide typecheck currently sees malformed generated `.next/dev/types`; the full CEO-to-worker project journey and native-Linux/browser matrix remain | [Dashboard and Operator UX](FEATURE_DASHBOARD_AND_OPERATOR_UX.md) · [P1 operator UX](plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#workstream-6--complete-operator-ux) |
 | Self-development and guarded autonomy | **Implemented contract; live lifecycle pending** | Candidate detection, canonical self-improvement projects, evidence/artifact manifests, gates, approvals, rollout, rollback, bounded outcomes | Live worker/provider/deployment lifecycle and human promotion evidence | [P2 scale plan](plans/P2_SCALE_STORAGE_AND_AUTONOMY_PLAN.md#workstream-4--guarded-self-improvement) · [Target Programme §16](../../AIAT_TARGET_PROGRAMME.md#16-safe-self-development-and-autonomy) |
 
+### Live Operations Center — additive target (2026-12-08)
+
+**Target / not implemented:** runtime-independent company office, live work
+tracker, organisation and communication graphs, workload, timeline, replay
+and attention view. Existing dashboard, worker-run, trace and project
+activity paths are reusable foundations, not new-feature completion evidence.
+Next: inventory sources across both runtime planes and prototype the read-only
+projection plus accessible tracker; only then evaluate the renderer.
+See [Dashboard and Operator UX](FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operations-center--target)
+and [P1 operator UX](plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#live-operations-center--planned-increment).
+No existing alpha scoreboard or release gate is advanced by this entry.
+
 ## Authoritative document map
 
 ### Programme and delivery order

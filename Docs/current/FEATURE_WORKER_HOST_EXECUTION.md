@@ -86,6 +86,16 @@ result is [`dev_host_readiness.json`](../../mas/docs/provenance/dev_host_readine
 
 ## Contract
 
+### Proposed OpenSandbox adapter sequence
+
+The [external MCP gateway](OPEN_SANDBOX_MCP.md) sits behind the worker adapter. Preserve the existing host request schema and admission checks below.
+
+1. After committed binding validation and atomic run claim, negotiate the approved profile. Resolve grants through AIAT. Bind the workspace request to project, worker, run, attempt, host generation and policy version.
+2. Map sandboxed to qualified runsc and vm_isolated to qualified Kata. Reserve trusted runc for AIAT-owned code. Reject unsupported profiles and hidden secondary execution paths. Verify effective isolation before staging data.
+3. Persist ticket, lease generation and expiry with run evidence. Bound queue waits by the current claim. Cancel pending acquisition on host loss. Renew only while host, run, budget and tool grants remain valid.
+4. Route actions through the tool service. Keep side-effect approval and deduplication in AIAT. On lease loss fence dispatch and reject late results. Reconcile unknown outcomes before retrying under a fresh attempt.
+5. Validate artifact digests, normalize usage and events into the existing worker lifecycle and release on every exit. Record cleanup debt durably if the gateway is unreachable. Keep provider capacity charged until confirmed clean without weakening AIAT's binding release rules.
+
 The implementation is in
 [`host_executor.py`](../../mas/packages/mas-core/mas_core/worker_registry/host_executor.py)
 and exposes `aiat.worker-host-execution.v1`.
@@ -105,6 +115,20 @@ requires all of the following before claiming work:
 Admission rejects a missing, stale, released, cross-plane, cross-host,
 cross-worker, or generation-mismatched binding with a stable reason code. No
 runtime is started before the checks and the atomic Worker Run claim succeed.
+
+### Existing infrastructure and migration decision
+
+Targeted source review at 5e6a952. The following applies only to an opt-in provider trial. No current route has been retired.
+
+| Component | Disposition and verification |
+| --- | --- |
+| [WorkerHostExecutor](../../mas/packages/mas-core/mas_core/worker_registry/host_executor.py) | **Keep** binding, reservation, claim renewal, cancellation and fencing. A host reservation authorizes placement. The gateway accounts for physical workspace consumption once. Correlate both IDs without charging twice. |
+| [Sandbox classes](../../mas/packages/mas-core/mas_core/sandbox_policy.py) and [execution policy](../../mas/packages/mas-core/mas_core/execution_policy.py) | **Keep** canonical aliases, runtime strength and format checks. The earlier runsc mapping is the normal OCI target. Preserve permitted stronger Kata selection and separate WASM handling. Never map every format to a Linux shell. |
+| [Tool-service runner](../../mas/apps/tool-service/tool_service/sandbox_runner.py) | **Adapt** the aiat-sandbox-runner dispatch boundary. Its execute path probes local Docker and resolves a local workspace. For remote trials validate the scoped root and relative working directory locally, stage approved files by digest, preserve read-only mode, argv, deny-all egress, timeout and output caps. Pin the remote image by digest. Reject unsupported write semantics. |
+| [Team runner](../../mas/apps/team-runner/team_runner/main.py) and [readiness probes](../../mas/scripts/check_sandbox_runtime_readiness.py) | **Keep** local checks for local routes. **Adapt** remote readiness to verified execution-host evidence. A local runsc installation cannot certify a remote provider. Keep remote mode disabled where the current preflight cannot distinguish the two. |
+| Direct Docker invocation for migrated tools | **Replace conditionally** with gateway execution. **Defer removal** of the CLI entry point and probes until configured callers, packaged scripts, CI and supported local routes have been checked. Avoid adding a second worker registry, desktop scheduler or OpenMausBot team controller. |
+
+Start with one read-only tool and a disposable project. Compare output, denial and cleanup against local execution. Expire the host claim while queued and again during execution. Require ticket cancellation, stale result rejection and one accounting settlement. Disable remote routing on failure, drain and reconcile before restoring eligible local jobs. Resolve uncertain effects manually if status cannot establish an outcome.
 
 ## Execution sequence
 

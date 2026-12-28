@@ -90,6 +90,8 @@ durable, and what evidence is sufficient to move forward.
 
 ## Architecture at a glance
 
+The [OpenSandbox and MCP workspace design](Docs/current/OPEN_SANDBOX_MCP.md) is an external service proposal for on-demand agent sessions. Implementation and deployment are separate from both product roadmaps.
+
 ![AIAT system map showing the operator, authoritative control plane, durable state, and adapter-backed external workers](docs/assets/architecture/aiat-system-map.svg)
 
 The canonical implementation view is [`mas/docs/ARCHITECTURE.md`](mas/docs/ARCHITECTURE.md).
