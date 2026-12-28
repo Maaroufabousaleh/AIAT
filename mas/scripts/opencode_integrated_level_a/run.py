@@ -49,6 +49,7 @@ BUILD_CONTEXT_PATHS = (
     "alembic.ini",
     "apps/message-router",
     "apps/orchestrator-api",
+    "apps/team-runner",
     "apps/tool-service",
     "companies",
     "docs/provenance/deterministic_file_worker_build_provenance.json",
@@ -59,6 +60,7 @@ BUILD_CONTEXT_PATHS = (
     "infra/docker/Dockerfile.message-router",
     "infra/docker/Dockerfile.opencode",
     "infra/docker/Dockerfile.orchestrator-api",
+    "infra/docker/Dockerfile.team-runner",
     "infra/docker/Dockerfile.tool-service",
     "infra/docker/opencode-entrypoint.sh",
     "infra/docker/puppeteer-config.json",
@@ -68,6 +70,7 @@ BUILD_CONTEXT_PATHS = (
     "scripts/check_runtime_adapter_conformance.py",
     "scripts/opencode_integrated_level_a/Dockerfile.fixture",
     "scripts/opencode_level_a/fixture.mjs",
+    "teams",
     "workers",
 )
 BUILD_CONTEXT_ROOT_ALIASES = (
@@ -113,6 +116,7 @@ _HEALTHY_SERVICES = (
     "opencode-runtime",
     "orchestrator-api",
     "worker-host",
+    "exec_ceo",
 )
 _COMPLETED_SERVICES = ("migrate", "minio-init", "workspace-init", "redis-acl-init")
 # The disposable stack remains bounded while allowing health-gated startup.
@@ -231,12 +235,12 @@ def _service_addresses(subnet: str) -> dict[str, str]:
     if not isinstance(network, ipaddress.IPv4Network) or network.prefixlen != 28 or not network.is_private:
         raise HarnessError("isolated_subnet_must_be_private_ipv4_slash_28")
     hosts = list(network.hosts())
-    # Docker reserves the first address as bridge gateway. Six sandbox peers
+    # Docker reserves the first address as bridge gateway. Seven sandbox peers
     # use the following stable addresses; the /28 leaves room for Docker and
     # temporary diagnostics without exhausting the small profile network.
     if len(hosts) != 14:
         raise HarnessError("isolated_subnet_capacity_invalid")
-    names = ("FIXTURE", "LITELLM", "TOOL_SERVICE", "OPENCODE", "ORCHESTRATOR", "WORKER_HOST")
+    names = ("FIXTURE", "LITELLM", "TOOL_SERVICE", "OPENCODE", "ORCHESTRATOR", "WORKER_HOST", "EXEC_CEO")
     return {
         f"AIAT_LEVEL_A_{name}_IP": str(address)
         for name, address in zip(names, hosts[1 : len(names) + 1], strict=True)
@@ -362,6 +366,7 @@ def _write_build_override(path: Path, context: Path) -> Path:
         "opencode-runtime",
         "migrate",
         "orchestrator-api",
+        "exec_ceo",
     )
     lines = ["services:"]
     for service in services:
@@ -419,6 +424,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "workspace-init",
         "orchestrator-api",
         "worker-host",
+        "exec_ceo",
     }
     if not isinstance(services, dict) or set(services) != expected_services:
         raise HarnessError("compose_service_set_changed")
@@ -452,6 +458,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "migrate": "orchestrator-api:local",
         "orchestrator-api": "orchestrator-api:local",
         "worker-host": "orchestrator-api:local",
+        "exec_ceo": "team-runner:local",
     }
     if not PROJECT_RE.fullmatch(namespace):
         raise HarnessError("profile_compose_project_name_invalid")
@@ -470,8 +477,8 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
     ):
         raise HarnessError("minio_test_binary_checksum_missing")
 
-    sandbox_services = {"provider-fixture", "litellm", "tool-service", "opencode-runtime", "orchestrator-api", "worker-host"}
-    control_services = {"postgres", "redis", "redis-acl-init", "minio", "minio-init", "message-router", "tool-service", "migrate", "orchestrator-api", "worker-host"}
+    sandbox_services = {"provider-fixture", "litellm", "tool-service", "opencode-runtime", "orchestrator-api", "worker-host", "exec_ceo"}
+    control_services = {"postgres", "redis", "redis-acl-init", "minio", "minio-init", "message-router", "tool-service", "migrate", "orchestrator-api", "worker-host", "exec_ceo"}
     for name, service in services.items():
         if service.get("env_file") or service.get("secrets") or service.get("ports"):
             raise HarnessError(f"ambient_or_host_exposure_forbidden:{name}")
@@ -616,13 +623,23 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "tool-service": "LLM_API_KEY",
         "orchestrator-api": "LLM_API_KEY",
         "opencode-runtime": "AIAT_GATEWAY_API_KEY",
+        "exec_ceo": "LLM_API_KEY",
     }
+    ceo_environment = services["exec_ceo"].get("environment") or {}
+    orchestrator_ceo_key = (services["orchestrator-api"].get("environment") or {}).get("AIAT_CEO_API_KEY")
+    if (
+        ceo_environment.get("TEAM_CONFIG") != "/app/teams/exec_ceo.yaml"
+        or not orchestrator_ceo_key
+        or ceo_environment.get("AIAT_CEO_API_KEY") != orchestrator_ceo_key
+        or "AIAT_WORKER_API_KEY" in ceo_environment
+    ):
+        raise HarnessError("exec_ceo_identity_invalid")
     for service_name, key_name in gateway_clients.items():
         client_key = services[service_name].get("environment", {}).get(key_name)
         if client_key != gateway_key:
             raise HarnessError(f"local_gateway_client_key_mismatch:{service_name}")
 
-    for name in ("tool-service", "orchestrator-api", "opencode-runtime"):
+    for name in ("tool-service", "orchestrator-api", "opencode-runtime", "exec_ceo"):
         env = services[name].get("environment") or {}
         if env.get("LLM_GATEWAY_URL", env.get("AIAT_GATEWAY_URL")) not in {
             "http://litellm:4000",
@@ -945,6 +962,7 @@ def _safe_image_build_failure_reason(output: str) -> str:
         "opencode-runtime",
         "migrate",
         "orchestrator-api",
+        "exec_ceo",
     }
     stage_services: dict[str, str] = {}
     for line in normalized.splitlines():
@@ -978,6 +996,7 @@ def _profile_image_tags(namespace: str) -> tuple[str, ...]:
         f"{namespace}/provider-fixture:local",
         f"{namespace}/opencode-runtime:1.17.13",
         f"{namespace}/orchestrator-api:local",
+        f"{namespace}/team-runner:local",
     )
 
 
