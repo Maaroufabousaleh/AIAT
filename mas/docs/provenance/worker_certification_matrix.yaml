@@ -375,19 +375,19 @@ workers:
   steward_id: null
   evidence_state: pending_live_certification
 - worker_id: research_worker
-  source_repo: local
-  source_revision: working-tree
-  version_pin: null
-  runtime_tier: external
+  source_repo: https://github.com/Maaroufabousaleh/AIAT
+  source_revision: 5b2fc22f0db48a0c1d9a47562785a961982d733f
+  version_pin: 1.0+5b2fc22f0db48a0c1d9a47562785a961982d733f
+  runtime_tier: builtin
   required_imports: []
   transport: process
-  isolation_mode: wrapper
+  isolation_mode: native
   adapter_entrypoint: WorkerAgent
   adapter_version: null
   certification_status: pending
-  security_scan_status: not_recorded
+  security_scan_status: pending
   steward_id: null
-  evidence_state: pending_live_certification
+  evidence_state: pending_security_evidence
 - worker_id: sandbox_evaluator
   source_repo: local
   source_revision: working-tree
