@@ -17,10 +17,20 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from mas_core.agent_runtime.config import AgentConfig
 from mas_core.agent_runtime.worker import WorkerAgent
 from mas_core.llm_gateway.client import LLMGatewayError
+from mas_core.llm_gateway.models import (
+    ChatMessage,
+    ChatResponse,
+    ToolCall,
+    ToolCallFunction,
+    UsageStats,
+)
+from mas_core.protocols.enums import AgentRole
 from mas_core.worker_contract import (
     AdapterContext,
+    ConformanceRunner,
     EventType,
     ModelProfileReference,
     WorkerResult,
@@ -244,6 +254,165 @@ async def test_builtin_agent_offline_without_tool_service_stays_graceful(
     assert len(result_events) == 1
     assert result_events[0].result is not None
     assert result_events[0].result.success is True
+
+
+@pytest.mark.asyncio
+async def test_builtin_agent_offers_only_granted_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dispatch runs keep the default iteration bound, but the model is
+    offered (and told about) only the tools granted to the run; every other
+    catalog tool would be denied at mediation."""
+    seen: list[dict[str, Any]] = []
+
+    async def fake_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+        seen.append(
+            {
+                "tools": [tool.function.name for tool in (tools or [])],
+                "system": messages[0]["content"] if messages else "",
+                "max_think_iterations": self.config.max_think_iterations,
+            }
+        )
+        return [{"role": "assistant", "content": "done"}]
+
+    monkeypatch.setattr(WorkerAgent, "think", fake_think)
+    monkeypatch.delenv("TOOL_SERVICE_URL", raising=False)
+
+    request = _request()  # grants ["web_search"], task research.collect
+    adapter = adapter_for_transport(
+        "process",
+        worker_id="research-worker",
+        config={"entrypoint": "WorkerAgent"},
+        context=AdapterContext(),
+    )
+    try:
+        await adapter.start(request)
+        events = await _collect(adapter, request, mediate=False)
+    finally:
+        await adapter.close()
+
+    assert seen[0]["tools"] == ["web_search"]
+    assert "`web_search`" in seen[0]["system"]
+    assert "`file_write`" not in seen[0]["system"]
+    assert seen[0]["max_think_iterations"] == 20
+    result_events = [e for e in events if e.event_type == EventType.RESULT]
+    assert len(result_events) == 1
+    assert result_events[0].result is not None
+    assert result_events[0].result.success is True
+
+
+@pytest.mark.asyncio
+async def test_conformance_probe_offers_no_tools_and_bounds_think_iterations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The universal conformance probe grants no tools, so the probe agent
+    must be offered none (no catalog in the prompt either) and its think
+    loop bounded to 2 iterations, instead of thrashing denied tool calls
+    until the probe timeout."""
+    seen: list[dict[str, Any]] = []
+
+    async def fake_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+        seen.append(
+            {
+                "tools": [tool.function.name for tool in (tools or [])],
+                "system": messages[0]["content"] if messages else "",
+                "max_think_iterations": self.config.max_think_iterations,
+            }
+        )
+        return [{"role": "assistant", "content": "ok"}]
+
+    monkeypatch.setattr(WorkerAgent, "think", fake_think)
+    monkeypatch.delenv("TOOL_SERVICE_URL", raising=False)
+
+    adapter = adapter_for_transport(
+        "process",
+        worker_id="research-worker",
+        config={"entrypoint": "WorkerAgent"},
+        context=AdapterContext(),
+    )
+    try:
+        report = await ConformanceRunner(timeout_seconds=10.0).run(
+            adapter, worker_id="research-worker"
+        )
+    finally:
+        await adapter.close()
+
+    assert report.passed, report.as_dict()
+    assert seen[0]["tools"] == []
+    assert seen[0]["max_think_iterations"] == 2
+    assert "Runtime Tool Catalog" not in seen[0]["system"]
+    assert "web_search" not in seen[0]["system"]
+    assert "No tools are granted" in seen[0]["system"]
+
+
+class _AlwaysToolCallLLM:
+    """LLM stub that insists on a tool call on every completion."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    async def chat_completion(self, messages: Any, **kwargs: Any) -> ChatResponse:
+        self.calls += 1
+        tool_call = ToolCall(
+            id=f"call-{self.calls}",
+            function=ToolCallFunction(name="web_search", arguments='{"query": "x"}'),
+        )
+        return ChatResponse(
+            message=ChatMessage(role="assistant", content=None, tool_calls=[tool_call]),
+            tool_calls=[tool_call],
+            usage=UsageStats(prompt_tokens=10, completion_tokens=5),
+            model="test-model",
+            finish_reason="tool_calls",
+        )
+
+    async def chat_completion_with_fallback(self, messages: Any, **kwargs: Any) -> ChatResponse:
+        return await self.chat_completion(messages, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_think_loop_stops_at_iteration_bound_under_persistent_denied_tool_calls() -> None:
+    """With the probe bound (max_think_iterations=2, as the adapter sets for
+    conformance), the real think loop terminates after 2 completions even
+    when every tool call is denied, instead of looping to the default 20."""
+
+    async def denied_executor(tool_name: str, tool_kwargs: dict[str, Any]) -> Any:
+        return {
+            "error": f"Tool {tool_name!r} is not granted to this Worker Run",
+            "error_code": "TOOL_NOT_GRANTED",
+        }
+
+    llm = _AlwaysToolCallLLM()
+    agent = WorkerAgent(
+        AgentConfig(
+            agent_id="probe-worker",
+            team_id="dept_test",
+            agent_role=AgentRole.WORKER,
+            agent_secret="secret",
+            llm_model="test-model",
+            llm_use_fallback=False,
+            max_think_iterations=2,
+        ),
+        llm_client=llm,  # type: ignore[arg-type]
+        tool_executor=denied_executor,
+    )
+    messages = await agent.think(
+        messages=[
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "probe"},
+        ],
+        tools=[],
+    )
+
+    assert llm.calls == 2
+    tool_messages = [m for m in messages if m.get("role") == "tool"]
+    assert len(tool_messages) == 2
+    assert "TOOL_NOT_GRANTED" in str(tool_messages[0]["content"])
 
 
 class _ControllerStorage(_SnapshotStorage):

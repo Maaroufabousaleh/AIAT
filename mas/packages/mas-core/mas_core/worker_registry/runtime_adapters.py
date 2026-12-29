@@ -3311,6 +3311,16 @@ def _builtin_agent_adapter(
             _log_failure(exc)
             return _attributed_failure(exc)
         try:
+            # Conformance/certification probes exercise the adapter contract
+            # (health/readiness/accept/execute/terminal event), not research
+            # capability. Bound their think loop to the probe shape -- one
+            # direct reply for the universal echo, one granted tool round
+            # plus a reply for a versioned case -- so a slow model cannot
+            # burn the whole probe timeout retrying denied tools. Normal
+            # dispatch keeps the AgentConfig default.
+            is_conformance_probe = request.task_type == "conformance.echo" or bool(
+                (getattr(context, "metadata", None) or {}).get("certification")
+            )
             agent_config = AgentConfig(
                 agent_id=str(config.get("agent_id") or worker_id),
                 team_id=str(config.get("team_id") or os.environ.get("AIAT_TEAM_ID") or ""),
@@ -3318,8 +3328,36 @@ def _builtin_agent_adapter(
                 agent_secret=agent_secret,
                 tool_names=[str(item) for item in (request.tool_grants or ())],
                 llm_model=exact_model or str(config.get("default_model") or config.get("llm_model") or "auto"),
+                **({"max_think_iterations": 2} if is_conformance_probe else {}),
             )
             agent = agent_class(agent_config, tool_executor=tool_executor)
+            # Offer only tools granted to this run. ``tool_names`` above is
+            # merely an additive catalog hint: AgentBase still exposes the
+            # full manifest/policy catalog (dozens of tools), but mediation
+            # denies every ungranted call (TOOL_NOT_GRANTED in dispatch,
+            # CONFORMANCE_TOOL_DENIED in the probe), so offering them only
+            # invites denied retries that each cost a full LLM completion.
+            # The system-prompt catalog is rebuilt to match, otherwise the
+            # prompt still advertises tools this run may not call.
+            granted_tool_names = {str(item) for item in (request.tool_grants or ())}
+            offered_tools = [
+                definition
+                for definition in agent.available_tool_definitions()
+                if definition.function.name in granted_tool_names
+            ]
+            system_prompt = str(getattr(agent, "_system_prompt", "") or "")
+            base_system_prompt = system_prompt.split("\n\n## Runtime Tool Catalog", 1)[0]
+            if offered_tools:
+                from mas_core.agent_runtime.tool_catalog import tool_catalog_prompt
+
+                system_prompt = (
+                    f"{base_system_prompt.rstrip()}\n\n{tool_catalog_prompt(offered_tools)}"
+                )
+            else:
+                system_prompt = (
+                    f"{base_system_prompt.rstrip()}\n\n"
+                    "No tools are granted for this run; answer directly without tool calls."
+                )
             task_input = request.task_input if isinstance(request.task_input, Mapping) else {}
             prompt_parts = [
                 str(task_input.get("prompt") or task_input.get("task") or task_input.get("query") or ""),
@@ -3342,10 +3380,10 @@ def _builtin_agent_adapter(
         try:
             messages = await agent.think(
                 messages=[
-                    {"role": "system", "content": getattr(agent, "_system_prompt", "")},
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt},
                 ],
-                tools=agent.available_tool_definitions(),
+                tools=offered_tools,
             )
         except (asyncio.CancelledError, WorkerToolResponseCancelled):
             raise
