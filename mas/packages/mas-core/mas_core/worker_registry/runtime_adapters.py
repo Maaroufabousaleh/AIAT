@@ -3164,33 +3164,68 @@ def _builtin_agent_adapter(
     agent_class = _load_certified_callable(f"{module_name}:{entrypoint}")
 
     async def _run_builtin_agent(request: WorkerRunRequest, _adapter: NativeWorkerAdapter) -> Any:
+        from uuid import NAMESPACE_URL, uuid5
+
         from mas_core.agent_runtime.config import AgentConfig
         from mas_core.protocols.enums import AgentRole
+        from mas_core.worker_contract.adapters import (
+            WorkerToolResponseCancelled,
+            WorkerToolResponseTimeout,
+        )
 
-        tool_client = None
+        # Tools are executed only through the controller-mediated path used
+        # by the other native adapters: ``adapter.request_tool`` emits a
+        # WorkerToolRequest, the controller checks grants/claim fence and
+        # the effect ledger, then invokes ``context.tool_dispatcher`` (which
+        # builds the tool-service ``_aiat_context`` claim). A bare direct
+        # ToolServiceClient carries no worker-run claim and is rejected.
+        # Offline/fixture runs without a configured tool service (and no
+        # dispatcher) keep the graceful executor-absent behaviour.
         tool_url = str(
             config.get("tool_service_url") or os.environ.get("TOOL_SERVICE_URL") or ""
         ).strip()
-        if tool_url:
-            try:
-                from mas_tools_sdk.client import ToolServiceClient
+        dispatcher = getattr(context, "tool_dispatcher", None) if context is not None else None
+        tool_executor = None
+        tool_call_counter = [0]
+        if tool_url or dispatcher is not None:
 
-                tool_secret = (
-                    _resolve_context_secret_sync(
-                        context,
-                        "tool_secret",
-                        "TOOL_SECRET",
-                        "environment:tool_secret",
-                        "environment:TOOL_SECRET",
+            async def _mediated_tool_execute(tool_name: str, tool_kwargs: dict[str, Any]) -> Any:
+                tool_call_counter[0] += 1
+                tool_request = WorkerToolRequest(
+                    run_id=request.run_id,
+                    tool_name=tool_name,
+                    arguments=dict(tool_kwargs),
+                    permission_scope=[tool_name],
+                    approval_required=False,
+                    idempotency_key=str(
+                        uuid5(
+                            NAMESPACE_URL,
+                            f"aiat:builtin:{worker_id}:{request.run_id}:{tool_name}:"
+                            f"{tool_call_counter[0]}:"
+                            f"{json.dumps(tool_kwargs, sort_keys=True, default=str)}",
+                        )
+                    ),
+                )
+                tool_request._execution_claim_fence = dict(request.execution_claim_fence)
+                try:
+                    response = await _adapter.request_tool(
+                        tool_request,
+                        timeout_seconds=30.0,
                     )
-                    or os.environ.get("TOOL_SECRET", "")
-                )
-                tool_client = ToolServiceClient(tool_url, secret=tool_secret or None)
-            except Exception:
-                logger.warning(
-                    "builtin_agent_tool_client_unavailable worker_id=%s", worker_id, exc_info=True
-                )
-                tool_client = None
+                except WorkerToolResponseTimeout:
+                    return {
+                        "error": "AIAT did not return a mediated tool response before timeout",
+                        "error_code": "TOOL_RESPONSE_TIMEOUT",
+                    }
+                if response.success:
+                    return response.result
+                error = response.error
+                return {
+                    "error": error.message if error is not None else "tool mediation failed",
+                    "error_code": error.code if error is not None else "TOOL_MEDIATION_FAILED",
+                }
+
+            tool_executor = _mediated_tool_execute
         agent_secret = (
             _resolve_context_secret_sync(
                 context,
@@ -3216,7 +3251,7 @@ def _builtin_agent_adapter(
             tool_names=[str(item) for item in (request.tool_grants or ())],
             llm_model=exact_model or str(config.get("default_model") or config.get("llm_model") or "auto"),
         )
-        agent = agent_class(agent_config, tool_client=tool_client)
+        agent = agent_class(agent_config, tool_executor=tool_executor)
         task_input = request.task_input if isinstance(request.task_input, Mapping) else {}
         prompt_parts = [
             str(task_input.get("prompt") or task_input.get("task") or task_input.get("query") or ""),
@@ -3231,6 +3266,21 @@ def _builtin_agent_adapter(
             entrypoint,
             request.task_type,
         )
+        # Return a usage-shaped result so attribution can be validated
+        # against the resolved model snapshot (provider/exact model); a
+        # bare output value (or a raised exception, which the adapter
+        # turns into an ERROR event with default usage) coerces to
+        # unattributed usage and the controller fails the run with
+        # MODEL_USAGE_ATTRIBUTION_MISMATCH instead of the provider error.
+        provider_id = (
+            str(getattr(resolved_model, "provider_id", "") or "")
+            if resolved_model is not None
+            else ""
+        ) or "litellm"
+        usage = {
+            "provider": provider_id,
+            "exact_model_id": exact_model or "omniroute-coding",
+        }
         try:
             messages = await agent.think(
                 messages=[
@@ -3239,31 +3289,35 @@ def _builtin_agent_adapter(
                 ],
                 tools=agent.available_tool_definitions(),
             )
-        finally:
-            if tool_client is not None:
-                await tool_client.close()
+        except (asyncio.CancelledError, WorkerToolResponseCancelled):
+            raise
+        except Exception as exc:
+            logger.info(
+                "builtin_agent_execution_failed worker_id=%s cause_type=%s",
+                worker_id,
+                type(exc).__name__,
+            )
+            return {
+                "success": False,
+                "output": "",
+                "usage": usage,
+                "error": {
+                    "code": "MODEL_PROVIDER_ERROR",
+                    "message": str(exc) or type(exc).__name__,
+                    "retryable": True,
+                    "category": "provider",
+                    "cause_type": type(exc).__name__,
+                },
+            }
         output = ""
         for message in reversed(messages):
             if message.get("role") == "assistant" and message.get("content"):
                 output = str(message["content"])
                 break
-        # Return a success-shaped result so usage attribution can be
-        # validated against the resolved model snapshot (provider/exact
-        # model); a bare output value coerces to unattributed usage and
-        # the controller fails the run with
-        # MODEL_USAGE_ATTRIBUTION_MISMATCH.
-        provider_id = (
-            str(getattr(resolved_model, "provider_id", "") or "")
-            if resolved_model is not None
-            else ""
-        ) or "litellm"
         return {
             "success": True,
             "output": output,
-            "usage": {
-                "provider": provider_id,
-                "exact_model_id": exact_model or "omniroute-coding",
-            },
+            "usage": usage,
         }
 
     return NativeWorkerAdapter(
