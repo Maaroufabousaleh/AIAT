@@ -15563,11 +15563,22 @@ async def _dispatch_worker_run(
         raise HTTPException(404, f"Worker {req.worker_id} not found")
     if worker.get("status") not in DISPATCHABLE_WORKER_STATUSES:
         raise HTTPException(409, "Worker is not active")
+    # Per-run grants are the WorkerRunController mediation gate
+    # (TOOL_NOT_GRANTED when a called tool is absent).  Flow task nodes
+    # dispatch with no explicit grants (TaskNodePolicy.tool_grants defaults
+    # to ()), so union in the tools this worker's capabilities declare --
+    # the same manifest source activation provisions into the tool-service
+    # registry via _provision_worker_declared_tool_grants.  Explicit
+    # caller/policy grants are preserved, never replaced, and nothing
+    # beyond the declared set is invented.  The company-assignment ceiling
+    # below still applies to the effective set.
+    declared_tool_names = await _worker_declared_tool_names(storage, worker)
+    effective_tool_grants = sorted({*req.tool_grants, *declared_tool_names})
     company_id = await _enforce_company_dispatch_grants(
         storage=storage,
         project_id=req.project_id,
         worker_id=req.worker_id,
-        tool_grants=req.tool_grants,
+        tool_grants=effective_tool_grants,
         permission_requirements=req.permission_requirements,
     )
     await _validate_worker_task_input_schema(storage, worker=worker, request=req)
@@ -15717,7 +15728,7 @@ async def _dispatch_worker_run(
             "effective_constraints": {"model_mode": "none"},
             "effective_configuration": {
                 "capability_requirements": req.capability_requirements,
-                "tool_grants": req.tool_grants,
+                "tool_grants": effective_tool_grants,
                 "permission_requirements": req.permission_requirements,
                 "workspace_mode": req.workspace_mode,
                 "budget": req.budget,
@@ -15753,7 +15764,7 @@ async def _dispatch_worker_run(
             requested_model_profile=provided_requested_model_profile,
             resolved_model_profile=resolved_model_profile,
             capability_requirements=[CapabilityRequirement.model_validate(item) for item in req.capability_requirements],
-            tool_grants=req.tool_grants,
+            tool_grants=effective_tool_grants,
             permission_requirements=req.permission_requirements,
             workspace_mode=req.workspace_mode,
             timeout_seconds=req.timeout_seconds,
@@ -15912,7 +15923,7 @@ async def _dispatch_worker_run(
         # still mediate declared tools.  Runs with neither keep the
         # original unfenced inline path (no claim, no pre-created row).
         inline_claim: dict[str, Any] | None = None
-        if request.tool_grants or await _worker_declared_tool_names(storage, worker):
+        if request.tool_grants or declared_tool_names:
             created_inline = await storage.create_worker_run(
                 run_id=request.run_id,
                 worker_id=req.worker_id,

@@ -287,6 +287,7 @@ def _inline_recording_controller(captured: dict[str, object]):
             self.storage = storage
 
         async def execute(self, request, _adapter, **_kwargs):
+            captured["request"] = request
             captured["row"] = await self.storage.get_worker_run(request.run_id)
             return worker_contract.WorkerRunOutcome(
                 run_id=request.run_id,
@@ -462,6 +463,113 @@ async def test_inline_dispatch_with_tool_free_capabilities_does_not_claim(monkey
     assert result["state"] == "SUCCEEDED"
     assert storage.claim_calls == []
     assert storage.runs == {}
+
+
+@pytest.mark.asyncio
+async def test_flow_style_dispatch_unions_declared_web_tools_into_executed_request(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    # research_worker.yaml declares these required_tools; a flow task node
+    # carries no policy grants (TaskNodePolicy.tool_grants defaults to ()),
+    # so the executed request must gain them from the capability manifest.
+    declared = ["web_search", "web_fetch", "document.get_latest", "blob.upload"]
+    storage = _DeclaredToolsInlineClaimStorage(declared)
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="flow-declared-web-grants",
+            task_type="research.collect",
+            flow_id=uuid4(),
+            flow_instance_id=uuid4(),
+            flow_node_execution_id=1,
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    assert len(storage.claim_calls) == 1
+    executed = captured["request"]
+    assert {"web_search", "web_fetch"} <= set(executed.tool_grants)
+    assert set(executed.tool_grants) == set(declared)
+
+
+@pytest.mark.asyncio
+async def test_report_style_dispatch_grants_stay_within_declared_tools(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    # coding_worker.yaml (opencode-phase0b-coding) declares these
+    # required_tools; document.create_draft is not among them.  An explicit
+    # policy grant (file_write, as on the research template report node)
+    # is preserved alongside -- never instead of -- the declared set.
+    declared = [
+        "opencode.workspace_read",
+        "opencode.workspace_write",
+        "opencode.workspace_pytest",
+        "blob.upload",
+    ]
+    explicit = ["file_write"]
+    storage = _DeclaredToolsInlineClaimStorage(declared)
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="report-declared-grants",
+            task_type="research.report",
+            tool_grants=explicit,
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    executed = captured["request"]
+    effective = set(executed.tool_grants)
+    assert effective == set(declared) | set(explicit)
+    assert effective - set(explicit) <= set(declared)
+    assert "blob.upload" in effective
+    assert "document.create_draft" not in effective
+
+
+@pytest.mark.asyncio
+async def test_dispatch_without_declared_web_tools_grants_no_web_tools(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    storage = _DeclaredToolsInlineClaimStorage(["time_now"])
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="declared-no-web-tools",
+            task_type="research.collect",
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    executed = captured["request"]
+    # Unioning never invents grants: only the declared tool is granted, so
+    # an undeclared web_search call still fails the controller gate.
+    assert set(executed.tool_grants) == {"time_now"}
+    assert "web_search" not in executed.tool_grants
+    assert "web_fetch" not in executed.tool_grants
 
 
 @pytest.mark.asyncio
