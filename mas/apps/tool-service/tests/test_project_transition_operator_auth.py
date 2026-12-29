@@ -70,6 +70,35 @@ async def test_governed_project_transition_tools_use_operator_credential(monkeyp
 
 
 @pytest.mark.anyio
+async def test_review_aggregate_forwards_document_id_when_provided(monkeypatch):
+    from tool_service.tools import project
+
+    calls = []
+
+    async def fake_post(path, body=None, *, context=None, principal="service"):
+        calls.append({"path": path, "body": body, "principal": principal})
+        return {"next_state": "FEASIBILITY_REPORT"}
+
+    monkeypatch.setattr(project, "orch_post", fake_post)
+
+    await project.ReviewAggregateTool().execute(
+        project_id="project-1",
+        verdict="APPROVED",
+        document_id="doc-123",
+        _aiat_context={"caller_id": "signed-ceo"},
+    )
+    await project.ReviewAggregateTool().execute(
+        project_id="project-1",
+        verdict="APPROVED",
+        _aiat_context={"caller_id": "signed-ceo"},
+    )
+
+    assert calls[0]["body"]["context"]["document_id"] == "doc-123"
+    assert calls[0]["body"]["context"]["aggregate_verdict"] == "APPROVED"
+    assert "document_id" not in calls[1]["body"]["context"]
+
+
+@pytest.mark.anyio
 async def test_worker_role_is_denied_before_operator_transition_call(
     make_registry, monkeypatch
 ):
