@@ -35,9 +35,15 @@ def _auth_headers(
         api_key = os.getenv("MAS_API_KEY") or os.getenv("GATEWAY_API_KEY")
         if not api_key:
             raise RuntimeError("MAS_API_KEY must be configured for orchestrator requests")
+    elif principal == "ceo":
+        api_key = os.getenv("AIAT_CEO_API_KEY")
+        if not api_key:
+            raise RuntimeError("AIAT_CEO_API_KEY must be configured for CEO delegation")
     else:
         raise ValueError(f"unsupported orchestrator principal: {principal}")
     headers = {"X-API-Key": api_key}
+    if principal == "ceo":
+        headers["x-aiat-team-id"] = "exec_ceo"
     if context:
         role = str(context.get("caller_role") or "").strip()
         actor = str(context.get("caller_id") or "").strip()
@@ -48,10 +54,16 @@ def _auth_headers(
     return headers
 
 
-async def orch_get(path: str, params: dict | None = None, *, context: dict | None = None) -> dict | list:
+async def orch_get(
+    path: str,
+    params: dict | None = None,
+    *,
+    context: dict | None = None,
+    principal: str = "service",
+) -> dict | list:
     """GET request to orchestrator-api."""
     async with httpx.AsyncClient(timeout=15, base_url=ORCHESTRATOR_URL) as client:
-        resp = await client.get(path, params=params, headers=_auth_headers(context))
+        resp = await client.get(path, params=params, headers=_auth_headers(context, principal=principal))
         resp.raise_for_status()
         return resp.json()
 

@@ -2544,6 +2544,38 @@ class CreateFlowInstanceRequest(BaseModel):
     department_id: UUID | None = None
 
 
+class DelegationExpectedOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    doc_type: str | None = Field(default=None, max_length=64)
+    artifact_glob: str | None = Field(default=None, max_length=256)
+
+
+class DelegationStepRequest(BaseModel):
+    """One CEO-delegated department step. Intent only: no worker, profile,
+    grant, or snapshot fields exist here by construction (extra=forbid), so a
+    delegation caller cannot mint execution authority server-side data picks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    team_id: str = Field(..., min_length=1, max_length=64)
+    task_type: str = Field(..., min_length=1, max_length=128)
+    prompt: str = Field(..., min_length=1, max_length=20_000)
+    budget_usd: float | None = Field(default=None, gt=0)
+    depends_on: list[str] = Field(default_factory=list, max_length=16)
+    expected_output: DelegationExpectedOutput | None = None
+
+
+class DelegationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    delegation_id: str = Field(..., min_length=1, max_length=128)
+    reason: str | None = Field(default=None, max_length=4_000)
+    steps: list[DelegationStepRequest] = Field(..., min_length=1, max_length=16)
+    chat_correlation_id: str | None = Field(default=None, max_length=128)
+
+
 class FlowNodeActionRequest(BaseModel):
     node_id: str
     action: str = Field(..., description="advance | complete | fail | timeout")
@@ -8198,6 +8230,26 @@ async def create_task(body: dict[str, Any], request: Request) -> dict[str, Any]:
         if sprint_retrospective is not None:
             response["sprint_retrospective"] = _serialize(sprint_retrospective)
         return response
+
+    # Hardened generic publish (CEO delegation now owns cross-team work):
+    # only operator/CEO/service principals may route ADMIN_TASKs, the target
+    # team must be known, and a supplied project must exist. Worker/gateway
+    # keys cannot use this legacy path to reach a department team directly;
+    # governed delegation goes through POST /projects/{id}/delegations.
+    _principal = _authenticated_principal(request)
+    if _principal not in {"operator", "ceo", "service"}:
+        raise HTTPException(403, "generic task publish requires operator, CEO, or service identity")
+    from mas_core.policy.rules import TEAM_TIERS as _TEAM_TIERS
+
+    if team_id not in _TEAM_TIERS:
+        raise HTTPException(422, f"Unknown recipient_team: {team_id!r}")
+    if project_id:
+        try:
+            _pid = UUID(str(project_id))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, "project_id must be a UUID") from exc
+        if await _storage().get_project(_pid) is None:
+            raise HTTPException(404, f"Project {_pid} not found")
 
     envelope = {
         "message_id": str(uuid4()),
@@ -16786,6 +16838,542 @@ async def cancel_worker_run(
         for reservation in await list_reservations(run_id=run_id):
             await settle(UUID(str(reservation["id"])), state="RELEASED")
     return _serialize(row)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Governed CEO delegation (design §4): CEO intent -> server-resolved dept
+# worker -> existing _dispatch_worker_run governance (ceiling, budget
+# reservation, snapshot mint, idempotency). No new execution tables.
+# ═════════════════════════════════════════════════════════════════════════════
+
+_DELEGATION_WRITE_PRINCIPALS = frozenset({"ceo", "operator"})
+
+
+def _require_delegation_principal(request: Request, *, write: bool) -> str:
+    """CEO-team principal gate: exec_ceo runner key or operator only for writes.
+
+    Mirrors the team-runner storage boundary (principal + x-aiat-team-id
+    header must agree) and _require_executive_write_principal; worker/service
+    keys can never delegate. Reads additionally allow the service principal.
+    """
+    principal = _authenticated_principal(request)
+    allowed = _DELEGATION_WRITE_PRINCIPALS | (set() if write else {"service"})
+    if principal not in allowed:
+        raise HTTPException(403, "delegation requires CEO team or operator identity")
+    if principal == "ceo" and request.headers.get("x-aiat-team-id") != "exec_ceo":
+        raise HTTPException(403, "ceo principal must present x-aiat-team-id=exec_ceo")
+    return principal
+
+
+async def _resolve_delegation_worker(
+    storage: Any,
+    *,
+    project: dict[str, Any],
+    team_id: str,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Resolve the dept's dispatchable worker server-side (never caller-named).
+
+    Company projects resolve only through ACTIVE company assignments whose
+    department matches the team; unassigned/cross-company workers are denied.
+    Projects without a company boundary fall back to ACTIVE registry workers
+    for the team. Certified-adapter and ceiling enforcement still occur in
+    _dispatch_worker_run; the assignment checks here fail fast identically.
+    """
+    candidates: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+    company_id = project.get("company_id")
+    company_bound = False
+    if company_id:
+        list_assignments = getattr(storage, "list_company_worker_assignments", None)
+        if inspect.iscoroutinefunction(list_assignments):
+            company_bound = True
+            dept_id: Any = None
+            list_departments = getattr(storage, "list_company_departments", None)
+            if inspect.iscoroutinefunction(list_departments):
+                departments = await list_departments(UUID(str(company_id)))
+                for dept in departments:
+                    if str(dept.get("department_key") or "") == team_id:
+                        if str(dept.get("status") or "ACTIVE").upper() != "ACTIVE":
+                            raise HTTPException(409, {
+                                "code": "DEPT_NOT_ACTIVE",
+                                "message": f"Department {team_id} is not ACTIVE",
+                                "team_id": team_id,
+                            })
+                        dept_id = dept.get("id")
+                        break
+                if departments and dept_id is None:
+                    raise HTTPException(403, {
+                        "code": "COMPANY_ASSIGNMENT_REQUIRED",
+                        "message": "Department is not part of this company",
+                        "team_id": team_id,
+                    })
+            for assignment in await list_assignments(UUID(str(company_id))):
+                if str(assignment.get("status") or "").upper() != "ACTIVE":
+                    continue
+                if dept_id is not None and str(assignment.get("department_id")) != str(dept_id):
+                    continue
+                worker = await storage.get_worker(UUID(str(assignment["worker_id"])))
+                if worker is None or str(worker.get("status") or "").upper() != "ACTIVE":
+                    continue
+                candidates.append((worker, assignment))
+            if not candidates:
+                raise HTTPException(403, {
+                    "code": "COMPANY_ASSIGNMENT_REQUIRED",
+                    "message": "No active company-assigned worker is dispatchable for this department",
+                    "team_id": team_id,
+                })
+    if not candidates and not company_bound:
+        list_workers = getattr(storage, "list_workers", None)
+        if inspect.iscoroutinefunction(list_workers):
+            for worker in await list_workers(team_id=team_id, status="ACTIVE"):
+                if str(worker.get("status") or "").upper() == "ACTIVE":
+                    candidates.append((worker, None))
+    if not candidates:
+        raise HTTPException(409, {
+            "code": "DEPT_WORKER_NOT_DISPATCHABLE",
+            "message": f"Department {team_id} has no ACTIVE dispatchable worker",
+            "team_id": team_id,
+        })
+    # Prefer workers whose registry team matches the delegated team exactly.
+    candidates.sort(key=lambda pair: str(pair[0].get("team_id") or "") != team_id)
+    worker, assignment = candidates[0]
+    if assignment is not None:
+        if bool(assignment.get("approval_required")):
+            raise HTTPException(403, {
+                "code": "COMPANY_ASSIGNMENT_APPROVAL_REQUIRED",
+                "message": "Worker assignment requires approval before dispatch",
+                "team_id": team_id,
+            })
+        declared = await _worker_declared_tool_names(storage, worker)
+        excess = sorted(set(declared) - set(assignment.get("tool_grants") or []))
+        if excess:
+            raise HTTPException(403, {
+                "code": "COMPANY_ASSIGNMENT_GRANT_EXCEEDED",
+                "message": "Worker declared grants exceed the active company manifest assignment",
+                "unapproved_tool_grants": excess,
+                "team_id": team_id,
+            })
+    return worker, assignment
+
+
+def _delegation_budget(
+    step: DelegationStepRequest, assignment: dict[str, Any] | None
+) -> tuple[float | None, bool]:
+    """Clamp requested budget to the assignment cap; report the clamp."""
+    requested = step.budget_usd
+    cap: float | None = None
+    if assignment is not None:
+        raw = (assignment.get("budget") or {}).get("max_cost_usd")
+        if raw is not None:
+            try:
+                cap = float(raw)
+            except (TypeError, ValueError):
+                cap = None
+    if cap is not None and requested is not None and requested > cap:
+        return cap, True
+    return requested if requested is not None else cap, False
+
+
+def _validate_delegation_dag(steps: list[DelegationStepRequest]) -> None:
+    ids = [step.step_id for step in steps]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "delegation step_id values must be unique")
+    known = set(ids)
+    for step in steps:
+        unknown = [dep for dep in step.depends_on if dep not in known or dep == step.step_id]
+        if unknown:
+            raise HTTPException(422, {
+                "code": "DELEGATION_UNKNOWN_DEPENDENCY",
+                "message": "depends_on references an unknown step",
+                "unknown": unknown,
+            })
+    # Kahn topological check (cycle -> 422 before any dispatch).
+    remaining = {step.step_id: set(step.depends_on) for step in steps}
+    done: set[str] = set()
+    while remaining:
+        ready = [sid for sid, deps in remaining.items() if deps <= done]
+        if not ready:
+            raise HTTPException(422, "delegation depends_on graph contains a cycle")
+        for sid in ready:
+            done.add(sid)
+            del remaining[sid]
+
+
+def _delegation_extensions(
+    *,
+    delegation_id: str,
+    step: DelegationStepRequest,
+    principal: str,
+    chat_correlation_id: str | None,
+    mode: str,
+) -> dict[str, Any]:
+    return {
+        "source": "ceo_delegation",
+        "delegation": {
+            "delegation_id": delegation_id,
+            "step_id": step.step_id,
+            "team_id": step.team_id,
+            "task_type": step.task_type,
+            "depends_on": list(step.depends_on),
+            "requested_by_principal": principal,
+            "requested_by_team": "exec_ceo",
+            "chat_correlation_id": chat_correlation_id,
+            "mode": mode,
+            "expected_output": (
+                step.expected_output.model_dump(mode="json") if step.expected_output else None
+            ),
+        },
+    }
+
+
+@app.post("/projects/{project_id}/delegations", status_code=202)
+async def create_project_delegation(
+    project_id: UUID, req: DelegationRequest, request: Request
+) -> dict[str, Any]:
+    """Accept a CEO delegation plan and dispatch governed WorkerRuns.
+
+    Execution authority never comes from the caller: the worker is resolved
+    from the department's company assignment, grants are the worker's
+    declared set intersected by that assignment (enforced again inside
+    _dispatch_worker_run), the model snapshot is minted only inside
+    _dispatch_worker_run/_attach_governance_model_snapshot, and budget
+    reservation/settlement is the existing worker-run ledger.
+    """
+    principal = _require_delegation_principal(request, write=True)
+    from mas_core.policy.rules import C_SUITE_TEAMS, DEPT_TEAMS
+
+    delegable_teams = set(DEPT_TEAMS) | set(C_SUITE_TEAMS)
+    for step in req.steps:
+        if step.team_id not in delegable_teams:
+            raise HTTPException(422, {
+                "code": "DELEGATION_UNKNOWN_TEAM",
+                "message": f"team_id {step.team_id!r} is not a delegable department",
+                "team_id": step.team_id,
+            })
+    _validate_delegation_dag(req.steps)
+
+    storage = _storage()
+    project = await storage.get_project(project_id)
+    if project is None:
+        raise HTTPException(404, f"Project {project_id} not found")
+    project_state = str(project.get("state") or "").upper()
+    if project_state in TERMINAL_PROJECT_STATES:
+        raise HTTPException(409, {
+            "code": "PROJECT_TERMINAL",
+            "message": "Delegations cannot be dispatched for a terminal project",
+            "project_id": str(project_id), "state": project_state,
+        })
+    if project_state not in DISPATCHABLE_PROJECT_STATES:
+        raise HTTPException(409, {
+            "code": "PROJECT_NOT_DISPATCHABLE",
+            "message": "The selected project is not in a dispatchable workflow state",
+            "project_id": str(project_id), "state": project_state or "UNKNOWN",
+        })
+
+    # Resolve + ceiling-check every step before any dispatch (atomic plan).
+    resolved: list[tuple[DelegationStepRequest, dict[str, Any], dict[str, Any] | None, float | None, bool]] = []
+    for step in req.steps:
+        worker, assignment = await _resolve_delegation_worker(
+            storage, project=project, team_id=step.team_id
+        )
+        budget_usd, clamped = _delegation_budget(step, assignment)
+        resolved.append((step, worker, assignment, budget_usd, clamped))
+
+    has_deps = any(step.depends_on for step in req.steps)
+    steps_out: list[dict[str, Any]] = []
+    flow_id_out: UUID | str | None = None
+    flow_instance_id_out: UUID | str | None = None
+    if has_deps:
+        get_instance = getattr(storage, "get_flow_instance_by_project", None)
+        if inspect.iscoroutinefunction(get_instance) and await get_instance(project_id) is not None:
+            raise HTTPException(409, {
+                "code": "DELEGATION_FLOW_CONFLICT",
+                "message": "Project already has an active flow instance; dependent delegations cannot start a second one",
+                "project_id": str(project_id),
+            })
+        nodes: list[dict[str, Any]] = [{"id": "start", "type": "start", "label": "Start", "config": {}}]
+        edges: list[dict[str, Any]] = []
+        for step, worker, _assignment, budget_usd, _clamped in resolved:
+            config: dict[str, Any] = {
+                "worker_id": str(worker["id"]),
+                "task_type": step.task_type,
+                "task_input": {"prompt": step.prompt},
+                "runtime_extensions": _delegation_extensions(
+                    delegation_id=req.delegation_id, step=step, principal=principal,
+                    chat_correlation_id=req.chat_correlation_id, mode="flow",
+                ),
+            }
+            profile_id = worker.get("model_profile_id")
+            model_mode = str(worker.get("model_mode") or "none")
+            if profile_id:
+                config["model_profile_id"] = str(profile_id)
+                config["model_mode"] = model_mode if model_mode in {
+                    "aiat_gateway", "certified_external_runtime", "hybrid"
+                } else "aiat_gateway"
+            else:
+                config["model_mode"] = "none"
+            if budget_usd is not None:
+                config["budget"] = {"max_cost_usd": budget_usd}
+            if step.expected_output and step.expected_output.doc_type:
+                config["artifact_expectations"] = [{
+                    "name": f"{step.step_id}:{step.expected_output.doc_type}",
+                    "kind": "document", "required": False,
+                }]
+            nodes.append({"id": step.step_id, "type": "task", "label": step.task_type, "config": config})
+        depended_on = {dep for step in req.steps for dep in step.depends_on}
+        for step in req.steps:
+            for dep in step.depends_on:
+                edges.append({"id": f"{dep}-{step.step_id}", "source": dep, "target": step.step_id})
+            if not step.depends_on:
+                edges.append({"id": f"start-{step.step_id}", "source": "start", "target": step.step_id})
+            if step.step_id not in depended_on:
+                edges.append({"id": f"{step.step_id}-end", "source": step.step_id, "target": "end"})
+        nodes.append({"id": "end", "type": "end", "label": "Complete", "config": {}})
+        definition_json = {
+            "schema_version": "1.0",
+            "metadata": {"template_id": "ceo_delegation", "delegation_id": req.delegation_id, "created_by": "ceo"},
+            "nodes": nodes,
+            "edges": edges,
+        }
+        flow = await create_flow(CreateFlowRequest(
+            name=f"CEO delegation {req.delegation_id}",
+            description=req.reason,
+            definition_json=definition_json,
+            created_by="ceo",
+            is_active=False,
+        ))
+        flow_id_out = flow["id"]
+        instance = await create_flow_instance(CreateFlowInstanceRequest(
+            flow_id=UUID(str(flow_id_out)), project_id=project_id
+        ))
+        flow_instance_id_out = instance["id"]
+        await flow_instance_action(UUID(str(flow_instance_id_out)), FlowInstanceActionRequest(action="start"))
+        await _apply_flow_node_action(
+            UUID(str(flow_instance_id_out)),
+            FlowNodeActionRequest(node_id="start", action="complete"),
+        )
+        mode = "flow"
+        runs_by_step: dict[str, dict[str, Any]] = {}
+        list_runs = getattr(storage, "list_worker_runs", None)
+        if inspect.iscoroutinefunction(list_runs):
+            for run in await list_runs(flow_instance_id=UUID(str(flow_instance_id_out)), limit=1000):
+                ext = ((run.get("request_json") or {}).get("extensions") or {}).get("delegation") or {}
+                if ext.get("step_id"):
+                    runs_by_step[str(ext["step_id"])] = run
+        for step, worker, _a, budget_usd, clamped in resolved:
+            run = runs_by_step.get(step.step_id) or {}
+            steps_out.append({
+                "step_id": step.step_id, "team_id": step.team_id, "task_type": step.task_type,
+                "worker_id": str(worker["id"]), "run_id": run.get("id"),
+                "state": str(run.get("state") or "PENDING"), "depends_on": list(step.depends_on),
+                "budget_usd": budget_usd, "budget_clamped": clamped,
+            })
+    else:
+        mode = "worker_runs"
+        for step, worker, _a, budget_usd, clamped in resolved:
+            result = await _dispatch_worker_run(WorkerRunDispatchRequest(
+                worker_id=UUID(str(worker["id"])),
+                idempotency_key=f"delegation:{req.delegation_id}:{step.step_id}",
+                task_type=step.task_type,
+                task_input={"prompt": step.prompt},
+                runtime_extensions=_delegation_extensions(
+                    delegation_id=req.delegation_id, step=step, principal=principal,
+                    chat_correlation_id=req.chat_correlation_id, mode="worker_runs",
+                ),
+                project_id=project_id,
+                budget_usd=budget_usd,
+                dispatch_mode="queued",
+            ))
+            steps_out.append({
+                "step_id": step.step_id, "team_id": step.team_id, "task_type": step.task_type,
+                "worker_id": str(worker["id"]), "run_id": result.get("run_id"),
+                "state": str(result.get("state") or "QUEUED"), "depends_on": [],
+                "budget_usd": budget_usd, "budget_clamped": clamped,
+            })
+
+    create_log = getattr(storage, "create_task_log", None)
+    if inspect.iscoroutinefunction(create_log):
+        try:
+            await create_log(
+                task_id=uuid5(NAMESPACE_URL, f"aiat:delegation:{req.delegation_id}"),
+                agent_id="ceo",
+                team_id="exec_ceo",
+                status="DELEGATION_ACCEPTED",
+                input_data={"delegation_id": req.delegation_id, "mode": mode, "reason": req.reason},
+                output_data={"steps": steps_out, "flow_instance_id": flow_instance_id_out},
+                trace_id=current_trace_id(),
+            )
+        except Exception:
+            logger.warning("delegation_task_log_failed", extra={"delegation_id": req.delegation_id})
+    return {
+        "delegation_id": req.delegation_id,
+        "project_id": str(project_id),
+        "mode": mode,
+        "reason": req.reason,
+        "requested_by_principal": principal,
+        "flow_id": flow_id_out,
+        "flow_instance_id": flow_instance_id_out,
+        "steps": steps_out,
+        "status_url": f"/projects/{project_id}/delegations/{req.delegation_id}",
+    }
+
+
+def _delegation_projection(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group worker_runs carrying delegation extensions into plan views."""
+    plans: dict[str, dict[str, Any]] = {}
+    for run in runs:
+        request_json = run.get("request_json") or {}
+        ext = (request_json.get("extensions") or {}).get("delegation") or {}
+        delegation_id = ext.get("delegation_id")
+        if not delegation_id:
+            continue
+        plan = plans.setdefault(str(delegation_id), {
+            "delegation_id": str(delegation_id),
+            "project_id": str(run.get("project_id") or ""),
+            "mode": ext.get("mode") or "worker_runs",
+            "requested_by_principal": ext.get("requested_by_principal"),
+            "flow_instance_id": run.get("flow_instance_id"),
+            "steps": [],
+        })
+        plan["steps"].append({
+            "step_id": ext.get("step_id"),
+            "team_id": ext.get("team_id"),
+            "task_type": run.get("task_type") or ext.get("task_type"),
+            "worker_id": str(run.get("worker_id") or ""),
+            "run_id": str(run.get("id") or ""),
+            "state": str(run.get("state") or ""),
+            "depends_on": ext.get("depends_on") or [],
+            "expected_output": ext.get("expected_output"),
+            "flow_node_execution_id": run.get("flow_node_execution_id"),
+            "created_at": str(run.get("created_at") or ""),
+        })
+    for plan in plans.values():
+        states = {str(step["state"]).upper() for step in plan["steps"]}
+        if states and states <= {"SUCCEEDED"}:
+            plan["state"] = "SUCCEEDED"
+        elif states & {"FAILED", "TIMED_OUT", "CANCELLED"}:
+            plan["state"] = "FAILED" if states <= {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"} else "RUNNING"
+        else:
+            plan["state"] = "RUNNING" if states else "PENDING"
+    return sorted(plans.values(), key=lambda p: p["delegation_id"])
+
+
+_delegation_completion_notified: set[str] = set()
+
+
+async def _maybe_publish_delegation_completed(
+    project_id: UUID, plans: list[dict[str, Any]], runs: list[dict[str, Any]]
+) -> None:
+    """Publish one DELEGATION_COMPLETED RESULT per terminal plan (best-effort).
+
+    Lazy-on-read notification: the first status read after every step reaches
+    a terminal state notifies the CEO once (in-process dedupe; a restart may
+    re-notify, which the CEO handler tolerates by re-reading live state).
+    """
+    correlation_by_plan: dict[str, str | None] = {}
+    for run in runs:
+        ext = ((run.get("request_json") or {}).get("extensions") or {}).get("delegation") or {}
+        if ext.get("delegation_id"):
+            correlation_by_plan[str(ext["delegation_id"])] = ext.get("chat_correlation_id")
+    # Artifact linkage: register expected_output documents from succeeded
+    # step runs (same blob-triple discipline as the research-brief registrar).
+    for run in runs:
+        if str(run.get("state") or "").upper() != "SUCCEEDED":
+            continue
+        ext = ((run.get("request_json") or {}).get("extensions") or {}).get("delegation") or {}
+        expected = ext.get("expected_output") or {}
+        doc_type = expected.get("doc_type")
+        if not doc_type:
+            continue
+        try:
+            _storage_obj = _storage()
+            artifacts_fn = getattr(_storage_obj, "list_worker_artifacts", None)
+            docs_fn = getattr(_storage_obj, "create_document", None)
+            list_docs_fn = getattr(_storage_obj, "list_documents", None)
+            if not (inspect.iscoroutinefunction(artifacts_fn) and inspect.iscoroutinefunction(docs_fn)):
+                continue
+            artifacts = await artifacts_fn(run["id"], limit=1000)
+            chosen = None
+            for artifact in artifacts:
+                meta = artifact.get("metadata") if isinstance(artifact.get("metadata"), dict) else {}
+                bucket = meta.get("blob_bucket") or artifact.get("blob_bucket")
+                key = meta.get("blob_key") or artifact.get("blob_key")
+                sha = meta.get("blob_sha256") or artifact.get("sha256")
+                uri = str(artifact.get("uri") or artifact.get("path") or "")
+                if bucket and key and sha and uri.lower().endswith(".md"):
+                    chosen = {"blob_bucket": bucket, "blob_key": key, "blob_sha256": sha}
+            if chosen is None:
+                continue
+            if inspect.iscoroutinefunction(list_docs_fn):
+                for existing in await list_docs_fn(project_id, doc_type=str(doc_type).upper()):
+                    if (existing.get("blob_sha256") == chosen["blob_sha256"]
+                            and existing.get("blob_key") == chosen["blob_key"]):
+                        chosen = None
+                        break
+            if chosen is not None:
+                await docs_fn(
+                    project_id=project_id,
+                    doc_type=str(doc_type).upper(),
+                    created_by="ceo_delegation",
+                    **chosen,
+                )
+        except Exception:
+            logger.warning("delegation_output_registration_failed", extra={"run_id": str(run.get("id"))})
+    for plan in plans:
+        if plan.get("state") not in {"SUCCEEDED", "FAILED"}:
+            continue
+        key = f"{plan['delegation_id']}:{plan['state']}"
+        if key in _delegation_completion_notified:
+            continue
+        _delegation_completion_notified.add(key)
+        envelope = {
+            "message_id": str(uuid5(NAMESPACE_URL, f"aiat:delegation-completed:{key}")),
+            "correlation_id": correlation_by_plan.get(plan["delegation_id"]) or str(project_id),
+            "msg_type": MessageType.RESULT.value,
+            "sender_id": "orchestrator",
+            "sender_team": "exec_ceo",
+            "sender_role": AgentRole.ORCHESTRATOR.value,
+            "recipient_team": "exec_ceo",
+            "project_id": str(project_id),
+            "payload": {
+                "action": "DELEGATION_COMPLETED",
+                "delegation_id": plan["delegation_id"],
+                "project_id": str(project_id),
+                "state": plan["state"],
+                "steps": plan["steps"],
+            },
+            "created_at": datetime.now(tz=UTC).isoformat(),
+        }
+        try:
+            await _publish_router_envelope(envelope)
+        except Exception:
+            logger.warning("delegation_completion_publish_failed", extra={"delegation_id": plan["delegation_id"]})
+
+
+@app.get("/projects/{project_id}/delegations")
+async def list_project_delegations(project_id: UUID, request: Request) -> list[dict[str, Any]]:
+    _require_delegation_principal(request, write=False)
+    storage = _storage()
+    if await storage.get_project(project_id) is None:
+        raise HTTPException(404, f"Project {project_id} not found")
+    list_runs = getattr(storage, "list_worker_runs", None)
+    if not inspect.iscoroutinefunction(list_runs):
+        raise HTTPException(503, "worker-run persistence is unavailable")
+    runs = await list_runs(project_id=project_id, limit=1000)
+    serialized = [_serialize(r) if not isinstance(r, dict) else r for r in runs]
+    plans = _delegation_projection(serialized)
+    await _maybe_publish_delegation_completed(project_id, plans, serialized)
+    return plans
+
+
+@app.get("/projects/{project_id}/delegations/{delegation_id}")
+async def get_project_delegation(
+    project_id: UUID, delegation_id: str, request: Request
+) -> dict[str, Any]:
+    plans = await list_project_delegations(project_id, request)
+    for plan in plans:
+        if plan["delegation_id"] == delegation_id:
+            return plan
+    raise HTTPException(404, f"Delegation {delegation_id} not found")
 
 
 # ═════════════════════════════════════════════════════════════════════════════

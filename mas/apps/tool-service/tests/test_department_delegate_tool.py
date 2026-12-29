@@ -1,0 +1,43 @@
+"""department.delegate tool: role pinning + CEO principal forwarding."""
+
+from __future__ import annotations
+
+import pytest
+from tool_service.tools import project as project_tools
+
+from mas_core.protocols.enums import AgentRole
+
+
+def test_delegate_tool_roles_pinned():
+    tool = project_tools.DepartmentDelegateTool()
+    assert tool.name == "department.delegate"
+    assert set(tool.allowed_roles) == {AgentRole.ORCHESTRATOR, AgentRole.EXECUTIVE}
+    assert AgentRole.WORKER in tool.blocked_roles
+    status = project_tools.DepartmentDelegateStatusTool()
+    assert set(status.allowed_roles) == {AgentRole.ORCHESTRATOR, AgentRole.EXECUTIVE}
+    assert AgentRole.WORKER in status.blocked_roles
+
+
+@pytest.mark.anyio
+async def test_delegate_tool_forwards_intent_only_with_ceo_principal(monkeypatch):
+    captured = {}
+
+    async def fake_post(path, body, *, context=None, principal="service"):
+        captured.update({"path": path, "body": body, "principal": principal})
+        return {"delegation_id": body["delegation_id"], "state": "QUEUED"}
+
+    monkeypatch.setattr(project_tools, "orch_post", fake_post)
+    result = await project_tools.DepartmentDelegateTool().execute(
+        project_id="p1",
+        delegation_id="plan-1",
+        steps=[{
+            "step_id": "s1", "team_id": "dept_production",
+            "task_type": "research.fetch", "prompt": "go",
+            "worker_id": "must-not-forward",
+        }],
+        _aiat_context={"caller_role": "orchestrator", "caller_id": "ceo"},
+    )
+    assert captured["path"] == "/projects/p1/delegations"
+    assert captured["principal"] == "ceo"
+    assert captured["body"]["delegation_id"] == "plan-1"
+    assert result["state"] == "QUEUED"

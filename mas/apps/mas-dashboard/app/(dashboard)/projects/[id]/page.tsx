@@ -91,6 +91,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import ProjectDelegations from "@/components/projects/ProjectDelegations";
 
 interface StateHistoryEntry {
   from_state?: WorkflowState;
@@ -3369,6 +3370,13 @@ export default function ProjectDetailPage() {
                   })}
                 </div>
               </div>
+
+              <section className="dashboard-surface p-4" aria-labelledby="project-delegations-heading">
+                <h2 id="project-delegations-heading" className="text-sm font-medium text-white mb-3">
+                  CEO Delegations
+                </h2>
+                <ProjectDelegations projectId={id} />
+              </section>
 
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <section className="dashboard-surface p-4" aria-labelledby="project-worker-runs-heading" aria-busy={workspaceLoading}>

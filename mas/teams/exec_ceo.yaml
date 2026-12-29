@@ -31,6 +31,8 @@ admin:
     - human.await_decision
     - review.aggregate
     - approval.override_cso
+    - department.delegate
+    - department.delegate_status
 
 workers:
   - agent_id: human_approval_gate

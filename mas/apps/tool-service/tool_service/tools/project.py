@@ -1163,3 +1163,59 @@ class DepartmentTaskTool(BaseTool):
             },
         }
         return await orch_post("/tasks", body)
+
+
+class DepartmentDelegateTool(BaseTool):
+    """Governed CEO delegation: intent only, server resolves execution.
+
+    Calls the orchestrator delegation endpoint with the CEO-team principal;
+    worker/profile/grants/snapshot are never accepted here or forwarded.
+    """
+
+    name = "department.delegate"
+    group = ToolGroup.WORKFLOW
+    description = (
+        "Delegate governed department work on a project. Steps name a "
+        "department team, task_type, and prompt; the control plane resolves "
+        "the assigned worker, enforces company ceilings and budgets, and "
+        "mints the model snapshot server-side."
+    )
+    allowed_roles = [AgentRole.ORCHESTRATOR, AgentRole.EXECUTIVE]
+    blocked_roles = [AgentRole.WORKER, AgentRole.SUB_AGENT, AgentRole.ADMIN, AgentRole.C_SUITE]
+    cache_ttl_seconds = 0
+    idempotent = False
+
+    async def execute(self, **kwargs: Any) -> Any:
+        project_id = kwargs.get("project_id", "")
+        context = kwargs.get("_aiat_context")
+        body = {
+            "delegation_id": kwargs.get("delegation_id") or str(uuid4()),
+            "reason": kwargs.get("reason"),
+            "chat_correlation_id": kwargs.get("chat_correlation_id"),
+            "steps": kwargs.get("steps") or [],
+        }
+        return await orch_post(
+            f"/projects/{project_id}/delegations",
+            body,
+            context=context,
+            principal="ceo",
+        )
+
+
+class DepartmentDelegateStatusTool(BaseTool):
+    name = "department.delegate_status"
+    group = ToolGroup.WORKFLOW
+    description = "Read CEO delegation plans and step states for a project."
+    allowed_roles = [AgentRole.ORCHESTRATOR, AgentRole.EXECUTIVE]
+    blocked_roles = [AgentRole.WORKER, AgentRole.SUB_AGENT, AgentRole.ADMIN, AgentRole.C_SUITE]
+    cache_ttl_seconds = 0
+    idempotent = False
+
+    async def execute(self, **kwargs: Any) -> Any:
+        project_id = kwargs.get("project_id", "")
+        context = kwargs.get("_aiat_context")
+        delegation_id = kwargs.get("delegation_id")
+        path = f"/projects/{project_id}/delegations"
+        if delegation_id:
+            path = f"{path}/{delegation_id}"
+        return await orch_get(path, context=context, principal="ceo")

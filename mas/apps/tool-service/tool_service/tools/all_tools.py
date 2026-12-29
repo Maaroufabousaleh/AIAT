@@ -69,6 +69,8 @@ from .opencode_workspace import (
 from .pm import IssueCommentTool, IssueGetTool, IssueLinkTool, IssueUpdateTool, PMSyncStatusTool
 from .project import (
     ApprovalOverrideCSOTool,
+    DepartmentDelegateStatusTool,
+    DepartmentDelegateTool,
     DepartmentTaskTool,
     DocumentCreateDraftTool,
     DocumentGetLatestTool,
@@ -173,6 +175,8 @@ def get_all_tools() -> list[BaseTool]:
         HumanNotifyTool(),
         HumanAwaitDecisionTool(),
         DepartmentTaskTool(),
+        DepartmentDelegateTool(),
+        DepartmentDelegateStatusTool(),
         # FLOW
         FlowListTool(),
         FlowRecommendTool(),

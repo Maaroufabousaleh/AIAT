@@ -20,7 +20,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -195,6 +195,7 @@ class CSuiteAgent(AdminAgent):
             MessageType.SYSTEM_EVENT: self._handle_system_event,
             MessageType.DIRECTIVE: self._handle_directive,
             MessageType.TASK: self._handle_task,
+            MessageType.RESULT: self._handle_delegation_result,
         }
         return csuite_handlers.get(msg_type) or super()._get_handler(msg_type)
 
@@ -541,6 +542,52 @@ class CSuiteAgent(AdminAgent):
         # Other C-Suite roles: fall through to AdminAgent (delegate to workers)
         await super()._handle_admin_task(envelope)
 
+    async def _handle_delegation_result(self, envelope: MessageEnvelope) -> None:
+        """Surface a completed CEO delegation to the operator chat.
+
+        Non-delegation RESULTs keep AdminAgent aggregation semantics. For a
+        delegation completion, narrate verified step states from the
+        delegation read API; never advance project state from here.
+        """
+        if self._specialization != "CEO" or envelope.payload.get("action") != "DELEGATION_COMPLETED":
+            await super()._handle_admin_reply(envelope)
+            return
+        project_id = envelope.project_id or envelope.payload.get("project_id", "")
+        delegation_id = envelope.payload.get("delegation_id", "")
+        plan: Any = None
+        try:
+            plan = await self.execute_tool(
+                "department.delegate_status",
+                {"project_id": str(project_id), "delegation_id": str(delegation_id)},
+            )
+        except Exception:
+            plan = None
+        steps = plan.get("steps") if isinstance(plan, dict) else None
+        if isinstance(steps, list) and steps:
+            summary = "; ".join(
+                f"{step.get('step_id') or '?'} ({step.get('team_id') or '?'}): {step.get('state') or '?'}"
+                for step in steps[:16] if isinstance(step, dict)
+            )
+            state = str(plan.get("state") or "RUNNING")
+        else:
+            summary = "no step detail could be loaded"
+            state = "UNKNOWN"
+        reply = MessageEnvelope(
+            msg_type=MessageType.RESPONSE,
+            sender_id=self.agent_id,
+            sender_role=self.role,
+            sender_team=self.team_id,
+            recipient_team=self.team_id,
+            project_id=str(project_id) or "operator-direct",
+            correlation_id=envelope.correlation_id,
+            parent_id=envelope.message_id,
+            payload={
+                "response": f"Delegation {delegation_id} finished ({state}): {summary}.",
+                "source": "delegation_completed",
+            },
+        )
+        await self.publish(reply)
+
     async def _handle_human_directive(self, envelope: MessageEnvelope) -> None:
         """Process a human operator directive via the think() loop.
 
@@ -569,7 +616,17 @@ class CSuiteAgent(AdminAgent):
 
         # Direct operator chat should not advertise the full workflow catalog to
         # the LLM. Explicit command parsing above still executes clear actions.
-        tools: list[ToolDefinition] = []
+        # Governed delegation is the one deliberate exception: the chat LLM may
+        # call department.delegate/status (server-resolved, ceiling/budget
+        # enforced in the orchestrator) so conversational delegation works
+        # without opening the catalog. Deterministic parsing below still runs
+        # first for explicit "delegate ... to dept_x" commands.
+        _delegate_names = {"department.delegate", "department.delegate_status", "project.status"}
+        tools = [
+            definition
+            for definition in self.available_tool_definitions()
+            if definition.function.name in _delegate_names
+        ]
         response_text = await self._handle_human_directive_command(instruction)
         if not response_text:
             try:
@@ -905,6 +962,35 @@ class CSuiteAgent(AdminAgent):
             if isinstance(result, dict) and result.get("error"):
                 return f"I could not {action} the flow node: {result.get('error')}"
             return f"Flow node {action} request completed: {CSuiteAgent._compact_tool_result(result)}"
+
+        if "delegate" in lowered:
+            team_match = re.search(r"\b(dept_[a-z_]+|office_[a-z_]+)\b", lowered)
+            if not team_match:
+                return "I need a department team (for example dept_production) to delegate to."
+            if not project_id:
+                return "I need a project UUID to delegate department work."
+            team_id = team_match.group(1)
+            prompt = text[team_match.end():].strip(" :.-") or text
+            result = await self.execute_tool(
+                "department.delegate",
+                {
+                    "project_id": project_id,
+                    "delegation_id": str(uuid4()),
+                    "reason": text[:4000],
+                    "steps": [{
+                        "step_id": "s1",
+                        "team_id": team_id,
+                        "task_type": "delegate.execute",
+                        "prompt": prompt,
+                    }],
+                },
+            )
+            if isinstance(result, dict) and result.get("error"):
+                return f"I could not delegate to {team_id}: {result.get('error')}"
+            return (
+                f"Delegated to {team_id} on project {project_id}: "
+                f"{CSuiteAgent._compact_tool_result(result) if isinstance(result, dict) else result}"
+            )
 
         return None
 
