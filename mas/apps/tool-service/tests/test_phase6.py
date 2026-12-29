@@ -1125,18 +1125,62 @@ from tool_service.tools.web import WebSearchTool as _WebSearchTool  # noqa: E402
 _REAL_WEB_SEARCH_EXECUTE = _WebSearchTool.execute
 
 
-def _stub_ddg(monkeypatch, payload: dict):
-    """Replace the httpx client in web.py with a DDG payload stub."""
+# Saved-shape DDG lite results page: result-link anchors with uddg
+# redirect hrefs, snippet cells in following rows.
+_LITE_FIXTURE = """
+<table>
+  <tr><td>
+    <a rel="nofollow" href="//duckduckgo.com/l/?kh=-1&amp;uddg=https%3A%2F%2Fexample.org%2Fmulch%3Fref%3Dsearch" class='result-link'>Mulching basics</a>
+  </td></tr>
+  <tr><td class='result-snippet'>Mulch  retains moisture
+    in dry climates.</td></tr>
+  <tr><td>
+    <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsoil" class='result-link'>Soil &amp; mulch guide</a>
+  </td></tr>
+  <tr><td class='result-snippet'>A layer of material applied to soil.</td></tr>
+</table>
+"""
+
+# Saved-shape DDG html results page: result__a / result__snippet anchors.
+_HTML_FIXTURE = """
+<div class="result">
+  <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdeep">Deep <b>mulch</b> dive</a>
+  <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdeep">Snippet from the deep page.</a>
+</div>
+"""
+
+_EMPTY_HTML = "<html><body>No results.</body></html>"
+
+
+class _StubResp:
+    def __init__(self, text: str = "", payload: dict | None = None, status_code: int = 200):
+        self.text = text
+        self._payload = payload or {}
+        self.status_code = status_code
+        self.is_redirect = False
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            request = httpx.Request("GET", "https://duckduckgo.com/")
+            response = httpx.Response(self.status_code, request=request)
+            raise httpx.HTTPStatusError(
+                f"HTTP {self.status_code}", request=request, response=response
+            )
+
+    def json(self) -> dict:
+        return self._payload
+
+
+def _stub_search(monkeypatch, handler):
+    """Stub web.py's httpx client with a URL-routed handler; no live
+    network or DNS (the public-URL egress guard is patched out, its own
+    tests live elsewhere). ``handler(url, params)`` returns a _StubResp
+    or raises; requested URLs are recorded on ``tool._called_urls``."""
     import tool_service.tools.web as web_mod
 
     monkeypatch.setattr(web_mod.WebSearchTool, "execute", _REAL_WEB_SEARCH_EXECUTE)
-
-    class _Resp:
-        def raise_for_status(self) -> None:
-            pass
-
-        def json(self) -> dict:
-            return payload
+    monkeypatch.setattr(web_mod, "_validate_public_url", lambda url: None)
+    called: list[str] = []
 
     class _Client:
         def __init__(self, *args: object, **kwargs: object) -> None:
@@ -1149,17 +1193,106 @@ def _stub_ddg(monkeypatch, payload: dict):
             return False
 
         async def get(self, url: str, params: dict | None = None):
-            return _Resp()
+            called.append(url)
+            return handler(url, params or {})
 
     monkeypatch.setattr(web_mod.httpx, "AsyncClient", _Client)
-    return web_mod.WebSearchTool()
+    tool = web_mod.WebSearchTool()
+    tool._called_urls = called  # type: ignore[attr-defined]
+    return tool
+
+
+def _stub_ddg(monkeypatch, payload: dict):
+    """IA-only stub: lite/html answer empty, IA returns ``payload``."""
+
+    def handler(url: str, params: dict):
+        if "api.duckduckgo.com" in url:
+            return _StubResp(payload=payload)
+        return _StubResp(text=_EMPTY_HTML)
+
+    return _stub_search(monkeypatch, handler)
+
+
+def test_parse_ddg_lite_fixture_decodes_uddg_and_snippets():
+    from tool_service.tools.web import _parse_ddg_results
+
+    results = _parse_ddg_results(_LITE_FIXTURE, 10)
+
+    assert results == [
+        {
+            "title": "Mulching basics",
+            "url": "https://example.org/mulch?ref=search",
+            "snippet": "Mulch retains moisture in dry climates.",
+        },
+        {
+            "title": "Soil & mulch guide",
+            "url": "https://example.com/soil",
+            "snippet": "A layer of material applied to soil.",
+        },
+    ]
+
+
+def test_parse_ddg_html_fixture_decodes_uddg_and_snippets():
+    from tool_service.tools.web import _parse_ddg_results
+
+    results = _parse_ddg_results(_HTML_FIXTURE, 10)
+
+    assert results == [
+        {
+            "title": "Deep mulch dive",
+            "url": "https://example.org/deep",
+            "snippet": "Snippet from the deep page.",
+        }
+    ]
+
+
+def test_parse_ddg_results_caps_at_limit():
+    from tool_service.tools.web import _parse_ddg_results
+
+    many = "".join(
+        f"<a class='result-link' href='https://example.org/{i}'>T{i}</a>"
+        f"<td class='result-snippet'>S{i}</td>"
+        for i in range(12)
+    )
+
+    assert len(_parse_ddg_results(many, 10)) == 10
+
+
+@pytest.mark.asyncio
+async def test_web_search_natural_language_query_uses_lite_first(monkeypatch):
+    def handler(url: str, params: dict):
+        assert params.get("q") == "mulching vegetable garden dry climate"
+        return _StubResp(text=_LITE_FIXTURE)
+
+    tool = _stub_search(monkeypatch, handler)
+    result = await tool.execute(query="mulching vegetable garden dry climate")
+
+    assert result["count"] == 2
+    assert result["results"][0]["url"] == "https://example.org/mulch?ref=search"
+    assert result["results"][1]["snippet"] == "A layer of material applied to soil."
+    assert tool._called_urls == ["https://lite.duckduckgo.com/lite/"]
+
+
+@pytest.mark.asyncio
+async def test_web_search_falls_back_to_html_when_lite_errors(monkeypatch):
+    def handler(url: str, params: dict):
+        if "lite.duckduckgo.com" in url:
+            return _StubResp(status_code=503)
+        return _StubResp(text=_HTML_FIXTURE)
+
+    tool = _stub_search(monkeypatch, handler)
+    result = await tool.execute(query="deep mulch")
+
+    assert result["count"] == 1
+    assert result["results"][0]["title"] == "Deep mulch dive"
+    assert "no_results" not in result
 
 
 @pytest.mark.asyncio
 async def test_web_search_empty_ddg_result_is_flagged_not_silent(monkeypatch):
-    """DDG Instant Answer returns HTTP 200 with empty RelatedTopics for
-    most natural-language queries; the tool must say so explicitly instead
-    of a silent empty success the model cannot distinguish from no hits."""
+    """All backends answer but hold nothing for a natural-language query;
+    the tool must say so explicitly instead of a silent empty success the
+    model cannot distinguish from no hits."""
     tool = _stub_ddg(monkeypatch, {"RelatedTopics": []})
 
     result = await tool.execute(query="mulching vegetable garden dry climate")
@@ -1168,10 +1301,16 @@ async def test_web_search_empty_ddg_result_is_flagged_not_silent(monkeypatch):
     assert result["results"] == []
     assert result["no_results"] is True
     assert "web_fetch" in result["warning"]
+    # lite and html were both tried before the IA fallback.
+    assert tool._called_urls == [
+        "https://lite.duckduckgo.com/lite/",
+        "https://html.duckduckgo.com/html/",
+        "https://api.duckduckgo.com/",
+    ]
 
 
 @pytest.mark.asyncio
-async def test_web_search_nonempty_ddg_result_shape_unchanged(monkeypatch):
+async def test_web_search_ia_fallback_still_parses_related_topics(monkeypatch):
     tool = _stub_ddg(
         monkeypatch,
         {
@@ -1196,3 +1335,15 @@ async def test_web_search_nonempty_ddg_result_shape_unchanged(monkeypatch):
     ]
     assert "no_results" not in result
     assert "warning" not in result
+
+
+@pytest.mark.asyncio
+async def test_web_search_all_backends_fail_is_explicit_error(monkeypatch):
+    def handler(url: str, params: dict):
+        request = httpx.Request("GET", url)
+        raise httpx.ConnectError("connection refused", request=request)
+
+    tool = _stub_search(monkeypatch, handler)
+
+    with pytest.raises(RuntimeError, match="Web search failed"):
+        await tool.execute(query="mulch")

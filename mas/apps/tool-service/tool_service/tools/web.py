@@ -5,8 +5,9 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
+from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
@@ -18,6 +19,20 @@ logger = logging.getLogger(__name__)
 
 _BLOCKED_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "169.254.169.254"}
 _BLOCKED_SUFFIXES = (".local", ".internal", ".corp", ".lan", ".home", ".intranet")
+
+# Fixed search backends; the query only ever travels as a URL-encoded
+# ``q`` parameter, never as a host/path, so no new SSRF surface is added:
+# every URL is a compile-time constant passed through the same
+# ``_validate_public_url`` egress guard web_fetch uses before dialling.
+_DDG_LITE_URL = "https://lite.duckduckgo.com/lite/"
+_DDG_HTML_URL = "https://html.duckduckgo.com/html/"
+_DDG_IA_URL = "https://api.duckduckgo.com/"
+_SEARCH_USER_AGENT = "Mozilla/5.0 (compatible; AIAT/1.0)"
+# web_fetch truncates text to 10k/50k chars after download; a search
+# results page is far smaller than this, so cap the bytes fed to the
+# parser at the same order of magnitude instead of parsing unbounded HTML.
+_SEARCH_MAX_BYTES = 64 * 1024
+_SEARCH_MAX_RESULTS_CAP = 10
 
 
 def _is_non_public_ip(value: str) -> bool:
@@ -61,6 +76,142 @@ def _validate_public_url(url: str) -> None:
         raise ValueError(f"URL blocked: {hostname} could not be resolved") from None
 
 
+def _decode_ddg_url(href: str) -> str:
+    """Resolve a DDG result href to the real target URL.
+
+    html/lite results link through ``//duckduckgo.com/l/?uddg=<urlenc>``;
+    ``parse_qs`` already percent-decodes the ``uddg`` value. Other
+    protocol-relative hrefs gain an ``https:`` scheme; anything else is
+    returned unchanged.
+    """
+    if not href:
+        return ""
+    uddg = parse_qs(urlparse(href).query).get("uddg", [None])[0]
+    if uddg:
+        return uddg
+    if href.startswith("//"):
+        return f"https:{href}"
+    return href
+
+
+def _collapse_ws(text: str) -> str:
+    return " ".join(text.split())
+
+
+class _DdgResultsParser(HTMLParser):
+    """Extract title/url/snippet triples from DDG lite or html markup.
+
+    lite: ``<a class='result-link' href=...>`` followed by
+    ``<td class='result-snippet'>``. html: ``<a class="result__a">``
+    followed by ``<a class="result__snippet">`` (sometimes nested in a
+    snippet cell). Both are handled by class, not document structure.
+    """
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict[str, str]] = []
+        self._limit = limit
+        self._current: dict[str, str] | None = None
+        self._capture: str | None = None
+        self._capture_tag = ""
+        self._buf: list[str] = []
+
+    def _flush_current(self) -> None:
+        if (
+            self._current is not None
+            and len(self.results) < self._limit
+            and (self._current["title"] or self._current["url"])
+        ):
+            self.results.append(self._current)
+        self._current = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr = dict(attrs)
+        classes = set((attr.get("class") or "").split())
+        if tag == "a" and classes & {"result-link", "result__a"}:
+            self._flush_current()
+            self._current = {
+                "title": "",
+                "url": _decode_ddg_url(attr.get("href") or ""),
+                "snippet": "",
+            }
+            self._capture, self._capture_tag, self._buf = "title", tag, []
+        elif classes & {"result-snippet", "result__snippet"} and self._capture != "snippet":
+            if self._current is None:
+                self._current = {"title": "", "url": "", "snippet": ""}
+            self._capture, self._capture_tag, self._buf = "snippet", tag, []
+
+    def handle_data(self, data: str) -> None:
+        if self._capture:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._capture and tag == self._capture_tag and self._current is not None:
+            self._current[self._capture] = _collapse_ws("".join(self._buf))
+            finished_snippet = self._capture == "snippet"
+            self._capture, self._buf = None, []
+            if finished_snippet:
+                self._flush_current()
+
+    def close(self) -> None:  # noqa: D102 - stdlib override
+        super().close()
+        if self._capture and self._current is not None:
+            self._current[self._capture] = _collapse_ws("".join(self._buf))
+            self._capture = None
+        self._flush_current()
+
+
+def _parse_ddg_results(html_text: str, limit: int) -> list[dict[str, str]]:
+    parser = _DdgResultsParser(limit)
+    parser.feed(html_text[:_SEARCH_MAX_BYTES])
+    parser.close()
+    return parser.results
+
+
+def _parse_ia_results(data: dict[str, Any], limit: int) -> list[dict[str, str]]:
+    """Flatten IA ``RelatedTopics`` (incl. named topic groups) to results."""
+    results: list[dict[str, str]] = []
+    abstract = data.get("AbstractText") or ""
+    if abstract and data.get("AbstractURL"):
+        text = str(abstract)
+        results.append(
+            {
+                "title": text.split(" - ")[0] if " - " in text else text,
+                "url": str(data["AbstractURL"]),
+                "snippet": text,
+            }
+        )
+
+    def _walk(items: Any) -> None:
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            if "Topics" in item:
+                _walk(item.get("Topics"))
+                continue
+            if len(results) >= limit:
+                return
+            text = item.get("Text", "") or ""
+            results.append(
+                {
+                    "title": text.split(" - ")[0] if " - " in text else text,
+                    "url": item.get("FirstURL", "") or "",
+                    "snippet": text,
+                }
+            )
+
+    _walk(data.get("RelatedTopics"))
+    return results[:limit]
+
+
+def _clamp_max_results(value: Any) -> int:
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        count = 5
+    return max(0, min(count, _SEARCH_MAX_RESULTS_CAP))
+
+
 class WebSearchTool(BaseTool):
     name = "web_search"
     side_effect = False
@@ -79,60 +230,97 @@ class WebSearchTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> Any:
         query = kwargs.get("query", "")
-        max_results = kwargs.get("max_results", 5)
+        max_results = _clamp_max_results(kwargs.get("max_results", 5))
 
         if not query:
             raise ValueError("query is required")
 
+        results: list[dict[str, str]] = []
+        # One request per backend per tool call, in fallback order:
+        # lite (real results for natural-language queries) -> html ->
+        # Instant Answer (definitional entries only; HTTP 200 with an
+        # empty RelatedTopics list for most natural-language queries).
+        any_success = False
+        last_error: Exception | None = None
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                ddg_url = "https://api.duckduckgo.com/"
-                params = {
-                    "q": query,
-                    "format": "json",
-                    "no_html": 1,
-                    "skip_disambig": 1,
-                }
-                resp = await client.get(ddg_url, params=params)
-                resp.raise_for_status()
-                data = resp.json()
-
-                results = []
-                if "RelatedTopics" in data:
-                    for item in data["RelatedTopics"][:max_results]:
-                        results.append(
-                            {
-                                "title": item.get("Text", "").split(" - ")[0]
-                                if " - " in item.get("Text", "")
-                                else item.get("Text", ""),
-                                "url": item.get("FirstURL", ""),
-                                "snippet": item.get("Text", ""),
-                            }
+            async with httpx.AsyncClient(
+                timeout=15.0,
+                headers={"User-Agent": _SEARCH_USER_AGENT},
+            ) as client:
+                for backend_url in (_DDG_LITE_URL, _DDG_HTML_URL):
+                    try:
+                        _validate_public_url(backend_url)
+                        resp = await client.get(backend_url, params={"q": query})
+                        resp.raise_for_status()
+                        if getattr(resp, "is_redirect", False):
+                            raise httpx.HTTPError(f"Unexpected redirect from {backend_url}")
+                    except (httpx.HTTPError, ValueError) as e:
+                        last_error = e
+                        logger.warning(
+                            "web_search_backend_failed",
+                            extra={"query": query, "backend": backend_url, "error": str(e)},
                         )
+                        continue
+                    any_success = True
+                    html_text = getattr(resp, "text", "") or ""
+                    results = _parse_ddg_results(html_text, max_results)
+                    if results:
+                        break
 
-                payload: dict[str, Any] = {
-                    "query": query,
-                    "results": results,
-                    "count": len(results),
-                }
                 if not results:
-                    # The DuckDuckGo Instant Answer API holds no entry for
-                    # most natural-language queries and answers HTTP 200 with
-                    # an empty RelatedTopics list. That is not a search
-                    # error, but a silent empty success just makes the
-                    # calling model burn its loop on reworded retries.
-                    # Surface the emptiness explicitly so it can adapt
-                    # (shorter terms, or web_fetch of a known URL).
-                    payload["no_results"] = True
-                    payload["warning"] = (
-                        "No results: DuckDuckGo Instant Answer returned an empty "
-                        "result set for this query. Try shorter or reworded "
-                        "query terms, or fetch a known URL with web_fetch."
-                    )
-                return payload
+                    try:
+                        _validate_public_url(_DDG_IA_URL)
+                        resp = await client.get(
+                            _DDG_IA_URL,
+                            params={
+                                "q": query,
+                                "format": "json",
+                                "no_html": 1,
+                                "skip_disambig": 1,
+                            },
+                        )
+                        resp.raise_for_status()
+                        if getattr(resp, "is_redirect", False):
+                            raise httpx.HTTPError(f"Unexpected redirect from {_DDG_IA_URL}")
+                        any_success = True
+                        results = _parse_ia_results(resp.json(), max_results)
+                    except (httpx.HTTPError, ValueError) as e:
+                        last_error = e
+                        logger.warning(
+                            "web_search_backend_failed",
+                            extra={"query": query, "backend": _DDG_IA_URL, "error": str(e)},
+                        )
         except httpx.HTTPError as e:
             logger.error("web_search_error", extra={"query": query, "error": str(e)}, exc_info=True)
             raise RuntimeError(f"Web search failed: {e}") from e
+
+        if not results and not any_success:
+            # Every backend failed (network/HTTP): an explicit error the
+            # registry surfaces as success=false, never a silent empty.
+            logger.error(
+                "web_search_error",
+                extra={"query": query, "error": str(last_error)},
+            )
+            raise RuntimeError(f"Web search failed: {last_error}") from last_error
+
+        payload: dict[str, Any] = {
+            "query": query,
+            "results": results,
+            "count": len(results),
+        }
+        if not results:
+            # Backends answered but held nothing for this query. That is
+            # not a search error, but a silent empty success just makes
+            # the calling model burn its loop on reworded retries.
+            # Surface the emptiness explicitly so it can adapt
+            # (shorter terms, or web_fetch of a known URL).
+            payload["no_results"] = True
+            payload["warning"] = (
+                "No results: web search returned an empty result set for "
+                "this query. Try shorter or reworded query terms, or "
+                "fetch a known URL with web_fetch."
+            )
+        return payload
 
 
 class WebFetchTool(BaseTool):
