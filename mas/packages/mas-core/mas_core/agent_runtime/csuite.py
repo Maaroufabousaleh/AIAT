@@ -1095,10 +1095,14 @@ class CSuiteAgent(AdminAgent):
                 "1. Analyse the project description for technical feasibility, resource requirements, "
                 "risks, and strategic alignment.\n"
                 "2. Produce a concise feasibility recommendation (APPROVED, NEEDS_REVISION, or REJECTED).\n"
-                "3. Call `review.aggregate` with your aggregate verdict to advance the project "
-                "from FEASIBILITY_CHECK to FEASIBILITY_REPORT.\n\n"
+                "3. FIRST call `document.create_draft` with `doc_type=FEASIBILITY_REPORT`, "
+                "`project_id`, and `content` holding your full feasibility analysis and "
+                "recommendation, and keep the returned document id.\n"
+                "4. Then call `review.aggregate` with `project_id`, `verdict`, `actor_id`, and "
+                "that `document_id` to advance the project from FEASIBILITY_CHECK to "
+                "FEASIBILITY_REPORT.\n\n"
                 "Use the `project.status` tool first to confirm the project is in FEASIBILITY_CHECK, "
-                "then call `review.aggregate` with `project_id`, `verdict`, and `actor_id`."
+                "then create the FEASIBILITY_REPORT draft, then call `review.aggregate`."
             ),
             "START_PDR": (
                 "The project has been approved for a **Preliminary Design Review (PDR)**.\n\n"
@@ -1485,6 +1489,9 @@ class CSuiteAgent(AdminAgent):
     ) -> None:
         """Finish deterministic document handoffs after a directive turn."""
         action_upper = action.upper()
+        if action_upper == "START_FEASIBILITY":
+            await self._recover_feasibility_report(envelope)
+            return
         doc_type = {
             "START_PDR": "PDR",
             "START_CDR": "CDR",
@@ -1650,6 +1657,80 @@ class CSuiteAgent(AdminAgent):
                 exc_info=True,
             )
 
+    async def _recover_feasibility_report(self, envelope: MessageEnvelope) -> None:
+        """Create the FEASIBILITY_REPORT draft the CEO turn may have missed.
+
+        Mirrors the PDR/CDR create-if-missing guard: when the latest
+        FEASIBILITY_REPORT already exists this is a no-op.  There is no
+        feasibility submit transition (``document.submit`` only covers
+        PDR/CDR/RR), so approval is applied by the orchestrator transition
+        backstop when the CEO aggregates with this document.
+        """
+        project_id = envelope.project_id or envelope.payload.get("project_id")
+        if not project_id:
+            return
+        try:
+            status = await self.execute_tool("project.status", {"project_id": project_id})
+            if not isinstance(status, dict) or status.get("error"):
+                return
+            if str(status.get("state") or "") not in {"FEASIBILITY_CHECK", "FEASIBILITY_REPORT"}:
+                return
+            latest = await self.execute_tool(
+                "document.get_latest",
+                {"project_id": project_id, "doc_type": "FEASIBILITY_REPORT"},
+            )
+            if isinstance(latest, dict) and not latest.get("error") and latest.get("id"):
+                return
+            context = envelope.payload.get("context")
+            verdict = (
+                envelope.payload.get("verdict")
+                or envelope.payload.get("aggregate_verdict")
+                or (context.get("verdict") if isinstance(context, dict) else None)
+            )
+            description = str(envelope.payload.get("description") or "").strip()
+            context = envelope.payload.get("context")
+            context_text = (
+                "\n".join(f"- {key}: {value}" for key, value in context.items())
+                if isinstance(context, dict) and context
+                else str(context or "").strip()
+            )
+            lines = [
+                f"# Feasibility Report — {status.get('name') or project_id}",
+                "",
+                f"Verdict: {verdict or 'PENDING'}",
+            ]
+            if description:
+                lines += ["", "## Project description", "", description]
+            if context_text:
+                lines += ["", "## Context", "", context_text]
+            created = await self.execute_tool(
+                "document.create_draft",
+                {
+                    "project_id": project_id,
+                    "doc_type": "FEASIBILITY_REPORT",
+                    "title": f"FEASIBILITY_REPORT — {status.get('name') or project_id}",
+                    "content": "\n".join(lines),
+                    "created_by": self.agent_id,
+                },
+            )
+            document = created.get("document") or created if isinstance(created, dict) else None
+            if isinstance(document, dict) and document.get("id") and not document.get("error"):
+                logger.info(
+                    "csuite_feasibility_report_recovered",
+                    extra=self._log_extra(
+                        action="START_FEASIBILITY",
+                        project_id=project_id,
+                        doc_type="FEASIBILITY_REPORT",
+                        document_id=document.get("id"),
+                    ),
+                )
+        except Exception:
+            logger.warning(
+                "csuite_feasibility_recovery_failed",
+                extra=self._log_extra(action="START_FEASIBILITY", project_id=project_id),
+                exc_info=True,
+            )
+
     def _build_workflow_tool_definitions(self) -> list[ToolDefinition]:
         """Build ToolDefinition objects from the dynamic runtime catalog."""
         if hasattr(self, "available_tool_definitions"):
@@ -1728,6 +1809,13 @@ class CSuiteAgent(AdminAgent):
                             "session_id": {
                                 "type": "string",
                                 "description": "Optional review session ID.",
+                            },
+                            "document_id": {
+                                "type": "string",
+                                "description": (
+                                    "Optional document ID already created for this "
+                                    "stage (e.g. the FEASIBILITY_REPORT draft)."
+                                ),
                             },
                         },
                         "required": ["project_id", "verdict"],
