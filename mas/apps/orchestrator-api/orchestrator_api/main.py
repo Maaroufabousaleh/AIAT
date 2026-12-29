@@ -18040,13 +18040,16 @@ async def _resolve_bound_flow_approval(
         ):
             next_status = (
                 "FAILED"
-                if any(
+                if flow_decision == "rejected"
+                or any(
                     candidate is not None
                     and ("fail" in candidate.label.lower() or "fail" in candidate.id.lower())
                     for candidate in next_nodes
                 )
                 else "COMPLETED"
             )
+            if next_status == "FAILED":
+                updated_context["last_error"] = "Reached failed terminal node"
             next_active = []
             completed_at = now
             for candidate in next_nodes:
@@ -18541,6 +18544,7 @@ async def _apply_flow_node_action(
             updated_context["approval"] = str(decision).lower()
             updated_context["last_approval_decision"] = str(decision).lower()
 
+        prior_last_safe_node_id = current_context.get("last_safe_node_id")
         if node.type != FlowNodeType.END:
             updated_context["last_safe_node_id"] = req.node_id
 
@@ -18581,6 +18585,8 @@ async def _apply_flow_node_action(
                     if "fail" in node.label.lower() or "fail" in node.id.lower()
                     else "COMPLETED"
                 )
+                if terminal_status == "FAILED":
+                    updated_context["last_error"] = "Reached failed terminal node"
                 await _transition_flow_instance(
                     storage,
                     instance,
@@ -18638,14 +18644,47 @@ async def _apply_flow_node_action(
             if terminal_nodes and all(
                 n is not None and n.type == FlowNodeType.END for n in terminal_nodes
             ):
+                # A switch routing via a failure-indicating case (e.g.
+                # approval=rejected) lands in FAILED even when the terminal
+                # node's label/id carries no "fail" marker (UI-built end
+                # nodes are end_<ts> labelled only by the author).
+                switch_failure_case = (
+                    node.type == FlowNodeType.SWITCH
+                    and str(
+                        updated_context.get(str(node.config.get("switch_key") or ""))
+                        or ""
+                    )
+                    .strip()
+                    .lower()
+                    in {
+                        "rejected",
+                        "reject",
+                        "failed",
+                        "failure",
+                        "fail",
+                        "error",
+                        "denied",
+                        "cancelled",
+                        "canceled",
+                    }
+                )
                 terminal_status = (
                     "FAILED"
-                    if any(
+                    if switch_failure_case
+                    or any(
                         n is not None and ("fail" in n.label.lower() or "fail" in n.id.lower())
                         for n in terminal_nodes
                     )
                     else "COMPLETED"
                 )
+                if terminal_status == "FAILED":
+                    updated_context["last_error"] = "Reached failed terminal node"
+                    # Retry must restore the last safe node before this
+                    # transition, not the routing node that led to failure.
+                    if prior_last_safe_node_id is None:
+                        updated_context.pop("last_safe_node_id", None)
+                    else:
+                        updated_context["last_safe_node_id"] = prior_last_safe_node_id
                 terminal_activations = [
                     {
                         "node_id": terminal_node.id,

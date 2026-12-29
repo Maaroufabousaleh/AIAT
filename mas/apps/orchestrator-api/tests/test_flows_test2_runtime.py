@@ -519,6 +519,125 @@ async def test_rejected_decision_activates_switch_for_failed_terminal_route(clie
     assert resp.json()["active_node_ids"] == ["decision_switch"]
 
 
+@pytest.mark.anyio
+async def test_completing_switch_with_rejected_decision_fails_instance(client):
+    """
+    Complete decision_switch with context approval=rejected → the switch routes
+    to the Failed end node and the instance lands in FAILED (not COMPLETED),
+    with the failed-terminal execution recorded and a retryable safe state.
+    """
+    initial = _instance_row(
+        active_node_ids=["switch_1700000000004"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "approval_1700000000003", "approval": "rejected"},
+    )
+    failed = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json={
+            "last_safe_node_id": "approval_1700000000003",
+            "approval": "rejected",
+            "last_error": "Reached failed terminal node",
+        },
+    )
+
+    # UI-built definitions use timestamp ids (end_<ts>); the failed end
+    # node's label here deliberately carries no "fail" marker, so FAILED
+    # must come from the rejected switch routing, not the label heuristic.
+    ui_definition = _full_flow_definition()
+    _id_map = {
+        "start": "start_1700000000001",
+        "analysis": "task_1700000000002",
+        "approval_gate": "approval_1700000000003",
+        "decision_switch": "switch_1700000000004",
+        "branch_a": "task_1700000000005",
+        "branch_b": "task_1700000000006",
+        "completed": "end_1700000000007",
+        "failed_terminal": "end_1700000000008",
+    }
+    for _node in ui_definition["nodes"]:
+        _node["id"] = _id_map[_node["id"]]
+        if _node["id"] == _id_map["failed_terminal"]:
+            _node["label"] = "Terminal"
+        if _node["type"] == "switch":
+            _node["config"]["switch_cases"] = {
+                _k: _id_map[_v] for _k, _v in _node["config"]["switch_cases"].items()
+            }
+    for _edge in ui_definition["edges"]:
+        _edge["source"] = _id_map[_edge["source"]]
+        _edge["target"] = _id_map[_edge["target"]]
+    ui_flow = {**_flow_row(), "definition_json": ui_definition}
+
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(side_effect=[initial, failed])
+    storage.get_flow = AsyncMock(return_value=ui_flow)
+    storage.list_flow_node_executions = AsyncMock(
+        return_value=[
+            {"id": 1, "instance_id": INST_ID, "node_id": "start_1700000000001", "node_type": "start", "status": "COMPLETED"},
+            {"id": 2, "instance_id": INST_ID, "node_id": "task_1700000000002", "node_type": "task", "status": "COMPLETED"},
+            {"id": 3, "instance_id": INST_ID, "node_id": "approval_1700000000003", "node_type": "approval", "status": "COMPLETED"},
+            {"id": 4, "instance_id": INST_ID, "node_id": "switch_1700000000004", "node_type": "switch", "status": "RUNNING"},
+        ]
+    )
+    storage.activate_flow_nodes = AsyncMock(
+        return_value={"outcome": "applied", "instance": failed}
+    )
+    _patch(storage)
+
+    resp = await client.post(
+        f"/flows/instances/{INST_ID}/node-action",
+        json={"node_id": "switch_1700000000004", "action": "complete"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "FAILED"
+    _, kwargs = storage.activate_flow_nodes.await_args
+    assert kwargs["instance_updates"]["status"] == "FAILED"
+    assert kwargs["instance_updates"]["active_node_ids"] == []
+    assert kwargs["instance_updates"]["context_json"]["approval"] == "rejected"
+    assert kwargs["instance_updates"]["context_json"]["last_error"]
+    assert kwargs["instance_updates"]["context_json"]["last_safe_node_id"] == "approval_1700000000003"
+    assert kwargs["activations"][0]["node_id"] == "end_1700000000008"
+    assert kwargs["activations"][0]["status"] == "FAILED"
+
+
+@pytest.mark.anyio
+async def test_retry_after_rejected_terminal_restores_approval_gate(client):
+    """
+    Retry on an instance FAILED via the rejected switch route restores the
+    last safe node (approval_gate) recorded before the failed transition.
+    """
+    failed_inst = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json={
+            "last_safe_node_id": "approval_gate",
+            "approval": "rejected",
+            "last_error": "Reached failed terminal node",
+        },
+        retry_count=0,
+    )
+    restored = _instance_row(
+        active_node_ids=["approval_gate"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "approval_gate", "approval": "rejected"},
+        retry_count=1,
+    )
+
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(side_effect=[failed_inst, restored])
+    storage.get_flow = AsyncMock(return_value=_flow_row())
+    storage.activate_flow_nodes = AsyncMock(
+        return_value={"outcome": "applied", "instance": restored}
+    )
+    _patch(storage)
+
+    resp = await client.post(f"/flows/instances/{INST_ID}/retry")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "RUNNING"
+    assert resp.json()["active_node_ids"] == ["approval_gate"]
+    assert resp.json()["retry_count"] == 1
+
+
 # ── 7. Retry from FAILED → last safe state ────────────────────────────────────
 
 
