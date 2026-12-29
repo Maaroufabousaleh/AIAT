@@ -184,6 +184,10 @@ services:
       ORCHESTRATOR_URL: http://orchestrator-api:8000
       MAS_API_KEY: ${AIAT_LEVEL_A_API_KEY:?runner must generate an ephemeral API key}
       AIAT_OPERATOR_API_KEY: ${AIAT_LEVEL_A_OPERATOR_KEY:?runner must generate an ephemeral operator key}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: aiat_level_a_artifacts
+      MINIO_SECRET_KEY: ${AIAT_LEVEL_A_MINIO_ARTIFACT_PASSWORD:?runner must generate a disposable artifact-store password}
+      MINIO_BUCKET: mas-agents
       LLM_GATEWAY_URL: http://litellm:4000
       LLM_API_KEY: ${AIAT_LEVEL_A_LITELLM_MASTER_KEY:?runner must generate an ephemeral local gateway key}
       TOOL_WORKSPACE_ROOT: /workspace
@@ -529,6 +533,7 @@ services:
     environment:
       ROUTER_URL: http://message-router:8001
       ROUTER_SECRET: ${AIAT_LEVEL_A_ROUTER_SECRET:?runner must generate an ephemeral router secret}
+      AGENT_TOKEN_SECRET: ${AIAT_LEVEL_A_ROUTER_SECRET:?runner must generate an ephemeral router secret}
       TOOL_SERVICE_URL: http://tool-service:8002
       TOOL_SECRET: ${AIAT_LEVEL_A_TOOL_SECRET:?runner must generate an ephemeral tool secret}
       ORCHESTRATOR_URL: http://orchestrator-api:8000

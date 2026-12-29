@@ -149,6 +149,20 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
             "01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891",
             dockerfile,
         )
+        tool_environment = services["tool-service"]["environment"]
+        self.assertEqual(tool_environment["MINIO_ENDPOINT"], "http://minio:9000")
+        self.assertEqual(tool_environment["MINIO_ACCESS_KEY"], "aiat_level_a_artifacts")
+        self.assertEqual(
+            tool_environment["MINIO_SECRET_KEY"],
+            services["minio-init"]["environment"]["MINIO_ARTIFACT_PASSWORD"],
+        )
+        self.assertEqual(tool_environment["MINIO_BUCKET"], "mas-agents")
+
+    def test_validator_rejects_tool_service_minio_credential_mismatch(self) -> None:
+        config = rendered_config()
+        config["services"]["tool-service"]["environment"]["MINIO_SECRET_KEY"] = "wrong"
+        with self.assertRaisesRegex(MODULE.HarnessError, "tool_service_minio_credentials_invalid"):
+            MODULE._assert_profile_config(config)
 
     def test_build_context_includes_orchestrator_provenance_input(self) -> None:
         relative = "docs/provenance/deterministic_file_worker_build_provenance.json"
@@ -170,6 +184,14 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
             services["orchestrator-api"]["environment"]["AIAT_CEO_API_KEY"],
         )
         self.assertNotIn("AIAT_WORKER_API_KEY", environment)
+        self.assertEqual(
+            environment["AGENT_TOKEN_SECRET"],
+            services["message-router"]["environment"]["AGENT_TOKEN_SECRET"],
+        )
+        self.assertEqual(
+            environment["ROUTER_SECRET"],
+            services["message-router"]["environment"]["ROUTER_SECRET"],
+        )
         self.assertEqual(environment["ROUTER_URL"], "http://message-router:8001")
         self.assertEqual(environment["TOOL_SERVICE_URL"], "http://tool-service:8002")
         self.assertEqual(environment["ORCHESTRATOR_URL"], "http://orchestrator-api:8000")
@@ -191,6 +213,12 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
     def test_validator_rejects_worker_key_on_exec_ceo(self) -> None:
         config = rendered_config()
         config["services"]["exec_ceo"]["environment"]["AIAT_WORKER_API_KEY"] = "sneaky"
+        with self.assertRaisesRegex(MODULE.HarnessError, "exec_ceo_identity_invalid"):
+            MODULE._assert_profile_config(config)
+
+    def test_validator_rejects_missing_agent_token_secret_on_exec_ceo(self) -> None:
+        config = rendered_config()
+        del config["services"]["exec_ceo"]["environment"]["AGENT_TOKEN_SECRET"]
         with self.assertRaisesRegex(MODULE.HarnessError, "exec_ceo_identity_invalid"):
             MODULE._assert_profile_config(config)
 

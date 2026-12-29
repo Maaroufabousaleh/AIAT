@@ -565,6 +565,15 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         or tool_environment.get("REDIS_PASSWORD") != initializer_env.get("TOOLCACHE_PASSWORD")
     ):
         raise HarnessError("tool_service_redis_credentials_invalid")
+    minio_init_environment = services["minio-init"].get("environment") or {}
+    if (
+        tool_environment.get("MINIO_ENDPOINT") != "http://minio:9000"
+        or tool_environment.get("MINIO_ACCESS_KEY") != "aiat_level_a_artifacts"
+        or not minio_init_environment.get("MINIO_ARTIFACT_PASSWORD")
+        or tool_environment.get("MINIO_SECRET_KEY") != minio_init_environment.get("MINIO_ARTIFACT_PASSWORD")
+        or tool_environment.get("MINIO_BUCKET") != "mas-agents"
+    ):
+        raise HarnessError("tool_service_minio_credentials_invalid")
     for key in ("REDIS_INIT_PASSWORD", "REDIS_ACL_VERIFY_PASSWORD", "ROUTER_PASSWORD"):
         if redis_env.get(key) != initializer_env.get(key):
             raise HarnessError(f"redis_initializer_credential_mismatch:{key}")
@@ -627,10 +636,14 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
     }
     ceo_environment = services["exec_ceo"].get("environment") or {}
     orchestrator_ceo_key = (services["orchestrator-api"].get("environment") or {}).get("AIAT_CEO_API_KEY")
+    router_environment = services["message-router"].get("environment") or {}
     if (
         ceo_environment.get("TEAM_CONFIG") != "/app/teams/exec_ceo.yaml"
         or not orchestrator_ceo_key
         or ceo_environment.get("AIAT_CEO_API_KEY") != orchestrator_ceo_key
+        or not router_environment.get("AGENT_TOKEN_SECRET")
+        or ceo_environment.get("AGENT_TOKEN_SECRET") != router_environment.get("AGENT_TOKEN_SECRET")
+        or ceo_environment.get("ROUTER_SECRET") != router_environment.get("ROUTER_SECRET")
         or "AIAT_WORKER_API_KEY" in ceo_environment
     ):
         raise HarnessError("exec_ceo_identity_invalid")
