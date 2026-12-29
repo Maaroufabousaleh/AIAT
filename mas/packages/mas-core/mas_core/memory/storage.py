@@ -219,9 +219,17 @@ def _rollout_provenance_identity_matches(
     # exact_release pins the upstream release; the worker's own manifest
     # version lives in a different version space. Bind against the
     # worker's upstream version pin, falling back to version only when no
-    # pin was ever recorded.
+    # pin was ever recorded. Governed provenance records the full pin
+    # (``release+digest``); first-party provenance records the bare
+    # release, which is the pin's pre-build-metadata part. Accept either
+    # form of the pin itself — never the unrelated manifest version.
     worker_release_pin = str(worker.get("version_pin") or worker.get("version") or "")
-    if exact_release and worker_release_pin and exact_release != worker_release_pin:
+    worker_release = worker_release_pin.split("+", 1)[0]
+    if (
+        exact_release
+        and worker_release_pin
+        and exact_release not in {worker_release_pin, worker_release}
+    ):
         return _unbound("provenance_release_mismatch")
     image_digest = str(provenance.get("oci_image_digest") or "")
     if transport == "oci":
