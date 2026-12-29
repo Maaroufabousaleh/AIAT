@@ -15,9 +15,17 @@ from pydantic import ValidationError
 
 
 class _LifecycleStorage:
-    def __init__(self) -> None:
+    def __init__(self, known_workers: set | None = None) -> None:
         self.cursor = 0
         self.rows: dict[object, dict] = {}
+        # None keeps the pre-existing permissive behaviour for tests that do
+        # not model the registry; an explicit set models worker_registry.
+        self.known_workers = known_workers
+
+    async def get_worker(self, worker_id):
+        if self.known_workers is None or worker_id in self.known_workers:
+            return {"id": worker_id}
+        return None
 
     async def get_identity_reconciliation_cursor(self, _client_id: str) -> int:
         return self.cursor
@@ -67,6 +75,105 @@ async def test_signed_outbox_reconciliation_is_cursor_based_and_replay_safe() ->
     assert acknowledgements == [7]
     assert storage.rows[worker_id]["state"] == "IDENTITY_ACTIVE"
     assert storage.rows[worker_id]["identity_address"] == "w-test@agents.aiat.ca"
+
+
+@pytest.mark.anyio
+async def test_reconcile_skips_unknown_worker_events_and_advances_cursor(caplog: pytest.LogCaptureFixture) -> None:
+    known_a, known_b, unknown = uuid4(), uuid4(), uuid4()
+    events = [
+        {"id": str(uuid4()), "sequence": 1, "event_type": "mailbox.provisioned",
+         "payload_json": {"worker_id": str(known_a), "address": "a@agents.aiat.ca"}},
+        {"id": str(uuid4()), "sequence": 2, "event_type": "mailbox.provisioning_failed",
+         "payload_json": {"worker_id": str(unknown), "error_code": "bounce"}},
+        {"id": str(uuid4()), "sequence": 3, "event_type": "mailbox.provisioned",
+         "payload_json": {"worker_id": str(unknown), "address": "ghost@agents.aiat.ca"}},
+        {"id": str(uuid4()), "sequence": 4, "event_type": "mailbox.identity_active",
+         "payload_json": {"worker_id": str(unknown), "address": "ghost@agents.aiat.ca"}},
+        {"id": str(uuid4()), "sequence": 5, "event_type": "mailbox.provisioned",
+         "payload_json": {"worker_id": str(known_b), "address": "b@agents.aiat.ca"}},
+        {"id": str(uuid4()), "sequence": 6, "event_type": "mailbox.suspended",
+         "payload_json": {"worker_id": str(known_a)}},
+    ]
+    acknowledgements: list[int] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path == "/v1/sync/ack":
+            acknowledgements.append(body["cursor"])
+            return httpx.Response(200, json={"client_id": "operator-laptop", "acknowledged_cursor": body["cursor"]})
+        assert request.url.path == "/v1/sync/events"
+        return httpx.Response(200, json={"events": events if body["cursor"] == 0 else [], "next_cursor": 6})
+
+    private = Ed25519PrivateKey.generate().private_bytes_raw()
+    config = IdentityClientConfig(
+        url="https://identity.example", client_id="operator-laptop",
+        private_key_b64=base64.b64encode(private).decode(),
+    )
+    storage = _LifecycleStorage(known_workers={known_a, known_b})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        identity_client = SignedIdentityClient(config, client=http_client)
+        with caplog.at_level("WARNING", logger="orchestrator_api.identity_client"):
+            processed = await identity_client.reconcile_worker_lifecycle(storage)
+        # Idempotent replay: reset the cursor and replay the identical batch.
+        storage.cursor = 0
+        await identity_client.reconcile_worker_lifecycle(storage)
+
+    assert [event["sequence"] for event in processed] == [1, 2, 3, 4, 5, 6]
+    assert storage.cursor == 6
+    assert acknowledgements == [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]
+    assert set(storage.rows) == {known_a, known_b}
+    assert storage.rows[known_a]["state"] == "SUSPENDED"
+    assert storage.rows[known_b]["state"] == "IDENTITY_VERIFYING"
+    assert storage.rows[known_b]["identity_address"] == "b@agents.aiat.ca"
+    # Unknown-worker events are traced, not silently swallowed (twice: replay).
+    skipped = identity_client.skipped_lifecycle_events
+    assert [s["sequence"] for s in skipped] == [2, 3, 4, 2, 3, 4]
+    assert {s["reason"] for s in skipped} == {"unknown_worker"}
+    assert caplog.text.count("identity_lifecycle_event_skipped") == 6
+
+
+@pytest.mark.anyio
+async def test_reconcile_fk_violation_without_get_worker_is_skipped() -> None:
+    known, unknown = uuid4(), uuid4()
+
+    class _FkStorage(_LifecycleStorage):
+        async def upsert_worker_identity_lifecycle(self, *, worker_id, state, **values):
+            if worker_id == unknown:
+                raise RuntimeError(
+                    'violates foreign key constraint "worker_identity_lifecycle_worker_id_fkey"'
+                )
+            return await super().upsert_worker_identity_lifecycle(worker_id=worker_id, state=state, **values)
+
+    # No registry pre-check available: hide get_worker from the client.
+    storage = _FkStorage()
+    storage.get_worker = None  # type: ignore[method-assign]
+    events = [
+        {"id": str(uuid4()), "sequence": 1, "event_type": "mailbox.provisioning_failed",
+         "payload_json": {"worker_id": str(unknown), "error_code": "bounce"}},
+        {"id": str(uuid4()), "sequence": 2, "event_type": "mailbox.provisioned",
+         "payload_json": {"worker_id": str(known), "address": "k@agents.aiat.ca"}},
+    ]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path == "/v1/sync/ack":
+            return httpx.Response(200, json={"client_id": "operator-laptop", "acknowledged_cursor": body["cursor"]})
+        return httpx.Response(200, json={"events": events, "next_cursor": 2})
+
+    private = Ed25519PrivateKey.generate().private_bytes_raw()
+    config = IdentityClientConfig(
+        url="https://identity.example", client_id="operator-laptop",
+        private_key_b64=base64.b64encode(private).decode(),
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        identity_client = SignedIdentityClient(config, client=http_client)
+        # getattr(storage, "get_worker") returns the None attribute, so the
+        # pre-check is bypassed and the FK backstop must engage.
+        await identity_client.reconcile_worker_lifecycle(storage)
+
+    assert storage.cursor == 2
+    assert set(storage.rows) == {known}
+    assert [s["sequence"] for s in identity_client.skipped_lifecycle_events] == [1]
 
 
 @pytest.mark.anyio

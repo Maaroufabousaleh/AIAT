@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -28,6 +29,17 @@ from mas_core.observability.tracing import (
 )
 
 _VERSION = "aiat.identity.v1"
+logger = logging.getLogger(__name__)
+_WORKER_FK_NAME = "worker_identity_lifecycle_worker_id_fkey"
+
+
+def _is_worker_fk_violation(exc: BaseException) -> bool:
+    """True only for the worker_registry FK on worker_identity_lifecycle."""
+    orig = getattr(exc, "orig", None)
+    if getattr(orig, "pgcode", None) == "23503" or getattr(getattr(orig, "diag", None), "constraint_name", None) == _WORKER_FK_NAME:
+        return True
+    text = f"{exc} {orig} {getattr(orig, 'pgerror', '')}"
+    return _WORKER_FK_NAME in text
 
 
 class CursorStorage(Protocol):
@@ -77,6 +89,7 @@ class SignedIdentityClient:
         except Exception as exc:
             raise ValueError("AIAT_IDENTITY_CLIENT_PRIVATE_KEY must be a 32-byte base64 Ed25519 key") from exc
         self._client = client
+        self.skipped_lifecycle_events: list[dict[str, Any]] = []
 
     def _headers(self, method: str, path: str, raw_body: bytes) -> dict[str, str]:
         timestamp = int(time.time())
@@ -143,22 +156,66 @@ class SignedIdentityClient:
             if isinstance(payload, str):
                 payload = json.loads(payload)
             worker_id = payload.get("worker_id")
-            if worker_id:
-                state = {
-                    "mailbox.provisioned": "IDENTITY_VERIFYING",
-                    "mailbox.identity_active": "IDENTITY_ACTIVE",
-                    "mailbox.provisioning_failed": "IDENTITY_PROVISIONING_FAILED",
-                    "mailbox.suspended": "SUSPENDED",
-                    "mailbox.archived": "ARCHIVED",
-                }.get(str(event.get("event_type")))
-                if state:
-                    await storage.upsert_worker_identity_lifecycle(
-                        worker_id=UUID(str(worker_id)),
-                        state=state,
-                        identity_address=payload.get("address"),
-                        last_event_sequence=int(event["sequence"]),
-                        failure_code=payload.get("error_code"),
-                        evidence={"event_id": str(event.get("id")), "event_type": event.get("event_type")},
+            state = {
+                "mailbox.provisioned": "IDENTITY_VERIFYING",
+                "mailbox.identity_active": "IDENTITY_ACTIVE",
+                "mailbox.provisioning_failed": "IDENTITY_PROVISIONING_FAILED",
+                "mailbox.suspended": "SUSPENDED",
+                "mailbox.archived": "ARCHIVED",
+            }.get(str(event.get("event_type")))
+            if worker_id and state:
+                # worker_identity_lifecycle.worker_id FKs worker_registry.id
+                # (migration 0020). Events for workers absent from the local
+                # registry (retired/test identities) have no row to mirror:
+                # creating a stub registry row would fabricate a worker, so
+                # skip the upsert for every event type, trace it, and still
+                # advance+ack below so one stale event cannot poison the
+                # batch. A worker created later recovers via ACTIVATE, which
+                # re-provisions idempotently and mirrors the returned state.
+                skip_reason: str | None = None
+                try:
+                    worker_uuid = UUID(str(worker_id))
+                except ValueError:
+                    skip_reason = "invalid_worker_id"
+                else:
+                    get_worker = getattr(storage, "get_worker", None)
+                    if get_worker is not None and await get_worker(worker_uuid) is None:
+                        skip_reason = "unknown_worker"
+                    else:
+                        try:
+                            await storage.upsert_worker_identity_lifecycle(
+                                worker_id=worker_uuid,
+                                state=state,
+                                identity_address=payload.get("address"),
+                                last_event_sequence=int(event["sequence"]),
+                                failure_code=payload.get("error_code"),
+                                evidence={"event_id": str(event.get("id")), "event_type": event.get("event_type")},
+                            )
+                        except Exception as exc:
+                            # Backstop for storages without get_worker and for
+                            # delete-between-check-and-upsert races. The failed
+                            # upsert txn has already rolled back in storage.
+                            if not _is_worker_fk_violation(exc):
+                                raise
+                            skip_reason = "unknown_worker"
+                if skip_reason:
+                    detail = {
+                        "worker_id": str(worker_id),
+                        "event_id": str(event.get("id")),
+                        "event_type": str(event.get("event_type")),
+                        "sequence": int(event["sequence"]),
+                        "reason": skip_reason,
+                    }
+                    self.skipped_lifecycle_events.append(detail)
+                    logger.warning(
+                        "identity_lifecycle_event_skipped",
+                        extra={
+                            "worker_id": detail["worker_id"],
+                            "event_id": detail["event_id"],
+                            "identity_event_type": detail["event_type"],
+                            "identity_sequence": detail["sequence"],
+                            "skip_reason": skip_reason,
+                        },
                     )
             # Cursor updates are monotonic and happen only after this event's
             # state mirror has committed. Replays remain safe by sequence.
