@@ -1,0 +1,150 @@
+{
+  "approval_record_id": null,
+  "approval_status": "PENDING_REVIEW",
+  "approved": false,
+  "auth_mode": "aiat_gateway",
+  "cancellation_mode": "cooperative",
+  "checkpoint_mode": "restart_only",
+  "commit_sha": "F4E363C8295FA90A03DDDC451882FFFE8FBCE357",
+  "config_schema_sha256": "851a5540865854e94248c4b5779f6d315311c4adef7ade9a0bb2d50ddc3fdbba",
+  "endpoints": {
+    "abort": {
+      "method": "POST",
+      "operationId": "session.abort",
+      "path": "/session/{sessionID}/abort"
+    },
+    "diff": {
+      "method": "GET",
+      "operationId": "session.diff",
+      "path": "/session/{sessionID}/diff"
+    },
+    "events": {
+      "method": "GET",
+      "operationId": "global.event",
+      "path": "/global/event"
+    },
+    "file_content": {
+      "method": "GET",
+      "operationId": "file.read",
+      "path": "/file/content"
+    },
+    "file_status": {
+      "method": "GET",
+      "operationId": "file.status",
+      "path": "/file/status"
+    },
+    "health": {
+      "method": "GET",
+      "operationId": "global.health",
+      "path": "/global/health"
+    },
+    "mcp_add": {
+      "method": "POST",
+      "operationId": "mcp.add",
+      "path": "/mcp"
+    },
+    "mcp_status": {
+      "method": "GET",
+      "operationId": "mcp.status",
+      "path": "/mcp"
+    },
+    "messages": {
+      "method": "GET",
+      "operationId": "session.messages",
+      "path": "/session/{sessionID}/message"
+    },
+    "openapi": {
+      "method": "GET",
+      "operationId": null,
+      "path": "/doc",
+      "source": "runtime-documentation-route"
+    },
+    "permission_reply": {
+      "method": "POST",
+      "operationId": "permission.respond",
+      "path": "/session/{sessionID}/permissions/{permissionID}"
+    },
+    "project_current": {
+      "method": "GET",
+      "operationId": "project.current",
+      "path": "/project/current"
+    },
+    "prompt": {
+      "method": "POST",
+      "operationId": "session.prompt",
+      "path": "/session/{sessionID}/message"
+    },
+    "prompt_async": {
+      "method": "POST",
+      "operationId": "session.prompt_async",
+      "path": "/session/{sessionID}/prompt_async"
+    },
+    "session_create": {
+      "method": "POST",
+      "operationId": "session.create",
+      "path": "/session"
+    },
+    "session_delete": {
+      "method": "DELETE",
+      "operationId": "session.delete",
+      "path": "/session/{sessionID}"
+    },
+    "session_get": {
+      "method": "GET",
+      "operationId": "session.get",
+      "path": "/session/{sessionID}"
+    },
+    "session_list": {
+      "method": "GET",
+      "operationId": "session.list",
+      "path": "/session"
+    },
+    "session_status": {
+      "method": "GET",
+      "operationId": "session.status",
+      "path": "/session/status"
+    },
+    "vcs_diff": {
+      "method": "GET",
+      "operationId": "vcs.diff",
+      "path": "/vcs/diff"
+    },
+    "vcs_status": {
+      "method": "GET",
+      "operationId": "vcs.status",
+      "path": "/vcs/status"
+    }
+  },
+  "evidence": {
+    "all_mandatory_live_gates_passed": false,
+    "binary_provenance": "binary-provenance.json",
+    "capability_matrix": "capability-matrix.json",
+    "captured_at": "2026-12-29T00:00:00+00:00",
+    "credentials_written": false,
+    "discovery_route": "/doc",
+    "endpoint_override_allowed": false,
+    "endpoint_paths_derived_from_live_openapi": true,
+    "health_route": "/global/health",
+    "live_certification": "live-certification-evidence.json",
+    "live_evidence_sha256": "7555568979b9d06cd846842b33578b27b84b5ed4b85d14d1be8c89aadc9d9287"
+  },
+  "fixture_refs": [
+    "openapi.sanitized.json",
+    "endpoint-manifest.json",
+    "capability-matrix.json",
+    "binary-provenance.json",
+    "event-fixtures/live-event-summary.json",
+    "request-response-fixtures/live-interface-summary.json",
+    "live-certification-evidence.json"
+  ],
+  "fixture_sha256": {
+    "event-fixtures/live-event-summary.json": "23bdd391c1f48ecc58d19a7886e5dc807e208e331776b37374448d0fb6742143",
+    "request-response-fixtures/live-interface-summary.json": "dd8ad620012f485b056c28820b96ab3a672fa3fe063044d6d0d4aec20132b16b"
+  },
+  "openapi_sha256": "eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b",
+  "release": "1.19.6",
+  "report_id": "opencode-phase0b-1.19.6",
+  "report_version": "2",
+  "streaming_mode": "event_stream",
+  "supported_model_pattern": "^[^/\\\\s]+/[^/\\\\s]+$"
+}
