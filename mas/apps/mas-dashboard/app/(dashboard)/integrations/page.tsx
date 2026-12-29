@@ -159,10 +159,19 @@ export default function IntegrationsPage() {
   const [hasReadContext, setHasReadContext] = useState(false);
   const hasData = useRef(false);
   const bindingRequestSequence = useRef(0);
-  // Bindings are only fetched for a project the operator explicitly picked.
-  // Auto-selecting the first project after a project-list (re)load must not
-  // trigger an integration-state read on its own.
+  // Bindings are fetched once a project is presented as selected — either
+  // the operator picks one, picks a connection for one, or a successful
+  // project-list load (initial or Retry) auto-selects/restores one. The
+  // guard only suppresses the fetch for the pre-load empty selection.
   const projectChosenByOperator = useRef(false);
+  // Mirrors projectId for loadProjects (stable callback) to compute the
+  // next selection; kept in sync at every setProjectId site.
+  const projectIdRef = useRef("");
+  // Latest loadProjectBindings for the stable loadProjects callback.
+  const loadProjectBindingsRef = useRef<(selectedProjectId: string) => Promise<void>>(async () => {});
+  // Set when loadProjects already fetched bindings for a selection change,
+  // so the projectId effect below does not fetch the same bindings again.
+  const bindingsFetchedForSelection = useRef("");
 
   const refresh = useCallback(async (filterConnectionId = "") => {
     setLoading(true);
@@ -229,12 +238,26 @@ export default function IntegrationsPage() {
           return id && name ? [{ id, name, state: text(project.state, "") }] : [];
         })
         : [];
+      const nextProjectId = loadedProjects.some((project) => project.id === projectIdRef.current)
+        ? projectIdRef.current
+        : loadedProjects[0]?.id ?? "";
+      if (nextProjectId) {
+        // The selection presents a project (preserved or first) in the UI,
+        // so its bindings must load — including after a failed first read
+        // succeeds via Retry. Fetch before rendering the new selection so
+        // the presented project never appears without its bindings read
+        // started, and mark the change so the effect does not refetch.
+        projectChosenByOperator.current = true;
+        if (nextProjectId !== projectIdRef.current) {
+          bindingsFetchedForSelection.current = nextProjectId;
+        }
+        projectIdRef.current = nextProjectId;
+        await loadProjectBindingsRef.current(nextProjectId);
+      } else {
+        projectIdRef.current = "";
+      }
       setProjects(loadedProjects);
-      setProjectId((current) =>
-        loadedProjects.some((project) => project.id === current)
-          ? current
-          : loadedProjects[0]?.id ?? "",
-      );
+      setProjectId(nextProjectId);
     } catch (reason) {
       setProjectsError(reason instanceof IntegrationApiError
         ? `Projects could not be loaded (HTTP ${reason.status}).`
@@ -279,6 +302,8 @@ export default function IntegrationsPage() {
       if (sequence === bindingRequestSequence.current) setBindingsLoading(false);
     }
   }, [connectionId]);
+  // Declared before the mount effects below so they see the latest callback.
+  useEffect(() => { loadProjectBindingsRef.current = loadProjectBindings; }, [loadProjectBindings]);
 
   const submitMutation = async (
     path: string,
@@ -590,6 +615,10 @@ export default function IntegrationsPage() {
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { void loadProjects(); }, [loadProjects]);
   useEffect(() => {
+    if (projectId && bindingsFetchedForSelection.current === projectId) {
+      bindingsFetchedForSelection.current = "";
+      return;
+    }
     setProjectBindings([]);
     setBindingId("");
     if (!projectChosenByOperator.current) return;
@@ -839,6 +868,7 @@ export default function IntegrationsPage() {
                     disabled={mutationBlocked || projectsLoading || projects.length === 0}
                     onChange={(event) => {
                       projectChosenByOperator.current = true;
+                      projectIdRef.current = event.target.value;
                       setProjectId(event.target.value);
                       setProvisioningPlan(null);
                       setReviewedProvisioningDigest("");
