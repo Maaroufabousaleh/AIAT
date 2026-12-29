@@ -2,6 +2,17 @@ from mas_core.workflow import parse_flow_definition, validate_flow
 from mas_core.workflow.templates import flow_template_catalog
 
 
+def test_research_template_binds_research_node_to_dept_production() -> None:
+    research = next(
+        item for item in flow_template_catalog()["templates"] if item["template_id"] == "research"
+    )
+    nodes = {node["id"]: node for node in research["definition_json"]["nodes"]}
+    # research_worker is registered in dept_production; the CIO remains the
+    # human review approver.
+    assert nodes["research"]["config"] == {"team_id": "dept_production", "action": "research.collect"}
+    assert nodes["review"]["config"] == {"approver_role": "cio"}
+
+
 def test_all_canonical_flow_templates_are_valid_and_deterministic() -> None:
     first = flow_template_catalog()
     second = flow_template_catalog()

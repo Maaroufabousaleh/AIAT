@@ -33,7 +33,7 @@ COMPOSE_FILE = ROOT / "mas" / "infra" / "compose" / "level-a-opencode-integrated
 DEFAULT_DRIVER = ROOT / "mas" / "scripts" / "opencode_vertical_e2e.py"
 PROFILE_LABEL = "opencode-integrated-level-a"
 PROJECT_RE = re.compile(r"aiat-level-a-[0-9a-f]{12}\Z")
-SUPPORTED_WORKER_NAMES = ("coding_worker", "aiat_deterministic_file_worker")
+SUPPORTED_WORKER_NAMES = ("coding_worker", "research_worker", "aiat_deterministic_file_worker")
 DETERMINISTIC_WORKER_MANIFEST = MAS_ROOT / "workers" / "aiat_deterministic_file_worker.yaml"
 DETERMINISTIC_WORKER_SOURCE = MAS_ROOT / "workers" / "aiat_deterministic_file_worker_process.py"
 LITELLM_FIXTURE_CONFIG = Path(__file__).resolve().parent / "litellm_config.yaml"
@@ -117,6 +117,7 @@ _HEALTHY_SERVICES = (
     "orchestrator-api",
     "worker-host",
     "exec_ceo",
+    "dept_production",
 )
 _COMPLETED_SERVICES = ("migrate", "minio-init", "workspace-init", "redis-acl-init")
 # The disposable stack remains bounded while allowing health-gated startup.
@@ -240,7 +241,7 @@ def _service_addresses(subnet: str) -> dict[str, str]:
     # temporary diagnostics without exhausting the small profile network.
     if len(hosts) != 14:
         raise HarnessError("isolated_subnet_capacity_invalid")
-    names = ("FIXTURE", "LITELLM", "TOOL_SERVICE", "OPENCODE", "ORCHESTRATOR", "WORKER_HOST", "EXEC_CEO")
+    names = ("FIXTURE", "LITELLM", "TOOL_SERVICE", "OPENCODE", "ORCHESTRATOR", "WORKER_HOST", "EXEC_CEO", "DEPT_PRODUCTION")
     return {
         f"AIAT_LEVEL_A_{name}_IP": str(address)
         for name, address in zip(names, hosts[1 : len(names) + 1], strict=True)
@@ -367,6 +368,7 @@ def _write_build_override(path: Path, context: Path) -> Path:
         "migrate",
         "orchestrator-api",
         "exec_ceo",
+        "dept_production",
     )
     lines = ["services:"]
     for service in services:
@@ -425,6 +427,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "orchestrator-api",
         "worker-host",
         "exec_ceo",
+        "dept_production",
     }
     if not isinstance(services, dict) or set(services) != expected_services:
         raise HarnessError("compose_service_set_changed")
@@ -459,6 +462,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "orchestrator-api": "orchestrator-api:local",
         "worker-host": "orchestrator-api:local",
         "exec_ceo": "team-runner:local",
+        "dept_production": "team-runner:local",
     }
     if not PROJECT_RE.fullmatch(namespace):
         raise HarnessError("profile_compose_project_name_invalid")
@@ -477,8 +481,8 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
     ):
         raise HarnessError("minio_test_binary_checksum_missing")
 
-    sandbox_services = {"provider-fixture", "litellm", "tool-service", "opencode-runtime", "orchestrator-api", "worker-host", "exec_ceo"}
-    control_services = {"postgres", "redis", "redis-acl-init", "minio", "minio-init", "message-router", "tool-service", "migrate", "orchestrator-api", "worker-host", "exec_ceo"}
+    sandbox_services = {"provider-fixture", "litellm", "tool-service", "opencode-runtime", "orchestrator-api", "worker-host", "exec_ceo", "dept_production"}
+    control_services = {"postgres", "redis", "redis-acl-init", "minio", "minio-init", "message-router", "tool-service", "migrate", "orchestrator-api", "worker-host", "exec_ceo", "dept_production"}
     for name, service in services.items():
         if service.get("env_file") or service.get("secrets") or service.get("ports"):
             raise HarnessError(f"ambient_or_host_exposure_forbidden:{name}")
@@ -633,6 +637,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "orchestrator-api": "LLM_API_KEY",
         "opencode-runtime": "AIAT_GATEWAY_API_KEY",
         "exec_ceo": "LLM_API_KEY",
+        "dept_production": "LLM_API_KEY",
     }
     ceo_environment = services["exec_ceo"].get("environment") or {}
     orchestrator_ceo_key = (services["orchestrator-api"].get("environment") or {}).get("AIAT_CEO_API_KEY")
@@ -647,12 +652,24 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         or "AIAT_WORKER_API_KEY" in ceo_environment
     ):
         raise HarnessError("exec_ceo_identity_invalid")
+    production_environment = services["dept_production"].get("environment") or {}
+    orchestrator_worker_key = (services["orchestrator-api"].get("environment") or {}).get("AIAT_WORKER_API_KEY")
+    if (
+        production_environment.get("TEAM_CONFIG") != "/app/teams/dept_production.yaml"
+        or not orchestrator_worker_key
+        or production_environment.get("AIAT_WORKER_API_KEY") != orchestrator_worker_key
+        or not router_environment.get("AGENT_TOKEN_SECRET")
+        or production_environment.get("AGENT_TOKEN_SECRET") != router_environment.get("AGENT_TOKEN_SECRET")
+        or production_environment.get("ROUTER_SECRET") != router_environment.get("ROUTER_SECRET")
+        or "AIAT_CEO_API_KEY" in production_environment
+    ):
+        raise HarnessError("dept_production_identity_invalid")
     for service_name, key_name in gateway_clients.items():
         client_key = services[service_name].get("environment", {}).get(key_name)
         if client_key != gateway_key:
             raise HarnessError(f"local_gateway_client_key_mismatch:{service_name}")
 
-    for name in ("tool-service", "orchestrator-api", "opencode-runtime", "exec_ceo"):
+    for name in ("tool-service", "orchestrator-api", "opencode-runtime", "exec_ceo", "dept_production"):
         env = services[name].get("environment") or {}
         if env.get("LLM_GATEWAY_URL", env.get("AIAT_GATEWAY_URL")) not in {
             "http://litellm:4000",
@@ -1252,6 +1269,29 @@ BASE = "http://127.0.0.1:8000"
 DEFAULT_COMPANY_ID = "00000000-0000-4000-8000-000000000001"
 TOOL_GRANTS = ["opencode.workspace_read", "opencode.workspace_write", "opencode.workspace_pytest"]
 PERMISSION_GRANTS = ["repository.read", "repository.write", "tests.execute"]
+
+
+def _env_list(name, default):
+    raw = os.environ.get(name, "")
+    if not raw:
+        return list(default)
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return list(default)
+    return [str(item) for item in value] if isinstance(value, list) else list(default)
+
+
+# Per-worker activation config is injected by the host runner; the defaults
+# below preserve the original coding_worker behaviour byte-for-byte.
+TOOL_GRANTS = _env_list("AIAT_LEVEL_A_ACTIVATION_TOOL_GRANTS", TOOL_GRANTS)
+PERMISSION_GRANTS = _env_list("AIAT_LEVEL_A_ACTIVATION_PERMISSION_GRANTS", PERMISSION_GRANTS)
+DEPARTMENT_ID = os.environ.get("AIAT_LEVEL_A_ACTIVATION_DEPARTMENT_ID", "dept_qa")
+CAPABILITY_NAME = os.environ.get("AIAT_LEVEL_A_ACTIVATION_CAPABILITY_NAME", "qa.code_implement")
+ADAPTER_ENTRYPOINT = os.environ.get("AIAT_LEVEL_A_ACTIVATION_ADAPTER_ENTRYPOINT", "OpenCodeAdapter")
+IMPLEMENTATION_REF = os.environ.get("AIAT_LEVEL_A_ACTIVATION_IMPLEMENTATION_REF", "opencode")
+UPSTREAM_RANGE = os.environ.get("AIAT_LEVEL_A_ACTIVATION_UPSTREAM_RANGE", ">=1.17.13 <2.0.0")
+MODEL_PROFILE_ID = os.environ.get("AIAT_LEVEL_A_ACTIVATION_MODEL_PROFILE_ID", "")
 MUTATING_STEPS = [
     "worker_assignment",
     "model_profile",
@@ -1335,7 +1375,7 @@ def worker_row():
 
 
 def main():
-    if WORKER_NAME != "coding_worker" or not WORKER_ID:
+    if WORKER_NAME not in {"coding_worker", "research_worker"} or not WORKER_ID:
         print(json.dumps({"status": "SKIPPED", "reason_code": "ACTIVATION_NOT_APPLICABLE", "steps": []}))
         return
     # 1. Company assignment for the default company the driver will use.
@@ -1357,7 +1397,7 @@ def main():
             assignments[:] = [a for a in assignments if a.get("worker_id") != WORKER_NAME]
             assignments.append({
                 "worker_id": WORKER_NAME,
-                "department_id": "dept_qa",
+                "department_id": DEPARTMENT_ID,
                 "status": "ACTIVE",
                 "approval_required": False,
                 "tool_grants": TOOL_GRANTS,
@@ -1396,7 +1436,7 @@ def main():
     # 1b. Approved Model Profile for the worker's declared profile id (the
     #     disposable gateway exposes exactly one local fixture route).
     if not halted:
-        profile_id = str(worker.get("model_profile_id") or "opencode-phase0b-coding")
+        profile_id = str(worker.get("model_profile_id") or MODEL_PROFILE_ID or "opencode-phase0b-coding")
         pstatus, profiles = request("GET", "/model-profiles")
         profile = None
         if isinstance(profiles, list):
@@ -1486,7 +1526,7 @@ def main():
         status, payload = request(
             "POST", "/capabilities/workers/" + WORKER_ID + "/steward/capabilities",
             {
-                "capabilities": {"capability_names": ["qa.code_implement"], "model_mode": "aiat_gateway"},
+                "capabilities": {"capability_names": [CAPABILITY_NAME], "model_mode": "aiat_gateway"},
                 "version": "1.0.0",
                 "evidence_refs": ["workers/" + WORKER_NAME + ".yaml"],
             },
@@ -1517,9 +1557,9 @@ def main():
             {
                 "semantic_version": "1.0.0",
                 "adapter_version": "1.0.0",
-                "upstream_compatibility_range": ">=1.17.13 <2.0.0",
-                "adapter_entrypoint": "OpenCodeAdapter",
-                "implementation_ref": "opencode",
+                "upstream_compatibility_range": UPSTREAM_RANGE,
+                "adapter_entrypoint": ADAPTER_ENTRYPOINT,
+                "implementation_ref": IMPLEMENTATION_REF,
                 "diff": {},
                 "migration_notes": [],
             },
@@ -1727,7 +1767,20 @@ def main():
         )
     except Exception:
         transport_attests = transport in {"oci", "wasmtime"}
-    if transport_attests:
+    _requires_hardened = True
+    try:
+        from mas_core.sandbox_policy import worker_requires_hardened_isolation
+
+        _requires_hardened = worker_requires_hardened_isolation(current)
+    except Exception:
+        _requires_hardened = True
+    if not _requires_hardened:
+        # Trusted first-party builtin (local source, trusted sandbox class):
+        # the generic WorkerAgent loop executes no untrusted code and every
+        # effect is mediated by the tool service, so process transport is
+        # the supported execution lineage rather than an isolation gap.
+        steps.append({"step": "sandbox_transport", "status": "PASS", "detail": {"transport": transport, "isolation": "trusted_builtin"}})
+    elif transport_attests:
         steps.append({"step": "sandbox_transport", "status": "PASS", "detail": {"transport": transport}})
     else:
         steps.append({
@@ -1861,6 +1914,48 @@ def _stage_eval_mirror(base: list[str], env: dict[str, str], worker_id: str) -> 
     return copied.returncode == 0
 
 
+def _activation_config(worker_name: str) -> dict[str, Any]:
+    """Per-worker Level-A activation config injected into the in-container script.
+
+    coding_worker keeps its historical hard-coded behaviour exactly; other
+    supported workers derive grants/profile/department from their checked-in
+    manifest so the manifest stays the single declaration of authority.
+    """
+    if worker_name == "coding_worker":
+        return {
+            "department_id": "dept_qa",
+            "tool_grants": ["opencode.workspace_read", "opencode.workspace_write", "opencode.workspace_pytest"],
+            "permission_grants": ["repository.read", "repository.write", "tests.execute"],
+            "model_profile_id": "opencode-phase0b-coding",
+            "capability_name": "qa.code_implement",
+            "adapter_entrypoint": "OpenCodeAdapter",
+            "implementation_ref": "opencode",
+            "upstream_range": ">=1.17.13 <2.0.0",
+            "stage_eval_mirror": True,
+        }
+    manifest_path = MAS_ROOT / "workers" / f"{worker_name}.yaml"
+    try:
+        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        raise HarnessError("activation_manifest_unreadable") from exc
+    metadata = manifest.get("metadata") or {}
+    tags = metadata.get("tags") or []
+    capabilities = manifest.get("capabilities") or []
+    entrypoint = str((manifest.get("integration") or {}).get("adapter_entrypoint") or "WorkerAgent")
+    version = str(metadata.get("version") or "1.0.0")
+    return {
+        "department_id": str(tags[1]) if len(tags) > 1 else "dept_production",
+        "tool_grants": [str(item) for item in (manifest.get("tool_grants") or [])],
+        "permission_grants": [str(item) for item in (manifest.get("permission_grants") or [])],
+        "model_profile_id": str(manifest.get("model_profile_id") or ""),
+        "capability_name": str((capabilities[0] if capabilities else {}).get("name") or ""),
+        "adapter_entrypoint": entrypoint,
+        "implementation_ref": entrypoint,
+        "upstream_range": f">={version} <2.0.0",
+        "stage_eval_mirror": False,
+    }
+
+
 def _run_worker_activation(
     base: list[str],
     env: dict[str, str],
@@ -1876,10 +1971,12 @@ def _run_worker_activation(
     ephemeral operator credential. A rejection is recorded fail-closed and
     never aborts the driver run: the driver remains the admission authority.
     """
-    if worker_name != "coding_worker" or not worker_id:
+    if worker_name not in {"coding_worker", "research_worker"} or not worker_id:
         return {"status": "SKIPPED", "reason_code": "ACTIVATION_NOT_APPLICABLE", "steps": []}
+    activation = _activation_config(worker_name)
     script_path = tempdir / "worker_activation.py"
-    _stage_eval_mirror(base, env, worker_id)
+    if activation["stage_eval_mirror"]:
+        _stage_eval_mirror(base, env, worker_id)
     script_path.write_text(_ACTIVATION_SCRIPT, encoding="utf-8")
     destination = "/tmp/aiat_worker_activation.py"
     copied = _run(base + ["cp", str(script_path), f"orchestrator-api:{destination}"], env=env, timeout=20, check=False)
@@ -1895,6 +1992,22 @@ def _run_worker_activation(
                 f"AIAT_LEVEL_A_ACTIVATION_WORKER_ID={worker_id}",
                 "-e",
                 f"AIAT_LEVEL_A_ACTIVATION_WORKER_NAME={worker_name}",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_DEPARTMENT_ID={activation['department_id']}",
+                "-e",
+                "AIAT_LEVEL_A_ACTIVATION_TOOL_GRANTS=" + json.dumps(activation["tool_grants"]),
+                "-e",
+                "AIAT_LEVEL_A_ACTIVATION_PERMISSION_GRANTS=" + json.dumps(activation["permission_grants"]),
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_MODEL_PROFILE_ID={activation['model_profile_id']}",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_CAPABILITY_NAME={activation['capability_name']}",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_ADAPTER_ENTRYPOINT={activation['adapter_entrypoint']}",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_IMPLEMENTATION_REF={activation['implementation_ref']}",
+                "-e",
+                f"AIAT_LEVEL_A_ACTIVATION_UPSTREAM_RANGE={activation['upstream_range']}",
                 "orchestrator-api",
                 "python",
                 destination,

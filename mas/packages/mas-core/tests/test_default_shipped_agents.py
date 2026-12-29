@@ -146,6 +146,22 @@ def _component_names(value):
         yield value.lower()
 
 
+def test_research_worker_manifest_is_trusted_builtin_with_seeded_model_profile():
+    from mas_core.llm_gateway.default_profiles import DEFAULT_MODEL_PROFILE_SPECS
+
+    manifest = _load_manifests()["research_worker"]
+    assert manifest.runtime_tier == "builtin"
+    assert manifest.metadata.source_repo == "local"
+    assert manifest.sandbox.profile == "trusted"
+    assert manifest.runtime.transport == "process"
+    assert manifest.integration.adapter_entrypoint == "WorkerAgent"
+    adapter_config = manifest.runtime.adapter_config
+    assert not any("scrapling" in str(key).lower() or "browser" in str(key).lower() for key in adapter_config)
+    assert manifest.tool_grants == ["web_search", "web_fetch", "document.get_latest", "blob.upload"]
+    assert manifest.model_profile_id in {spec.profile_id for spec in DEFAULT_MODEL_PROFILE_SPECS}
+    assert manifest.capabilities[0].required_tools == manifest.tool_grants
+
+
 def test_default_shipped_agent_manifests_are_complete_and_team_tagged():
     manifests = _load_manifests()
 

@@ -2,7 +2,7 @@ metadata:
   id: research_worker
   name: Research Worker
   version: "1.0"
-  description: Guarded research/browser-fetch worker using Scrapling-style fetch by default; browser-use only under sandbox limits.
+  description: First-party research worker running the generic WorkerAgent loop; web/document effects are mediated by the tool service (web_search/web_fetch). No untrusted-code execution, browser, or Scrapling claims.
   source_repo: local
   source_revision: working-tree
   tags: [worker, dept_production]
@@ -12,17 +12,24 @@ runtime:
   transport: process
   adapter_config:
     entrypoint: WorkerAgent
-    default_fetch_adapter: scrapling
-    browser_use_mode: sandboxed
 integration:
   adapter_entrypoint: WorkerAgent
-  isolation_mode: wrapper
-runtime_tier: external
+  isolation_mode: native
+runtime_tier: builtin
+model_mode: aiat_gateway
+model_profile_id: opencode-phase0b-coding
+certification_status: pending
+permission_grants: [web.search, web.fetch, document.read, blob.upload]
+tool_grants: [web_search, web_fetch, document.get_latest, blob.upload]
+source_provenance:
+  source_provider: aiat
+  transport_type: process
+  security_scan_status: pending
 capabilities:
   - name: research.fetch
     description: Fetch and summarize web or document sources with network/action limits.
     required_tools: [web_search, web_fetch, document.get_latest, blob.upload]
 sandbox:
-  profile: sandboxed
+  profile: trusted
   network_mode: egress-allowlist
   egress_allowlist: [api.github.com:443]

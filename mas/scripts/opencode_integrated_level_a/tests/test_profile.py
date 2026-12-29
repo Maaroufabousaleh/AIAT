@@ -216,6 +216,79 @@ class IntegratedLevelAProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.HarnessError, "exec_ceo_identity_invalid"):
             MODULE._assert_profile_config(config)
 
+    def test_dept_production_team_runner_is_present_with_worker_only_identity(self) -> None:
+        config = rendered_config()
+        services = config["services"]
+        self.assertIn("dept_production", services)
+        self.assertIn("dept_production", MODULE._HEALTHY_SERVICES)
+        service = services["dept_production"]
+        self.assertTrue(str(service["image"]).endswith("/team-runner:local"))
+        self.assertEqual(service["build"]["dockerfile"], "infra/docker/Dockerfile.team-runner")
+        environment = service["environment"]
+        self.assertEqual(environment["TEAM_CONFIG"], "/app/teams/dept_production.yaml")
+        self.assertEqual(
+            environment["AIAT_WORKER_API_KEY"],
+            services["orchestrator-api"]["environment"]["AIAT_WORKER_API_KEY"],
+        )
+        self.assertNotIn("AIAT_CEO_API_KEY", environment)
+        self.assertEqual(
+            environment["AGENT_TOKEN_SECRET"],
+            services["message-router"]["environment"]["AGENT_TOKEN_SECRET"],
+        )
+        self.assertEqual(
+            environment["ROUTER_SECRET"],
+            services["message-router"]["environment"]["ROUTER_SECRET"],
+        )
+        self.assertEqual(
+            environment["LLM_API_KEY"],
+            services["litellm"]["environment"]["LITELLM_MASTER_KEY"],
+        )
+        self.assertEqual(set(service["networks"]), {"control", "sandbox_gateway"})
+        for dependency in ("message-router", "tool-service", "orchestrator-api"):
+            self.assertEqual(
+                service["depends_on"][dependency]["condition"], "service_healthy"
+            )
+
+    def test_validator_rejects_ceo_key_on_dept_production(self) -> None:
+        config = rendered_config()
+        config["services"]["dept_production"]["environment"]["AIAT_CEO_API_KEY"] = "sneaky"
+        with self.assertRaisesRegex(MODULE.HarnessError, "dept_production_identity_invalid"):
+            MODULE._assert_profile_config(config)
+
+    def test_validator_rejects_missing_worker_key_on_dept_production(self) -> None:
+        config = rendered_config()
+        del config["services"]["dept_production"]["environment"]["AIAT_WORKER_API_KEY"]
+        with self.assertRaisesRegex(MODULE.HarnessError, "dept_production_identity_invalid"):
+            MODULE._assert_profile_config(config)
+
+    def test_activation_config_derives_research_from_manifest_and_keeps_coding(self) -> None:
+        self.assertIn("research_worker", MODULE.SUPPORTED_WORKER_NAMES)
+        coding = MODULE._activation_config("coding_worker")
+        self.assertEqual(coding["department_id"], "dept_qa")
+        self.assertEqual(
+            coding["tool_grants"],
+            ["opencode.workspace_read", "opencode.workspace_write", "opencode.workspace_pytest"],
+        )
+        self.assertEqual(coding["permission_grants"], ["repository.read", "repository.write", "tests.execute"])
+        self.assertEqual(coding["capability_name"], "qa.code_implement")
+        self.assertEqual(coding["adapter_entrypoint"], "OpenCodeAdapter")
+        self.assertTrue(coding["stage_eval_mirror"])
+        research = MODULE._activation_config("research_worker")
+        self.assertEqual(research["department_id"], "dept_production")
+        self.assertEqual(
+            research["tool_grants"],
+            ["web_search", "web_fetch", "document.get_latest", "blob.upload"],
+        )
+        self.assertEqual(research["model_profile_id"], "opencode-phase0b-coding")
+        self.assertEqual(research["capability_name"], "research.fetch")
+        self.assertEqual(research["adapter_entrypoint"], "WorkerAgent")
+        self.assertFalse(research["stage_eval_mirror"])
+        worker_uuid = "00000000-0000-4000-8000-000000000001"
+        self.assertEqual(
+            MODULE._select_worker_id([{"id": worker_uuid, "name": "research_worker"}], "research_worker"),
+            worker_uuid,
+        )
+
     def test_validator_rejects_missing_agent_token_secret_on_exec_ceo(self) -> None:
         config = rendered_config()
         del config["services"]["exec_ceo"]["environment"]["AGENT_TOKEN_SECRET"]

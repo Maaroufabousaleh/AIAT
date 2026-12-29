@@ -37,7 +37,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
             "metadata": {"template_id": "research", "evidence_policy": "research"},
             "nodes": [
                 {"id": "start", "type": "start", "label": "Start", "config": {}},
-                {"id": "research", "type": "task", "label": "Research", "config": {"team_id": "office_cio", "action": "research.collect"}},
+                {"id": "research", "type": "task", "label": "Research", "config": {"team_id": "dept_production", "action": "research.collect"}},
                 {"id": "review", "type": "approval", "label": "Review findings", "config": {"approver_role": "cio"}},
                 {"id": "report", "type": "task", "label": "Write report", "config": {"team_id": "dept_system", "action": "document.write"}},
                 {"id": "end", "type": "end", "label": "Complete", "config": {}},

@@ -571,6 +571,57 @@ services:
     labels:
       com.aiat.profile: opencode-integrated-level-a
 
+  # Production team-runner (mirrors team-dept-production in docker-compose.yml):
+  # consumes dept_production directives from message-router on the control
+  # network; reaches the fixture LiteLLM gateway via the sandbox network.
+  # Receives the worker key only, never the CEO key.
+  dept_production:
+    image: ${AIAT_LEVEL_A_IMAGE_NAMESPACE:?runner must generate a unique disposable image namespace}/team-runner:local
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.team-runner
+    restart: "no"
+    environment:
+      ROUTER_URL: http://message-router:8001
+      ROUTER_SECRET: ${AIAT_LEVEL_A_ROUTER_SECRET:?runner must generate an ephemeral router secret}
+      AGENT_TOKEN_SECRET: ${AIAT_LEVEL_A_ROUTER_SECRET:?runner must generate an ephemeral router secret}
+      TOOL_SERVICE_URL: http://tool-service:8002
+      TOOL_SECRET: ${AIAT_LEVEL_A_TOOL_SECRET:?runner must generate an ephemeral tool secret}
+      ORCHESTRATOR_URL: http://orchestrator-api:8000
+      AIAT_COMPANY_TIMEZONE: UTC
+      LOG_LEVEL: INFO
+      LLM_BACKEND: litellm
+      LLM_GATEWAY_URL: http://litellm:4000
+      LLM_DEFAULT_MODEL: omniroute-coding
+      LLM_API_KEY: ${AIAT_LEVEL_A_LITELLM_MASTER_KEY:?runner must generate an ephemeral local gateway key}
+      AIAT_WORKER_API_KEY: ${AIAT_LEVEL_A_WORKER_KEY:?runner must generate an ephemeral worker key}
+      TEAM_CONFIG: /app/teams/dept_production.yaml
+    volumes:
+      - ../../teams:/app/teams:ro
+      - ../../prompts:/app/prompts:ro
+      - ../../workers:/app/workers:ro
+    depends_on:
+      message-router:
+        condition: service_healthy
+      tool-service:
+        condition: service_healthy
+      orchestrator-api:
+        condition: service_healthy
+    networks:
+      control: {}
+      sandbox_gateway:
+        ipv4_address: ${AIAT_LEVEL_A_DEPT_PRODUCTION_IP:?runner must select a private non-overlapping sandbox subnet}
+    mem_limit: 512m
+    cpus: "0.5"
+    healthcheck:
+      test: [CMD, python, -c, "import httpx; httpx.get('http://127.0.0.1:8080/health', timeout=2).raise_for_status()"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    labels:
+      com.aiat.profile: opencode-integrated-level-a
+
 networks:
   control:
     internal: true
