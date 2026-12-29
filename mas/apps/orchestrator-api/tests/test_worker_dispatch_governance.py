@@ -206,6 +206,217 @@ async def test_queued_run_stops_adapter_when_attempt_heartbeat_is_lost(monkeypat
     )
 
 
+class _InlineClaimStorage:
+    """Minimal dispatch storage (defined before _DispatchStorage below)."""
+
+    def __init__(self) -> None:
+        self.fail_at = None
+        self.reservations: list[dict[str, object]] = []
+        self.settlements: list[dict[str, object]] = []
+        self.snapshots: list[dict[str, object]] = []
+        self.created_run_ids: set[object] = set()
+        self.attach_calls: list[dict[str, object]] = []
+        self.runs: dict[object, dict[str, object]] = {}
+        self.claim_calls: list[dict[str, object]] = []
+        self.heartbeat_calls: list[dict[str, object]] = []
+
+    async def get_worker(self, worker_id):
+        if worker_id != WORKER_ID:
+            return None
+        return {"id": WORKER_ID, "status": "ACTIVE", "model_mode": "none", "adapter_config": {}}
+
+    async def create_model_resolution_snapshot(self, **kwargs):
+        self.snapshots.append(kwargs)
+        return None
+
+    async def reserve_budget(self, **kwargs):
+        reservation = {"id": uuid4(), **kwargs}
+        self.reservations.append(reservation)
+        return reservation
+
+    async def attach_budget_reservations_to_run(self, reservation_ids, *, run_id):
+        self.attach_calls.append({"reservation_ids": list(reservation_ids), "run_id": run_id})
+
+    async def settle_budget_reservation(self, reservation_id, *, state, amount=None, metadata=None):
+        self.settlements.append(
+            {"reservation_id": reservation_id, "state": state, "amount": amount, "metadata": metadata}
+        )
+
+    async def create_worker_run(self, **kwargs):
+        if self.fail_at == "create":
+            raise RuntimeError("create failed")
+        self.created_run_ids.add(kwargs["run_id"])
+        result = {"id": kwargs["run_id"], "state": "QUEUED"}
+        row: dict[str, object] = {
+            "id": kwargs["run_id"],
+            "state": kwargs.get("state", "CREATED"),
+            "attempt_count": 0,
+            "claim_owner": None,
+            "lease_expires_at": None,
+        }
+        self.runs[kwargs["run_id"]] = row
+        return {**result, "state": row["state"]}
+
+    async def claim_worker_run(self, *, owner, lease_seconds=300, run_id=None):
+        self.claim_calls.append({"owner": owner, "lease_seconds": lease_seconds, "run_id": run_id})
+        row = self.runs[run_id]
+        row.update(
+            state="CLAIMED",
+            claim_owner=owner,
+            attempt_count=int(row["attempt_count"]) + 1,  # type: ignore[arg-type]
+            lease_expires_at=datetime.now(UTC) + timedelta(seconds=lease_seconds),
+        )
+        return dict(row)
+
+    async def get_worker_run(self, run_id):
+        row = self.runs.get(run_id)
+        return dict(row) if row is not None else None
+
+    async def heartbeat_worker_run(self, run_id, *, owner, attempt_count, lease_seconds=300):
+        self.heartbeat_calls.append(
+            {"run_id": run_id, "owner": owner, "attempt_count": attempt_count}
+        )
+        return await self.get_worker_run(run_id)
+
+
+def _inline_recording_controller(captured: dict[str, object]):
+    import mas_core.worker_contract as worker_contract
+
+    class RecordingController:
+        def __init__(self, *, storage) -> None:
+            self.storage = storage
+
+        async def execute(self, request, _adapter, **_kwargs):
+            captured["row"] = await self.storage.get_worker_run(request.run_id)
+            return worker_contract.WorkerRunOutcome(
+                run_id=request.run_id,
+                state="SUCCEEDED",
+                result=worker_contract.WorkerResult(
+                    run_id=request.run_id,
+                    worker_id=request.worker_id,
+                    success=True,
+                ),
+            )
+
+    return RecordingController
+
+
+@pytest.mark.asyncio
+async def test_inline_dispatch_with_tool_grants_claims_run_before_execute(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    storage = _InlineClaimStorage()
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="inline-claim-with-grants",
+            task_type="test.run",
+            tool_grants=["repo.read"],
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    assert result["dispatch_mode"] == "inline"
+    assert len(storage.claim_calls) == 1
+    assert storage.claim_calls[0]["owner"].startswith("orchestrator-inline:")
+    row = captured["row"]
+    assert isinstance(row, dict)
+    assert row["attempt_count"] >= 1
+    assert str(row["claim_owner"]).startswith("orchestrator-inline:")
+    assert row["lease_expires_at"] is not None
+
+
+@pytest.mark.anyio
+async def test_inline_dispatch_without_tool_grants_does_not_claim(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    storage = _InlineClaimStorage()
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="inline-no-grants-no-claim",
+            task_type="test.run",
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    assert storage.claim_calls == []
+    assert storage.runs == {}
+
+
+@pytest.mark.asyncio
+async def test_inline_claimed_run_cancels_execution_when_heartbeat_lost(monkeypatch) -> None:
+    import asyncio
+
+    import orchestrator_api.main as main
+
+    run_id = uuid4()
+    interrupted = asyncio.Event()
+    adapter = SimpleNamespace(cancel=AsyncMock())
+
+    class Controller:
+        async def execute(self, *_args, **_kwargs):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                interrupted.set()
+                raise
+            return SimpleNamespace(state="SUCCEEDED", result=None)  # pragma: no cover
+
+    storage = SimpleNamespace(
+        heartbeat_worker_run=AsyncMock(return_value=None),
+        get_worker_run=AsyncMock(return_value={"id": run_id, "state": "RUNNING"}),
+    )
+    original_sleep = asyncio.sleep
+
+    async def immediate_sleep(_delay):
+        await original_sleep(0)
+
+    monkeypatch.setattr(main.asyncio, "sleep", immediate_sleep)
+
+    outcome = await main._execute_inline_claimed_worker_run(
+        controller=Controller(),
+        request=SimpleNamespace(worker_id=str(WORKER_ID)),
+        adapter=adapter,
+        worker={"id": WORKER_ID},
+        storage=storage,
+        model_resolution_snapshot_id=None,
+        lease_seconds=30,
+        canonical_run_id=run_id,
+        attempt_count=2,
+    )
+
+    assert interrupted.is_set()
+    assert outcome.state == "RUNNING"
+    adapter.cancel.assert_awaited_once()
+    assert adapter.cancel.await_args.args[0].execution_claim_fence == {
+        "claim_owner": f"orchestrator-inline:{run_id}",
+        "attempt_count": 2,
+    }
+    storage.heartbeat_worker_run.assert_awaited_once_with(
+        run_id,
+        owner=f"orchestrator-inline:{run_id}",
+        attempt_count=2,
+        lease_seconds=30,
+    )
+
+
 def test_model_override_expiry_normalizes_serialized_values_and_fails_closed() -> None:
     import orchestrator_api.main as main
 

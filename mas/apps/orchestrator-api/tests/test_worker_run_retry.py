@@ -406,6 +406,8 @@ async def test_legacy_run_context_is_rebuilt_from_persisted_worker_request(clien
     )
 
     assert response.status_code == 202, response.text
+    # The retry carries tool grants, so inline dispatch claims it first.
+    assert storage.claim_calls == 1
     retried = storage.runs[UUID(response.json()["run_id"])]
     assert retried["retry_context_json"]["tool_grants"] == ["local.inspect"]
     assert retried["retry_context_json"]["workspace_mode"] == "isolated"

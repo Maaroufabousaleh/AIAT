@@ -15280,6 +15280,134 @@ async def _execute_queued_worker_run(
             app.state.worker_run_tasks.discard(current)
 
 
+async def _execute_inline_claimed_worker_run(
+    *,
+    controller: Any,
+    request: Any,
+    adapter: Any,
+    worker: dict[str, Any],
+    storage: AgentStorage,
+    model_resolution_snapshot_id: UUID | None,
+    lease_seconds: int,
+    canonical_run_id: UUID,
+    attempt_count: int,
+    retry_of_run_id: UUID | None = None,
+    retry_context_json: dict[str, Any] | None = None,
+) -> Any:
+    """Execute one already-claimed inline run, renewing its lease meanwhile.
+
+    Mirrors the queued heartbeat loop: on claim loss the adapter is fenced
+    off and the execution task is cancelled.  The run row is then left in
+    its non-terminal claimed state for the existing lease-expiry recovery
+    path to requeue, so no second terminal writer races it.
+    """
+
+    run_id = canonical_run_id
+    owner = f"orchestrator-inline:{run_id}"
+    execute_task: asyncio.Task[Any] = asyncio.create_task(
+        controller.execute(
+            request,
+            adapter,
+            worker_registry_id=worker["id"],
+            worker_shell_version_id=worker.get("active_shell_version_id"),
+            adapter_id=worker.get("active_adapter_id"),
+            steward_id=UUID(str((worker.get("adapter_config") or {}).get("steward_id"))) if (worker.get("adapter_config") or {}).get("steward_id") else None,
+            model_resolution_snapshot_id=model_resolution_snapshot_id,
+            retry_of_run_id=retry_of_run_id,
+            retry_context_json=retry_context_json,
+        )
+    )
+    heartbeat_task: asyncio.Task[Any] | None = None
+    heartbeat = getattr(storage, "heartbeat_worker_run", None)
+    if callable(heartbeat):
+
+        async def renew_lease() -> None:
+            while True:
+                await asyncio.sleep(max(5, lease_seconds // 3))
+                try:
+                    refreshed = await heartbeat(
+                        run_id,
+                        owner=owner,
+                        attempt_count=attempt_count,
+                        lease_seconds=lease_seconds,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning(
+                        "inline_worker_run_heartbeat_failed",
+                        extra={"run_id": str(run_id), "error": type(exc).__name__},
+                    )
+                    refreshed = None
+                if refreshed is None:
+                    try:
+                        current = await storage.get_worker_run(run_id)
+                    except Exception as exc:
+                        logger.warning(
+                            "inline_worker_run_state_read_after_heartbeat_loss_failed",
+                            extra={"run_id": str(run_id), "error": type(exc).__name__},
+                        )
+                        current = None
+                    if current is not None and str(current.get("state") or "") in {
+                        "SUCCEEDED",
+                        "FAILED",
+                        "CANCELLED",
+                        "TIMED_OUT",
+                    }:
+                        return
+                    from mas_core.worker_contract import WorkerCancellation
+
+                    try:
+                        cancellation = WorkerCancellation(
+                            run_id=run_id,
+                            reason="worker run claim or lease is no longer current",
+                            requested_by="worker-run-controller",
+                            force=True,
+                        )
+                        cancellation._execution_claim_fence = {
+                            "claim_owner": owner,
+                            "attempt_count": attempt_count,
+                        }
+                        await adapter.cancel(cancellation)
+                    except Exception as exc:
+                        logger.warning(
+                            "inline_worker_run_cancel_after_heartbeat_loss_failed",
+                            extra={"run_id": str(run_id), "error": type(exc).__name__},
+                        )
+                    execute_task.cancel()
+                    return
+
+        heartbeat_task = asyncio.create_task(renew_lease())
+    try:
+        return await execute_task
+    except asyncio.CancelledError:
+        if asyncio.current_task() is not None and asyncio.current_task().cancelling():
+            execute_task.cancel()
+            await asyncio.gather(execute_task, return_exceptions=True)
+            raise
+        # The heartbeat cancelled execution after losing the claim.  Report
+        # the row's current state; lease-expiry recovery owns its terminal
+        # transition (requeue), never this inline attempt.
+        from mas_core.worker_contract import WorkerRunOutcome
+
+        current: dict[str, Any] | None = None
+        try:
+            current = await storage.get_worker_run(run_id)
+        except Exception as exc:
+            logger.warning(
+                "inline_worker_run_state_read_after_claim_loss_failed",
+                extra={"run_id": str(run_id), "error": type(exc).__name__},
+            )
+        return WorkerRunOutcome(
+            run_id=run_id,
+            state=str((current or {}).get("state") or "FAILED"),
+        )
+    finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+
 @app.post("/workers/runs", status_code=202)
 async def dispatch_worker_run(req: WorkerRunDispatchRequest) -> dict[str, Any]:
     return await _dispatch_worker_run(req)
@@ -15764,17 +15892,65 @@ async def _dispatch_worker_run(
                 "status_url": f"/workers/runs/{queued['id']}",
                 "events_url": f"/workers/runs/{queued['id']}/events",
             }
-        outcome = await controller.execute(
-            request,
-            adapter,
-            worker_registry_id=req.worker_id,
-            worker_shell_version_id=worker.get("active_shell_version_id"),
-            adapter_id=worker.get("active_adapter_id"),
-            steward_id=UUID(str((worker.get("adapter_config") or {}).get("steward_id"))) if (worker.get("adapter_config") or {}).get("steward_id") else None,
-            model_resolution_snapshot_id=model_resolution_snapshot_id,
-            retry_of_run_id=retry_of_run_id,
-            retry_context_json=retry_context_json,
-        )
+        # Inline runs carrying tool grants execute through bridge-backed
+        # adapters whose tool gate requires a claimed attempt.  Claim the
+        # run (via the queued machinery) before executing it inline; runs
+        # without grants keep the original unfenced inline path.
+        inline_claim: dict[str, Any] | None = None
+        if request.tool_grants:
+            created_inline = await storage.create_worker_run(
+                run_id=request.run_id,
+                worker_id=req.worker_id,
+                idempotency_key=req.idempotency_key,
+                task_type=req.task_type,
+                request=request.model_dump(mode="json"),
+                project_id=req.project_id,
+                flow_id=req.flow_id,
+                flow_instance_id=req.flow_instance_id,
+                flow_node_execution_id=req.flow_node_execution_id,
+                worker_shell_version_id=worker.get("active_shell_version_id"),
+                adapter_id=worker.get("active_adapter_id"),
+                steward_id=UUID(str((worker.get("adapter_config") or {}).get("steward_id"))) if (worker.get("adapter_config") or {}).get("steward_id") else None,
+                model_resolution_snapshot_id=model_resolution_snapshot_id,
+                retry_of_run_id=retry_of_run_id,
+                retry_context_json=retry_context_json,
+                state="QUEUED",
+                queue_priority=req.queue_priority,
+            )
+            if UUID(str(created_inline["id"])) == request.run_id:
+                claim = await storage.claim_worker_run(
+                    owner=f"orchestrator-inline:{request.run_id}",
+                    lease_seconds=req.lease_seconds,
+                    run_id=request.run_id,
+                )
+                if claim is not None and str(claim.get("state")) == "CLAIMED":
+                    inline_claim = claim
+        if inline_claim is not None:
+            outcome = await _execute_inline_claimed_worker_run(
+                controller=controller,
+                request=request,
+                adapter=adapter,
+                worker=worker,
+                storage=storage,
+                model_resolution_snapshot_id=model_resolution_snapshot_id,
+                lease_seconds=req.lease_seconds,
+                canonical_run_id=request.run_id,
+                attempt_count=int(inline_claim.get("attempt_count") or 0),
+                retry_of_run_id=retry_of_run_id,
+                retry_context_json=retry_context_json,
+            )
+        else:
+            outcome = await controller.execute(
+                request,
+                adapter,
+                worker_registry_id=req.worker_id,
+                worker_shell_version_id=worker.get("active_shell_version_id"),
+                adapter_id=worker.get("active_adapter_id"),
+                steward_id=UUID(str((worker.get("adapter_config") or {}).get("steward_id"))) if (worker.get("adapter_config") or {}).get("steward_id") else None,
+                model_resolution_snapshot_id=model_resolution_snapshot_id,
+                retry_of_run_id=retry_of_run_id,
+                retry_context_json=retry_context_json,
+            )
     except BaseException:
         await _settle_worker_run_budgets(storage, budget_reservations, state="FAILED")
         raise

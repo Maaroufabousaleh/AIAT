@@ -2388,6 +2388,16 @@ class OpenCodeAdapter(HTTPAdapter):
             ):
                 return name
 
+            if any(str(name).strip() for name in request.tool_grants):
+                claim_fence = request.execution_claim_fence
+                if not claim_fence.get("claim_owner") or int(
+                    claim_fence.get("attempt_count") or 0
+                ) < 1:
+                    raise RuntimeError(
+                        "OpenCode tool bridge requires a claimed Worker Run attempt: "
+                        "tool grants were requested without an execution claim fence"
+                    )
+
             # Re-posting the same MCP server name replaces its connection in
             # OpenCode, so its next request carries the newly issued grant
             # without changing the permission name pinned into the session.

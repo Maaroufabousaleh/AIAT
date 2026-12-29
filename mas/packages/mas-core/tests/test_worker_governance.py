@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import sys
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -931,6 +932,20 @@ async def test_project_scoped_opencode_run_cancels_at_provider_boundary_without_
         return await original_submit(submit_request, session_id)
 
     adapter._submit = pause_before_provider_submit  # type: ignore[method-assign]
+    # The run is claimed (as the queued/inline-claim dispatch paths leave it)
+    # so the bridge may mint a grant for its tool grants.
+    controller._memory_runs[request.run_id] = {
+        "id": request.run_id,
+        "worker_id": request.worker_id,
+        "idempotency_key": request.idempotency_key,
+        "task_type": request.task_type,
+        "state": "CREATED",
+        "claim_owner": "executor-test",
+        "attempt_count": 1,
+        "lease_expires_at": datetime.now(UTC) + timedelta(hours=1),
+        "project_id": project_id,
+    }
+    controller._memory_events[request.run_id] = []
     execution = asyncio.create_task(
         controller.execute(request, adapter, model_resolution_snapshot_id=snapshot_id)
     )
@@ -954,6 +969,8 @@ async def test_project_scoped_opencode_run_cancels_at_provider_boundary_without_
                 adapter,
                 reason="operator stopped at the pre-provider boundary",
                 requested_by="operator",
+                claim_owner="executor-test",
+                attempt_count=1,
             ),
             timeout=5,
         )
@@ -1193,6 +1210,7 @@ async def test_opencode_bridge_refreshes_expiring_grant_with_same_name() -> None
         task_type="test",
         tool_grants=["opencode.workspace_read"],
     )
+    request._execution_claim_fence = {"claim_owner": "executor-test", "attempt_count": 1}
     adapter._MCP_GRANT_TTL_SECONDS = 2
     adapter._MCP_GRANT_REFRESH_LEEWAY_SECONDS = 1
 
@@ -1215,6 +1233,29 @@ async def test_opencode_bridge_refreshes_expiring_grant_with_same_name() -> None
         assert refreshed_grant != first_grant
     finally:
         await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_opencode_tool_bridge_rejects_grants_without_claim_fence() -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={}, request=request)
+
+    adapter, client = _opencode_adapter_for_test(handler)
+    request = WorkerRunRequest(
+        idempotency_key="opencode-unfenced-grants",
+        worker_id="opencode-test",
+        task_type="test",
+        tool_grants=["opencode.workspace_read"],
+    )
+    try:
+        with pytest.raises(RuntimeError, match="claimed Worker Run attempt"):
+            await adapter._configure_tool_bridge(request)
+        assert requests == []
+    finally:
+        await client.aclose()
 
 
 @pytest.mark.asyncio
