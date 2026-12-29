@@ -28,8 +28,12 @@ def test_checked_in_worker_inventory_reconciles() -> None:
     assert set(pending) == {
         "aiat_deterministic_file_worker",
         "coding_worker",
+        "research_worker",
         "tester",
     }
+    research = pending["research_worker"]
+    assert research["evidence"] == "security_scan_status"
+    assert research["status"] == "pending"
     for worker_id in ("coding_worker", "tester"):
         row = pending[worker_id]
         assert row["evidence_status"] == "historical_unreproducible"
@@ -279,3 +283,111 @@ def test_unreproducible_historical_scan_cannot_supply_ghost_counts(tmp_path) -> 
     module._security_evidence_index(path, errors)
 
     assert any("unreproducible historical evidence must not supply finding_count" in error for error in errors)
+
+
+def _fixture_manifest(worker_id: str, *, source_repo: str, runtime_tier: str, execution=None) -> dict:
+    commit = "a" * 40
+    manifest = {
+        "metadata": {
+            "id": worker_id,
+            "name": worker_id,
+            "version": "1.0",
+            "source_repo": source_repo,
+            "source_revision": commit,
+            "version_pin": f"1.0+{commit}",
+            "tags": ["worker", "dept_production"],
+            "update_policy": "manual",
+            "evaluation_status": "approved",
+        },
+        "runtime": {
+            "transport": "process",
+            "adapter_config": {"entrypoint": "WorkerAgent"},
+        },
+        "integration": {"adapter_entrypoint": "WorkerAgent", "isolation_mode": "native"},
+        "runtime_tier": runtime_tier,
+        "model_mode": "none",
+        "sandbox": {"profile": "trusted"},
+        "capabilities": [{"name": "fixture.run", "description": "Fixture capability."}],
+        "source_provenance": {
+            "source_provider": "github",
+            "commit_sha": commit,
+            "exact_release": f"1.0+{commit}",
+            "transport_type": "process",
+            "security_scan_status": "pending",
+        },
+    }
+    if execution is not None:
+        manifest["execution"] = execution
+    return manifest
+
+
+def _reconcile_fixture(tmp_path, manifest: dict) -> dict:
+    module, repo_root = _load_checker()
+    workers_dir = tmp_path / "workers"
+    workers_dir.mkdir()
+    (workers_dir / f"{manifest['metadata']['id']}.yaml").write_text(
+        yaml.safe_dump(manifest), encoding="utf-8"
+    )
+    company = tmp_path / "company.yaml"
+    company.write_text("{}\n", encoding="utf-8")
+    compose = tmp_path / "compose.yaml"
+    compose.write_text("services: {}\n", encoding="utf-8")
+    images = tmp_path / "images.yaml"
+    images.write_text("images: []\n", encoding="utf-8")
+    return module.reconcile(
+        workers_dir=workers_dir,
+        company_manifest=company,
+        provenance_path=repo_root / "docs" / "provenance" / "third_party_components.yaml",
+        image_provenance_path=images,
+        compose_path=compose,
+        security_evidence_path=tmp_path / "missing-security-evidence.yaml",
+        notices_path=repo_root.parent / "THIRD_PARTY_NOTICES.md",
+    )
+
+
+def test_builtin_canonical_aiat_worker_is_first_party_in_reconciliation(tmp_path) -> None:
+    report = _reconcile_fixture(
+        tmp_path,
+        _fixture_manifest(
+            "fixture-canonical-builtin",
+            source_repo="https://github.com/Maaroufabousaleh/AIAT",
+            runtime_tier="builtin",
+        ),
+    )
+
+    assert report["status"] == "pass"
+    assert report["errors"] == []
+
+
+def test_external_canonical_aiat_worker_remains_gated_in_reconciliation(tmp_path) -> None:
+    report = _reconcile_fixture(
+        tmp_path,
+        _fixture_manifest(
+            "fixture-canonical-external",
+            source_repo="https://github.com/Maaroufabousaleh/AIAT",
+            runtime_tier="external",
+            execution={"trust": "trusted", "minimum_isolation": "trusted"},
+        ),
+    )
+
+    errors = report["errors"]
+    assert any("cannot select trusted/runc" in error for error in errors)
+    assert any("no hardened isolation floor" in error for error in errors)
+    assert any("absent from third-party provenance inventory" in error for error in errors)
+
+
+def test_builtin_non_aiat_worker_remains_gated_in_reconciliation(tmp_path) -> None:
+    report = _reconcile_fixture(
+        tmp_path,
+        _fixture_manifest(
+            "fixture-non-aiat-builtin",
+            source_repo="https://example.invalid/worker",
+            runtime_tier="builtin",
+            execution={"trust": "trusted", "minimum_isolation": "trusted"},
+        ),
+    )
+
+    errors = report["errors"]
+    assert any("cannot select trusted/runc" in error for error in errors)
+    assert any("no hardened isolation floor" in error for error in errors)
+    assert any("absent from third-party provenance inventory" in error for error in errors)

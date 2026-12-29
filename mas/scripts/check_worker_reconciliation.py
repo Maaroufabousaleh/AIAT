@@ -25,6 +25,7 @@ import yaml
 from pydantic import ValidationError
 
 from mas_core.protocols.worker_manifest import RUNTIME_TIER_LITERAL, WorkerManifest
+from mas_core.sandbox_policy import is_canonical_aiat_repository
 from mas_core.worker_registry.runtime_catalog import RUNTIME_CATALOG
 
 MAS_ROOT = Path(__file__).resolve().parents[1]
@@ -578,9 +579,19 @@ def reconcile(
         manifests.append((path, manifest))
 
         execution_policy = manifest.effective_execution_policy
+        # Builtin-tier code sourced from the canonical AIAT repository is
+        # first-party AIAT code, not an external/third-party workload. This
+        # mirrors sandbox_policy.worker_requires_hardened_isolation and
+        # WorkerManifest.effective_execution_policy; an external-tier worker
+        # from the same repository (or a builtin worker from elsewhere)
+        # remains external and keeps every gate below.
+        builtin_canonical_aiat = manifest.runtime_tier == "builtin" and (
+            is_canonical_aiat_repository(str(manifest.metadata.source_repo or ""))
+        )
         is_external = manifest.runtime_tier == "external" or (
             manifest.metadata.source_repo is not None
             and manifest.metadata.source_repo != "local"
+            and not builtin_canonical_aiat
         )
         if is_external and execution_policy.effective_trust(external=True) == "trusted":
             errors.append(f"{path.name}: external worker execution policy cannot select trusted/runc")
@@ -687,6 +698,19 @@ def reconcile(
                 elif image_reference.rsplit("@", 1)[-1] != image_digest or "@" not in image_reference:
                     errors.append(
                         f"{path.name}: first-party OCI image reference disagrees with source_provenance.oci_image_digest"
+                    )
+            elif builtin_canonical_aiat:
+                # First-party AIAT code is not a third-party component, so it
+                # needs no third-party inventory row. The generic pin and
+                # provenance requirements above still apply, plus the exact
+                # commit binding the AIAT-provider branch enforces.
+                commit_sha = str(source_provenance.get("commit_sha") or "")
+                source_revision = str(manifest.metadata.source_revision or "")
+                if not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", commit_sha):
+                    errors.append(f"{path.name}: AIAT first-party provenance requires an exact Git commit SHA")
+                elif commit_sha != source_revision:
+                    errors.append(
+                        f"{path.name}: first-party provenance commit_sha disagrees with metadata.source_revision"
                     )
             else:
                 matching_component = next(
