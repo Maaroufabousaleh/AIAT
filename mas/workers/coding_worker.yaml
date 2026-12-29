@@ -30,7 +30,7 @@ model_mode: aiat_gateway
 model_profile_id: opencode-phase0b-coding
 certification_status: pending
 permission_grants: [repository.read, repository.write, tests.execute]
-tool_grants: [opencode.workspace_read, opencode.workspace_write, opencode.workspace_pytest]
+tool_grants: [opencode.workspace_read, opencode.workspace_write, opencode.workspace_pytest, file_write]
 source_provenance:
   source_provider: github
   exact_release: "1.17.13"
@@ -42,7 +42,7 @@ source_provenance:
 capabilities:
   - name: qa.code_implement
     description: Perform bounded coding work using approved OSS coding-worker adapters.
-    required_tools: [opencode.workspace_read, opencode.workspace_write, opencode.workspace_pytest, blob.upload]
+    required_tools: [opencode.workspace_read, opencode.workspace_write, opencode.workspace_pytest, blob.upload, file_write]
 sandbox:
   profile: sandboxed
   network_mode: egress-allowlist

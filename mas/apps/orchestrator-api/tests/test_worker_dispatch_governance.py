@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -507,14 +508,16 @@ async def test_report_style_dispatch_grants_stay_within_declared_tools(monkeypat
     import mas_core.worker_contract as worker_contract
 
     # coding_worker.yaml (opencode-phase0b-coding) declares these
-    # required_tools; document.create_draft is not among them.  An explicit
-    # policy grant (file_write, as on the research template report node)
-    # is preserved alongside -- never instead of -- the declared set.
+    # required_tools, including file_write (the research template report
+    # node's mediated artifact write); document.create_draft is not among
+    # them.  An explicit policy grant is preserved alongside -- never
+    # instead of -- the declared set.
     declared = [
         "opencode.workspace_read",
         "opencode.workspace_write",
         "opencode.workspace_pytest",
         "blob.upload",
+        "file_write",
     ]
     explicit = ["file_write"]
     storage = _DeclaredToolsInlineClaimStorage(declared)
@@ -540,6 +543,62 @@ async def test_report_style_dispatch_grants_stay_within_declared_tools(monkeypat
     assert effective - set(explicit) <= set(declared)
     assert "blob.upload" in effective
     assert "document.create_draft" not in effective
+
+
+@pytest.mark.asyncio
+async def test_shipped_coding_manifest_declares_file_write_for_report_dispatch(monkeypatch) -> None:
+    """The research template's report node writes via mediated file_write.
+
+    The report worker in that flow is the coding worker.  Dispatch unions
+    explicit grants with capability-declared tools, and the tool service
+    provisions per-worker grants from the same declared set at activation,
+    so file_write must be declared on the coding capability -- an explicit
+    flow-node grant alone fails the tool-service registry gate.  The
+    research (collect) worker's output contract is inline flow context, so
+    it deliberately does not declare file_write.
+    """
+    import orchestrator_api.main as main
+    import yaml
+
+    import mas_core.worker_contract as worker_contract
+
+    workers_dir = Path(__file__).resolve().parents[3] / "workers"
+
+    def declared_tools(manifest_name: str) -> set[str]:
+        manifest = yaml.safe_load((workers_dir / manifest_name).read_text())
+        assert isinstance(manifest, dict)
+        tools: set[str] = set()
+        for capability in manifest.get("capabilities") or []:
+            tools.update(str(tool) for tool in capability.get("required_tools") or [])
+        return tools
+
+    coding_declared = declared_tools("coding_worker.yaml")
+    assert "file_write" in coding_declared
+    # Registration-time role policy admits the declared grant for a worker.
+    main._validate_worker_tool_grants(
+        sorted(coding_declared), role_value="worker", team_id="dept_qa"
+    )
+    assert "file_write" not in declared_tools("research_worker.yaml")
+
+    storage = _DeclaredToolsInlineClaimStorage(sorted(coding_declared))
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    # Flow-node dispatch shape: template policy carries no tool_grants.
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="report-declared-file-write",
+            task_type="document.write",
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    executed = captured["request"]
+    assert "file_write" in set(executed.tool_grants)
 
 
 @pytest.mark.asyncio
