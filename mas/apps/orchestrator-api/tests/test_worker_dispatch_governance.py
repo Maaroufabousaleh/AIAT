@@ -360,6 +360,110 @@ async def test_inline_dispatch_without_tool_grants_does_not_claim(monkeypatch) -
     assert storage.runs == {}
 
 
+class _DeclaredToolsInlineClaimStorage(_InlineClaimStorage):
+    """Inline-claim storage whose worker declares tools via capabilities.
+
+    Mirrors a flow-dispatched builtin worker (e.g. research.collect): the
+    dispatch request carries no tool_grants, but the worker's capability
+    declares required_tools seeded from its manifest.
+    """
+
+    def __init__(self, required_tools: list[str]) -> None:
+        super().__init__()
+        self.capability_id = uuid4()
+        self.required_tools = required_tools
+
+    async def get_worker(self, worker_id):
+        if worker_id != WORKER_ID:
+            return None
+        return {
+            "id": WORKER_ID,
+            "status": "ACTIVE",
+            "model_mode": "none",
+            "adapter_config": {},
+            "capability_ids": [self.capability_id],
+        }
+
+    async def get_capability(self, capability_id):
+        if capability_id != self.capability_id:
+            return None
+        return {"id": capability_id, "required_tools": list(self.required_tools)}
+
+    async def list_capabilities(self):
+        return [
+            {
+                "id": self.capability_id,
+                "name": "research.fetch",
+                "required_tools": list(self.required_tools),
+                "input_schema": None,
+            }
+        ]
+
+
+@pytest.mark.asyncio
+async def test_flow_style_inline_dispatch_with_declared_tools_claims_before_execute(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    storage = _DeclaredToolsInlineClaimStorage(["web_search"])
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="flow-inline-declared-tools",
+            task_type="research.collect",
+            flow_id=uuid4(),
+            flow_instance_id=uuid4(),
+            flow_node_execution_id=1,
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    assert result["dispatch_mode"] == "inline"
+    assert len(storage.claim_calls) == 1
+    assert storage.claim_calls[0]["owner"].startswith("orchestrator-inline:")
+    row = captured["row"]
+    assert isinstance(row, dict)
+    # Durable COMPLETED tool-effect completion requires a non-empty claim
+    # owner and attempt_count >= 1 (storage.complete_worker_tool_effect);
+    # both must already hold while the worker executes.
+    assert row["attempt_count"] >= 1
+    assert str(row["claim_owner"]).startswith("orchestrator-inline:")
+    assert row["lease_expires_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_inline_dispatch_with_tool_free_capabilities_does_not_claim(monkeypatch) -> None:
+    import orchestrator_api.main as main
+
+    import mas_core.worker_contract as worker_contract
+
+    storage = _DeclaredToolsInlineClaimStorage([])
+    _patch_storage(storage)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(worker_contract, "WorkerRunController", _inline_recording_controller(captured))
+    monkeypatch.setattr(main, "_certified_worker_adapter", AsyncMock(return_value=_Adapter()))
+
+    result = await main.dispatch_worker_run(
+        main.WorkerRunDispatchRequest(
+            worker_id=WORKER_ID,
+            idempotency_key="inline-declared-no-tools",
+            task_type="test.run",
+            dispatch_mode="inline",
+        )
+    )
+
+    assert result["state"] == "SUCCEEDED"
+    assert storage.claim_calls == []
+    assert storage.runs == {}
+
+
 @pytest.mark.asyncio
 async def test_inline_claimed_run_cancels_execution_when_heartbeat_lost(monkeypatch) -> None:
     import asyncio

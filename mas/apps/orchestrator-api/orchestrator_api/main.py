@@ -387,19 +387,13 @@ async def _provision_identity_tool_grants(worker_id: UUID) -> None:
         "POST", f"/tools/workers/{worker_id}/browser-identity", {}
     )
 
-async def _provision_worker_declared_tool_grants(
+async def _worker_declared_tool_names(
     storage: AgentStorage, worker: dict[str, Any]
-) -> None:
-    """Sync capability-declared tool grants into the tool service.
-
-    Worker callers are fail-closed in the tool registry without explicit
-    per-worker grants. Activation is the governed moment to provision the
-    tools the worker's capabilities declare (canonicalized and
-    role-validated before any grant is written).
-    """
+) -> list[str]:
+    """Return the sorted tool names declared by this worker's capabilities."""
     get_capability = getattr(storage, "get_capability", None)
     if not inspect.iscoroutinefunction(get_capability):
-        return
+        return []
     tool_names: set[str] = set()
     for capability_id in worker.get("capability_ids") or []:
         try:
@@ -412,15 +406,29 @@ async def _provision_worker_declared_tool_grants(
                 for tool_name in (capability.get("required_tools") or [])
                 if str(tool_name).strip()
             )
+    return sorted(tool_names)
+
+
+async def _provision_worker_declared_tool_grants(
+    storage: AgentStorage, worker: dict[str, Any]
+) -> None:
+    """Sync capability-declared tool grants into the tool service.
+
+    Worker callers are fail-closed in the tool registry without explicit
+    per-worker grants. Activation is the governed moment to provision the
+    tools the worker's capabilities declare (canonicalized and
+    role-validated before any grant is written).
+    """
+    tool_names = await _worker_declared_tool_names(storage, worker)
     if not tool_names:
         return
     _validate_worker_tool_grants(
-        sorted(tool_names),
+        tool_names,
         role_value="worker",
         team_id=str(worker.get("team_id") or "") or None,
     )
     client = _tool_service_client()
-    for tool_name in sorted(tool_names):
+    for tool_name in tool_names:
         await client.request(
             "POST", f"/tools/workers/{worker['id']}/grants", {"tool_name": tool_name},
         )
@@ -15893,12 +15901,18 @@ async def _dispatch_worker_run(
                 "status_url": f"/workers/runs/{queued['id']}",
                 "events_url": f"/workers/runs/{queued['id']}/events",
             }
-        # Inline runs carrying tool grants execute through bridge-backed
-        # adapters whose tool gate requires a claimed attempt.  Claim the
-        # run (via the queued machinery) before executing it inline; runs
-        # without grants keep the original unfenced inline path.
+        # Inline runs that can mediate tools execute through adapters whose
+        # tool gate requires a claimed attempt: durable tool-effect
+        # completion (COMPLETED) fences on claim owner + attempt >= 1, so an
+        # unclaimed run fails at its first tool call.  Claim the run (via
+        # the queued machinery) before executing it inline when the request
+        # carries tool grants OR the worker's capabilities declare tools --
+        # flow task nodes dispatch builtin tool-using workers (e.g.
+        # research.collect) without per-request grants, yet their agents
+        # still mediate declared tools.  Runs with neither keep the
+        # original unfenced inline path (no claim, no pre-created row).
         inline_claim: dict[str, Any] | None = None
-        if request.tool_grants:
+        if request.tool_grants or await _worker_declared_tool_names(storage, worker):
             created_inline = await storage.create_worker_run(
                 run_id=request.run_id,
                 worker_id=req.worker_id,
