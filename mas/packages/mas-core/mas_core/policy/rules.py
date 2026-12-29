@@ -9,6 +9,8 @@ Plan reference: org-architecture §4.1 (role matrix) + §4.2 (POLICY_RULES).
 
 from __future__ import annotations
 
+import re
+
 from mas_core.protocols.enums import AgentRole, MessageType
 
 # ---------------------------------------------------------------------------
@@ -53,6 +55,92 @@ TEAM_DISPLAY_NAMES: dict[str, str] = {
     "dept_qa": "Quality Assurance",
     "dept_devops": "DevOps",
 }
+
+# ---------------------------------------------------------------------------
+# Delegation team_id / task_type canonicalization
+# ---------------------------------------------------------------------------
+# The conversational LLM frequently omits team_id or sends a colloquial stem
+# ("production") instead of the canonical id ("dept_production"), which the
+# orchestrator rejects. These helpers resolve only unambiguous stems derived
+# from the canonical registry above; unknown values pass through unchanged
+# (normalized) so the orchestrator still rejects them honestly.
+
+CANONICAL_TEAM_IDS: frozenset[str] = frozenset(TEAM_TIERS)
+
+_TEAM_TOKEN_NORMALIZE_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _normalize_team_token(value: str) -> str:
+    return _TEAM_TOKEN_NORMALIZE_RE.sub("_", value.strip().lower()).strip("_")
+
+
+def _derive_team_aliases() -> dict[str, str]:
+    """Map unambiguous stems/display labels to their canonical team_id."""
+    stem_owners: dict[str, set[str]] = {}
+    for team_id in CANONICAL_TEAM_IDS:
+        stem = team_id.split("_", 1)[1] if "_" in team_id else team_id
+        stem_owners.setdefault(stem, set()).add(team_id)
+    aliases = {
+        stem: next(iter(owners))
+        for stem, owners in stem_owners.items()
+        if len(owners) == 1
+    }
+    # Operator-facing display labels ("Quality Assurance") are unambiguous
+    # colloquial names for the same teams.
+    for team_id, display_name in TEAM_DISPLAY_NAMES.items():
+        aliases.setdefault(_normalize_team_token(display_name), team_id)
+    if "dept_qa" in CANONICAL_TEAM_IDS:
+        aliases.setdefault("quality", "dept_qa")
+    return aliases
+
+
+TEAM_ALIASES: dict[str, str] = _derive_team_aliases()
+
+_TEAM_SUFFIXES = ("_department", "_team", "_dept")
+
+
+def canonicalize_team_id(value: str) -> str:
+    """Resolve a colloquial delegation team_id to its canonical form.
+
+    Canonical ids pass through; "<stem> department|team|dept" and unique
+    registry stems resolve via :data:`TEAM_ALIASES`; anything else is
+    returned normalized so the orchestrator can reject it honestly.
+    """
+    normalized = _normalize_team_token(value)
+    if not normalized or normalized in CANONICAL_TEAM_IDS:
+        return normalized
+    candidate = normalized
+    for suffix in _TEAM_SUFFIXES:
+        if candidate.endswith(suffix):
+            candidate = candidate[: -len(suffix)]
+            break
+    if candidate in CANONICAL_TEAM_IDS:
+        return candidate
+    return TEAM_ALIASES.get(candidate, normalized)
+
+
+#: Delegation step task_types evidenced by dispatch/worker contracts
+#: (csuite deterministic branch, workflow templates, orchestrator dispatch).
+DELEGATION_TASK_TYPES: frozenset[str] = frozenset(
+    {
+        "delegate.execute",
+        "research.collect",
+        "research.fetch",
+        "qa.review",
+        "implementation.execute",
+        "test.execute",
+        "improvement.review",
+    }
+)
+
+_TASK_TYPE_NORMALIZE_RE = re.compile(r"[^a-z0-9.]+")
+
+
+def canonicalize_delegation_task_type(value: str) -> str:
+    """Pass known delegation task_types through; default free-form to
+    ``delegate.execute`` (the deterministic chat branch's precedent)."""
+    normalized = _TASK_TYPE_NORMALIZE_RE.sub(".", value.strip().lower()).strip("._")
+    return normalized if normalized in DELEGATION_TASK_TYPES else "delegate.execute"
 
 # ---------------------------------------------------------------------------
 # Allowed message types per role  (sets for O(1) membership tests)

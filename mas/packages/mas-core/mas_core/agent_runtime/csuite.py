@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 import httpx
 
 from ..llm_gateway.models import ToolDefinition, ToolFunction
+from ..policy.rules import CANONICAL_TEAM_IDS, canonicalize_team_id
 from ..protocols.domain import (
     Issue,
     KPISnapshot,
@@ -66,6 +67,11 @@ _PROJECT_ID_TOOLS = {"department.delegate", "department.delegate_status", "proje
 _PROJECT_ID_REQUIRED_RESPONSE = (
     "Which project should I delegate this to? Please name the project or its ID."
 )
+
+# A canonical team token ("dept_production", "office_cto") spelled directly in
+# the operator's words. Unknown dept_*/office_* tokens are not injected.
+_TEAM_TOKEN_RE = re.compile(r"\b(?:dept|office|exec)_[a-z][a-z0-9_]*\b", re.I)
+_TEAM_WORD_RE = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class CSuiteAgent(AdminAgent):
@@ -745,6 +751,9 @@ class CSuiteAgent(AdminAgent):
             else CSuiteAgent._directive_instruction_text(messages)
         )
         text_project_id = CSuiteAgent._extract_uuid(instruction_text)
+        # Team named in the operator's own words, for delegate steps whose
+        # team_id the LLM omitted. Tool results are never consulted.
+        instruction_team_id = CSuiteAgent._extract_team_id(instruction_text)
         envelope_project_id = project_id if CSuiteAgent._is_uuid_value(project_id) else None
         status_project_id: str | None = None
         last_tool_result: Any = None
@@ -871,6 +880,8 @@ class CSuiteAgent(AdminAgent):
                             )
                             if injected:
                                 args["project_id"] = injected
+                    if tool_name == "department.delegate" and instruction_team_id:
+                        CSuiteAgent._bind_delegate_team_id(args, instruction_team_id)
                     result = await self.execute_tool(tool_name, args)
                     last_tool_result = result
                     parts.append(f"{tool_name} result: {self._compact_tool_result(result)}")
@@ -1126,6 +1137,46 @@ class CSuiteAgent(AdminAgent):
     @staticmethod
     def _is_uuid_value(value: Any) -> bool:
         return isinstance(value, str) and _UUID_TEXT_RE.fullmatch(value) is not None
+
+    @staticmethod
+    def _extract_team_id(instruction: str) -> str | None:
+        """Resolve the delegation target team named in the operator's words.
+
+        A direct canonical token (``dept_*``/``office_*``/``exec_*``) wins;
+        otherwise a "<stem/display> department|team" phrase resolves
+        through the canonical registry aliases. Only the original instruction
+        is consulted — never tool results. Returns None when nothing
+        unambiguous is named, leaving the call to fail honestly downstream.
+        """
+        if not isinstance(instruction, str):
+            return None
+        for match in _TEAM_TOKEN_RE.finditer(instruction):
+            candidate = canonicalize_team_id(match.group(0))
+            if candidate in CANONICAL_TEAM_IDS:
+                return candidate
+        words = _TEAM_WORD_RE.findall(instruction.lower())
+        for index, word in enumerate(words):
+            if word not in ("department", "team") or index == 0:
+                continue
+            for start in range(max(0, index - 3), index):
+                candidate = canonicalize_team_id("_".join(words[start:index]))
+                if candidate in CANONICAL_TEAM_IDS:
+                    return candidate
+        return None
+
+    @staticmethod
+    def _bind_delegate_team_id(args: dict[str, Any], team_id: str) -> None:
+        """Fill missing/empty team_id on delegate steps (or the top-level
+        synthesised-step fields) from the operator's own words."""
+        steps = args.get("steps")
+        if isinstance(steps, dict):
+            steps = [steps]
+        if isinstance(steps, list):
+            for step in steps:
+                if isinstance(step, dict) and not str(step.get("team_id") or "").strip():
+                    step["team_id"] = team_id
+        elif steps is None and not str(args.get("team_id") or "").strip():
+            args["team_id"] = team_id
 
     @staticmethod
     def _is_project_id_required_result(result: Any) -> bool:

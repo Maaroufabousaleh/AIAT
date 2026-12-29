@@ -707,3 +707,56 @@ async def test_human_directive_delegate_without_any_project_asks_clarifying_ques
     )
     assert "422" not in response
     assert "project_id_required" not in response
+
+
+@pytest.mark.parametrize(
+    "instruction,expected_team_id",
+    [
+        (
+            "Please have the production department research mulching "
+            "options and report back.",
+            "dept_production",
+        ),
+        (
+            "Please have dept_qa look over the mulching research "
+            "and report back.",
+            "dept_qa",
+        ),
+        (
+            "Please research mulching options and report back.",
+            None,
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_human_directive_delegate_binds_team_from_instruction(
+    instruction, expected_team_id
+):
+    """The LLM omits team_id on the delegate step: the turn injects the team
+    named in the operator's own words (stem phrase or direct token), and
+    leaves the step untouched when no team is named."""
+
+    def responder(index: int) -> ChatResponse:
+        if index == 0:
+            args = _delegate_args()
+            del args["steps"][0]["team_id"]
+            return _tool_response("call-1", "department.delegate", args)
+        return _text_response("Delegation delegate-bind is queued.")
+
+    gateway = _SequenceGateway(responder)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {"delegation_id": kwargs["delegation_id"], "state": "QUEUED"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(_directive_envelope(instruction))
+
+    assert len(calls) == 1
+    assert calls[0][0] == "department.delegate"
+    if expected_team_id is None:
+        assert "team_id" not in calls[0][1]["steps"][0]
+    else:
+        assert calls[0][1]["steps"][0]["team_id"] == expected_team_id
+    assert published[0].payload["response"] == "Delegation delegate-bind is queued."

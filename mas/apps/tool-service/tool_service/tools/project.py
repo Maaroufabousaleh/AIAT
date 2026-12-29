@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from mas_core.policy.rules import canonicalize_delegation_task_type, canonicalize_team_id
 from mas_core.protocols.enums import AgentRole
 from mas_tools_sdk.base import BaseTool
 from mas_tools_sdk.groups import ToolGroup
@@ -1198,8 +1199,10 @@ def _normalize_delegation_steps(raw_steps: Any, kwargs: dict[str, Any]) -> list[
     Unknown keys are dropped (never forwarded to the orchestrator's
     ``extra=forbid`` schema); missing ``step_id``/``task_type`` default to
     the deterministic chat branch's ``s<n>``/``delegate.execute`` precedent.
-    ``team_id`` is passed through untouched — an unknown team is rejected
-    honestly by the orchestrator rather than guessed here.
+    ``team_id``/``task_type`` are canonicalized via the shared policy-registry
+    helpers: unambiguous colloquial stems ("production") resolve to their
+    canonical team, unknown task_types default to ``delegate.execute``, and
+    unknown teams pass through so the orchestrator rejects them honestly.
     """
     if isinstance(raw_steps, str):
         try:
@@ -1245,8 +1248,10 @@ def _normalize_delegation_steps(raw_steps: Any, kwargs: dict[str, Any]) -> list[
         )
         team_id = _delegation_text(entry.get("team_id"))
         if team_id:
-            step["team_id"] = team_id
-        step["task_type"] = _delegation_text(entry.get("task_type")) or "delegate.execute"
+            step["team_id"] = canonicalize_team_id(team_id)
+        step["task_type"] = canonicalize_delegation_task_type(
+            _delegation_text(entry.get("task_type")) or ""
+        )
         for alias in _DELEGATION_PROMPT_ALIASES:
             prompt = _delegation_text(entry.get(alias))
             if prompt:

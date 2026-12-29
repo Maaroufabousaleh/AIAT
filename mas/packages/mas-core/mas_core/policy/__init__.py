@@ -31,8 +31,10 @@ from .rules import (
     C_SUITE_CROSS_TEAM_TYPES,
     C_SUITE_MSG_TYPES,
     C_SUITE_TEAMS,
+    CANONICAL_TEAM_IDS,
     CTO_EXTRA_TOOLS,
     CTO_TEAM,
+    DELEGATION_TASK_TYPES,
     DEPT_TEAMS,
     DEVOPS_PM_EXTRA_TOOLS,
     DEVOPS_TEAM,
@@ -45,10 +47,13 @@ from .rules import (
     SUB_AGENT_MSG_TYPES,
     SUB_AGENT_TOOLS,
     SUPPLEMENTAL_ADMIN_TOOLS,
+    TEAM_ALIASES,
     TEAM_TIERS,
     WORKER_BLOCKED_TOOLS,
     WORKER_MSG_TYPES,
     WORKER_TOOLS,
+    canonicalize_delegation_task_type,
+    canonicalize_team_id,
 )
 
 __all__ = [
@@ -57,6 +62,11 @@ __all__ = [
     # Rules / config
     "POLICY_RULES",
     "TEAM_TIERS",
+    "CANONICAL_TEAM_IDS",
+    "TEAM_ALIASES",
+    "DELEGATION_TASK_TYPES",
+    "canonicalize_team_id",
+    "canonicalize_delegation_task_type",
     # Team constants
     "ORCHESTRATOR_TEAM",
     "EXECUTIVE_TEAM",

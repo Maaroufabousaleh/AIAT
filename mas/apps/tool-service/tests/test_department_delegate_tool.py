@@ -131,6 +131,58 @@ def _capture_post(monkeypatch, captured):
                 "task_type": "delegate.execute", "prompt": "Top-level task",
             }],
         ),
+        (
+            # Colloquial stem + free-form task_type: stem resolves via the
+            # canonical registry, unknown task_type defaults.
+            {
+                "steps": [{
+                    "team_id": "production", "task_type": "research_mulching",
+                    "prompt": "Research mulching",
+                }],
+            },
+            [{
+                "step_id": "s1", "team_id": "dept_production",
+                "task_type": "delegate.execute", "prompt": "Research mulching",
+            }],
+        ),
+        (
+            {
+                "steps": [{
+                    "team_id": "Production Department",
+                    "task_type": "research.collect", "prompt": "Research X",
+                }],
+            },
+            [{
+                "step_id": "s1", "team_id": "dept_production",
+                "task_type": "research.collect", "prompt": "Research X",
+            }],
+        ),
+        (
+            {
+                "steps": [{
+                    "team_id": "quality", "task_type": "qa.review",
+                    "prompt": "Review X",
+                }],
+            },
+            [{
+                "step_id": "s1", "team_id": "dept_qa",
+                "task_type": "qa.review", "prompt": "Review X",
+            }],
+        ),
+        (
+            # Unknown team passes through unchanged (normalized) so the
+            # orchestrator rejects it honestly instead of guessing here.
+            {
+                "steps": [{
+                    "team_id": "wizards", "task_type": "delegate.execute",
+                    "prompt": "Research X",
+                }],
+            },
+            [{
+                "step_id": "s1", "team_id": "wizards",
+                "task_type": "delegate.execute", "prompt": "Research X",
+            }],
+        ),
     ],
 )
 @pytest.mark.anyio
