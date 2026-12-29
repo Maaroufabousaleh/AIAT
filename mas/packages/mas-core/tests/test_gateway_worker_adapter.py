@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -62,6 +63,30 @@ class _TransientThenSuccessGateway:
             message=ChatMessage(role="assistant", content="recovered fixture answer"),
             usage=UsageStats(prompt_tokens=5, completion_tokens=2, total_tokens=7),
         )
+
+
+SNAPSHOT_ID = UUID("00000000-0000-4000-a000-000000000902")
+_SNAPSHOT = {"provider_id": "fixture-provider", "exact_model_id": "fixture/model-v1"}
+
+
+class _SnapshotStorage:
+    async def get_model_resolution_snapshot(
+        self,
+        snapshot_id: UUID,
+        *,
+        project_id: UUID | None = None,
+    ) -> dict[str, object] | None:
+        return dict(_SNAPSHOT) if snapshot_id == SNAPSHOT_ID else None
+
+
+async def _assert_attribution_passes(request: WorkerRunRequest, result: Any) -> None:
+    assert result.usage.provider == "fixture-provider"
+    assert result.usage.exact_model_id == "fixture/model-v1"
+    assert result.usage.prompt_tokens == 0
+    assert result.usage.completion_tokens == 0
+    assert result.usage.total_tokens == 0
+    controller = WorkerRunController(storage=_SnapshotStorage())
+    await controller._validate_result_model_attribution(request, result, SNAPSHOT_ID)
 
 
 def _request(**task_input: Any) -> WorkerRunRequest:
@@ -165,7 +190,8 @@ async def test_gateway_worker_adapter_classifies_dispatch_failures(
         gateway_client=_ErrorGateway(error),
     )
 
-    result = await adapter._run_gateway(_request())
+    request = _request()
+    result = await adapter._run_gateway(request)
 
     assert result.success is False
     assert result.error is not None
@@ -174,6 +200,25 @@ async def test_gateway_worker_adapter_classifies_dispatch_failures(
     assert result.error.terminal is terminal
     assert "provider secret" not in result.error.message
     assert "provider secret" not in str(result.error.details)
+    await _assert_attribution_passes(request, result)
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_gateway_worker_adapter_dispatch_failure_keeps_attribution() -> None:
+    adapter = GatewayWorkerAdapter(
+        worker_id="gateway-worker",
+        provider_id="fixture-provider",
+        gateway_client=_ErrorGateway(RuntimeError("dispatch boom")),
+    )
+    request = _request()
+    result = await adapter._run_gateway(request)
+
+    assert result.success is False
+    assert result.error is not None
+    assert result.error.code == "MODEL_GATEWAY_DISPATCH_FAILED"
+    assert result.error.retryable is True
+    await _assert_attribution_passes(request, result)
     await adapter.close()
 
 
@@ -210,7 +255,8 @@ async def test_gateway_worker_adapter_rejects_invalid_input_without_dispatch() -
         gateway_client=gateway,
     )
 
-    result = await adapter._run_gateway(_request(prompt=""))
+    request = _request(prompt="")
+    result = await adapter._run_gateway(request)
 
     assert result.success is False
     assert result.error is not None
@@ -218,6 +264,26 @@ async def test_gateway_worker_adapter_rejects_invalid_input_without_dispatch() -
     assert result.error.retryable is False
     assert result.error.terminal is True
     assert gateway.calls == []
+    await _assert_attribution_passes(request, result)
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_gateway_worker_adapter_input_rejected_without_profile_has_no_attribution() -> None:
+    adapter = GatewayWorkerAdapter(
+        worker_id="gateway-worker",
+        provider_id="fixture-provider",
+        gateway_client=_FakeGateway(),
+    )
+    request = _request(prompt="").model_copy(update={"resolved_model_profile": None})
+
+    result = await adapter._run_gateway(request)
+
+    assert result.success is False
+    assert result.error is not None
+    assert result.error.code == "MODEL_GATEWAY_INPUT_REJECTED"
+    assert result.usage.provider is None
+    assert result.usage.exact_model_id is None
     await adapter.close()
 
 

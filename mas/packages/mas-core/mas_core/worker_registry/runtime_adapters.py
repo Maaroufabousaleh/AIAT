@@ -1575,6 +1575,16 @@ class GatewayWorkerAdapter(NativeWorkerAdapter):
     async def _run_gateway(self, request: WorkerRunRequest) -> WorkerResult:
         profile = request.resolved_model_profile
         model_id = str(profile.exact_model_id or "").strip() if profile is not None else ""
+        # FAILED results carry the same provider/model attribution as the
+        # success path (tokens 0) so a resolved snapshot validates cleanly
+        # instead of failing with MODEL_USAGE_ATTRIBUTION_MISMATCH. Without
+        # a resolved model there is no attribution to report; the
+        # controller skips its snapshot check in that case.
+        failure_usage = (
+            WorkerUsage(provider=self.provider_id, exact_model_id=model_id)
+            if model_id
+            else WorkerUsage()
+        )
         try:
             messages = self._messages_from_request(request)
             max_tokens, temperature = self._bounded_generation_options(request)
@@ -1583,6 +1593,7 @@ class GatewayWorkerAdapter(NativeWorkerAdapter):
                 run_id=request.run_id,
                 worker_id=self.worker_id,
                 success=False,
+                usage=failure_usage,
                 error=WorkerError(
                     code="MODEL_GATEWAY_INPUT_REJECTED",
                     message="AIAT model gateway input was rejected before dispatch",
@@ -1636,6 +1647,7 @@ class GatewayWorkerAdapter(NativeWorkerAdapter):
                     run_id=request.run_id,
                     worker_id=self.worker_id,
                     success=False,
+                    usage=failure_usage,
                     error=WorkerError(
                         code=(
                             "MODEL_GATEWAY_TRANSIENT_FAILURE"
@@ -1662,6 +1674,7 @@ class GatewayWorkerAdapter(NativeWorkerAdapter):
                 run_id=request.run_id,
                 worker_id=self.worker_id,
                 success=False,
+                usage=failure_usage,
                 error=WorkerError(
                     code="MODEL_GATEWAY_DISPATCH_FAILED",
                     message="AIAT model gateway dispatch failed",
