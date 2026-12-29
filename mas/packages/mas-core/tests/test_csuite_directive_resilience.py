@@ -70,6 +70,50 @@ def _wire(agent: CSuiteAgent, effects: list[bool], events: list[str]):
     return think
 
 
+def _make_resume_envelope(state: str = "FEASIBILITY_CHECK") -> MessageEnvelope:
+    return MessageEnvelope(
+        msg_type=MessageType.DIRECTIVE,
+        sender_id="orchestrator",
+        sender_role=AgentRole.ORCHESTRATOR,
+        sender_team="exec_ceo",
+        recipient_team="exec_ceo",
+        project_id="proj-feas",
+        payload={"action": "RESUME", "state": state, "description": "assess"},
+    )
+
+
+class _FeasibilityTools:
+    """Stateful tool fake: a FEASIBILITY_REPORT exists once one is created."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+        self.report_id: str | None = None
+
+    async def __call__(self, tool_name, tool_kwargs):
+        self.calls.append((tool_name, tool_kwargs))
+        if tool_name == "project.status":
+            return {"state": "FEASIBILITY_CHECK", "name": "Proj"}
+        if tool_name == "document.get_latest":
+            if self.report_id:
+                return {"id": self.report_id, "doc_type": "FEASIBILITY_REPORT"}
+            return {"error": "not found"}
+        if tool_name == "document.create_draft":
+            self.report_id = "doc-1"
+            return {"document": {"id": "doc-1"}}
+        return {"ok": True}
+
+    def creates(self) -> list[dict]:
+        return [kw for name, kw in self.calls if name == "document.create_draft"]
+
+
+def _wire_resume(agent: CSuiteAgent, effects: list[bool]) -> tuple[_FakeThink, _FeasibilityTools]:
+    think = _FakeThink(effects)
+    tools = _FeasibilityTools()
+    agent.think = think  # type: ignore[method-assign]
+    agent.execute_tool = tools  # type: ignore[method-assign]
+    return think, tools
+
+
 @pytest.mark.asyncio
 async def test_text_only_think_retries_required_then_fails_once():
     agent = _make_agent()
@@ -184,3 +228,84 @@ async def test_feasibility_recovery_noop_when_report_exists():
     await agent._recover_directive_progress(_make_envelope(), "START_FEASIBILITY")
 
     assert "document.create_draft" not in calls
+
+
+@pytest.mark.asyncio
+async def test_ceo_resume_reexecutes_inflight_feasibility_from_checkpoint():
+    """RESUME with a persisted checkpoint re-runs START_FEASIBILITY once."""
+    agent = _make_agent()
+    think, tools = _wire_resume(agent, [True])
+    env = _make_resume_envelope()
+    agent._current_envelope = env
+    # Seeded snapshot of the pre-restart think loop (iteration saved, no
+    # clean completion, so AgentBase never deleted the checkpoint).
+    agent._checkpoint = {
+        "messages": [
+            {"role": "system", "content": "prompt"},
+            {"role": "user", "content": "## Directive: START_FEASIBILITY"},
+        ],
+        "iteration": 1,
+        "tool_results": [],
+    }
+
+    await agent._handle_directive(env)
+
+    assert len(think.kwargs) == 1
+    assert think.kwargs[0].get("resume") is True
+    assert len(tools.creates()) == 1
+    assert tools.creates()[0]["doc_type"] == "FEASIBILITY_REPORT"
+
+    # Duplicate RESUME: checkpoint consumed and the report now exists, so
+    # no second execution and no duplicate document.
+    env2 = _make_resume_envelope()
+    agent._current_envelope = env2
+    await agent._handle_directive(env2)
+
+    assert len(think.kwargs) == 1
+    assert len(tools.creates()) == 1
+
+
+@pytest.mark.asyncio
+async def test_ceo_resume_feasibility_without_checkpoint_reexecutes_when_report_missing():
+    """Killed before the first checkpoint save: missing report still resumes."""
+    agent = _make_agent()
+    think, tools = _wire_resume(agent, [True])
+    env = _make_resume_envelope()
+    agent._current_envelope = env
+    agent._checkpoint = None
+
+    await agent._handle_directive(env)
+
+    assert len(think.kwargs) == 1
+    assert think.kwargs[0].get("resume") is False
+    assert len(tools.creates()) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["COMPLETED", "FAILED", "ARCHIVED"])
+async def test_ceo_resume_terminal_is_ack_only(state: str):
+    agent = _make_agent()
+    think, tools = _wire_resume(agent, [True])
+    env = _make_resume_envelope(state=state)
+    agent._current_envelope = env
+    agent._checkpoint = {"messages": [], "iteration": 1, "tool_results": []}
+
+    await agent._handle_directive(env)
+
+    assert think.kwargs == []
+    assert tools.calls == []
+
+
+@pytest.mark.asyncio
+async def test_ceo_resume_pending_human_approval_is_ack_only():
+    """HUMAN_APPROVAL must never auto-confirm, even with a live checkpoint."""
+    agent = _make_agent()
+    think, tools = _wire_resume(agent, [True])
+    env = _make_resume_envelope(state="HUMAN_APPROVAL")
+    agent._current_envelope = env
+    agent._checkpoint = {"messages": [], "iteration": 1, "tool_results": []}
+
+    await agent._handle_directive(env)
+
+    assert think.kwargs == []
+    assert tools.calls == []

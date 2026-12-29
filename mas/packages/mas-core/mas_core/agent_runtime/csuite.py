@@ -224,8 +224,9 @@ class CSuiteAgent(AdminAgent):
         """Dispatch directive actions to the think() loop for CEO/COO.
 
         Actions that require LLM reasoning trigger think() with appropriate
-        tools. Passive actions (RESUME for non-CEO roles) fall through to
-        the parent AdminAgent broadcast.
+        tools. CEO RESUME re-executes the in-flight stage directive (see
+        _handle_ceo_resume); RESUME for non-CEO roles falls through to the
+        parent AdminAgent broadcast.
         """
         if CSuiteAgent._is_expired_envelope(envelope):
             logger.info(
@@ -244,10 +245,7 @@ class CSuiteAgent(AdminAgent):
         )
 
         if self._specialization == "CEO" and action.upper() == "RESUME":
-            logger.info(
-                "csuite_directive_resume_ack",
-                extra=self._log_extra(action=action, project_id=project_id),
-            )
+            await self._handle_ceo_resume(envelope, project_id)
             return
 
         # Skip directives for terminal/archived projects to avoid wasted LLM calls
@@ -347,6 +345,158 @@ class CSuiteAgent(AdminAgent):
         else:
             # Unknown actions — broadcast to team (default AdminAgent behaviour)
             await super()._handle_directive(envelope)
+
+    async def _handle_ceo_resume(
+        self, envelope: MessageEnvelope, project_id: str
+    ) -> None:
+        """Re-execute the CEO-owned stage directive a RESUME stands in for.
+
+        The orchestrator publishes RESUME (action=RESUME, payload.state)
+        for states with no stage directive of their own, and a CEO restart
+        can also strand the original START_FEASIBILITY directive. Acking
+        RESUME unconditionally (the previous behaviour) silently lost that
+        in-flight work. Instead: resolve the project's live state, map it
+        to the canonical CEO stage action, and only re-execute when the
+        work is demonstrably incomplete — a persisted think checkpoint
+        (saved per-iteration by AgentBase.think and deleted on clean
+        completion) or, for feasibility, a missing FEASIBILITY_REPORT.
+
+        Ack-only (no execution) when the project is terminal, when it sits
+        at the HUMAN_APPROVAL gate awaiting a human decision (RESUME must
+        never auto-confirm), or when the stage work is already complete.
+        A duplicate RESUME cannot re-execute: an in-process claim guards
+        concurrent delivery, the checkpoint is cleared on success, and
+        the feasibility completion check is create-if-missing — the same
+        backstop _recover_feasibility_report relies on.
+        """
+        if not project_id:
+            logger.info(
+                "csuite_directive_resume_ack",
+                extra=self._log_extra(action="RESUME", project_id=project_id),
+            )
+            return
+
+        inflight: set[str] = getattr(self, "_resume_inflight_projects", None) or set()
+        self._resume_inflight_projects = inflight
+        if project_id in inflight:
+            logger.info(
+                "csuite_directive_resume_ack_inflight",
+                extra=self._log_extra(action="RESUME", project_id=project_id),
+            )
+            return
+
+        state = await self._resume_project_state(
+            project_id, str(envelope.payload.get("state") or "")
+        )
+        if state in {"ARCHIVED", "COMPLETED", "FAILED"}:
+            logger.info(
+                "csuite_directive_resume_ack",
+                extra=self._log_extra(
+                    action="RESUME", project_id=project_id, state=state
+                ),
+            )
+            return
+        if state == "HUMAN_APPROVAL":
+            logger.info(
+                "csuite_directive_resume_ack_pending_confirmation",
+                extra=self._log_extra(
+                    action="RESUME", project_id=project_id, state=state
+                ),
+            )
+            return
+
+        canonical = {
+            "FEASIBILITY_CHECK": "START_FEASIBILITY",
+            "PDR_CREATION": "START_PDR",
+            "CDR_CREATION": "START_CDR",
+            "RR_CREATION": "START_RR",
+        }.get(state)
+        if canonical is None:
+            logger.info(
+                "csuite_directive_resume_ack",
+                extra=self._log_extra(
+                    action="RESUME", project_id=project_id, state=state
+                ),
+            )
+            return
+
+        checkpoint = self._checkpoint or await self.load_checkpoint()
+        has_checkpoint = bool(checkpoint)
+        if (
+            canonical == "START_FEASIBILITY"
+            and not has_checkpoint
+            and await self._feasibility_report_exists(project_id) is not False
+        ):
+            logger.info(
+                "csuite_directive_resume_ack",
+                extra=self._log_extra(
+                    action="RESUME", project_id=project_id, state=state
+                ),
+            )
+            return
+
+        inflight.add(project_id)
+        try:
+            try:
+                if canonical == "START_FEASIBILITY":
+                    await self._directive_think(
+                        envelope, canonical, resume=has_checkpoint
+                    )
+                else:
+                    await self._recover_directive_progress(envelope, canonical)
+            except (RuntimeError, httpx.HTTPError, RouterError):
+                # Same contract as other directives: transport/lifecycle
+                # failures NACK so the RESUME is redelivered, not lost.
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "csuite_directive_resume_failed",
+                    extra=self._log_extra(
+                        action=canonical,
+                        project_id=project_id,
+                        error=str(exc),
+                    ),
+                )
+                return
+            self._checkpoint = None
+            await self.delete_checkpoint()
+            logger.info(
+                "csuite_directive_resume_reexecuted",
+                extra=self._log_extra(
+                    action=canonical,
+                    project_id=project_id,
+                    state=state,
+                    resumed_from_checkpoint=has_checkpoint,
+                ),
+            )
+        finally:
+            inflight.discard(project_id)
+
+    async def _resume_project_state(self, project_id: str, payload_state: str) -> str:
+        """Live project state from storage, falling back to the RESUME payload."""
+        if self._storage is not None:
+            try:
+                project = await self._storage.get_project(UUID(project_id))
+                if project is not None and project.get("state"):
+                    return str(project["state"])
+            except Exception:
+                pass
+        return payload_state
+
+    async def _feasibility_report_exists(self, project_id: str) -> bool | None:
+        """True/False when the latest FEASIBILITY_REPORT is known, else None."""
+        try:
+            latest = await self.execute_tool(
+                "document.get_latest",
+                {"project_id": project_id, "doc_type": "FEASIBILITY_REPORT"},
+            )
+        except Exception:
+            return None
+        if isinstance(latest, dict) and not latest.get("error"):
+            return True if latest.get("id") else None
+        if isinstance(latest, dict) and latest.get("error"):
+            return False
+        return None
 
     # ------------------------------------------------------------------
     # Task handling — for CEO human directives
@@ -1075,12 +1225,18 @@ class CSuiteAgent(AdminAgent):
         cleaned = re.sub(r"</?thought>", "", cleaned, flags=re.IGNORECASE)
         return cleaned.strip()
 
-    async def _directive_think(self, envelope: MessageEnvelope, action: str) -> None:
+    async def _directive_think(
+        self, envelope: MessageEnvelope, action: str, *, resume: bool = False
+    ) -> None:
         """Run think() in response to a directive action.
 
         Builds a task-oriented prompt from the directive payload, then runs
         the LLM loop with the agent's workflow tools so it can call
         project.transition / review.aggregate / etc.
+
+        ``resume=True`` (RESUME re-execution after a restart) makes think()
+        restore the persisted checkpoint — prior messages, iteration, and
+        tool results — instead of starting the directive prompt over.
         """
         project_id = envelope.project_id or envelope.payload.get("project_id", "unknown")
         project_name = envelope.payload.get("project_name", "")
@@ -1273,7 +1429,10 @@ class CSuiteAgent(AdminAgent):
         requires_tool = action.upper() in CSuiteAgent._TOOL_REQUIRED_ACTIONS
         try:
             result = await self.think(
-                messages=messages, tools=tools, require_tool_call=requires_tool
+                messages=messages,
+                tools=tools,
+                require_tool_call=requires_tool,
+                resume=resume,
             )
             if requires_tool and not self._messages_have_tool_effect(
                 result if isinstance(result, list) else messages
