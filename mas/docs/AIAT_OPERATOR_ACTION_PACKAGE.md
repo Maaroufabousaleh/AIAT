@@ -14,6 +14,15 @@ P0 release-scope matrix as cited by the ledger, commits named below, and program
 
 ## 1. Next supervised deployment window — target `1e66b387`
 
+> **EXECUTED 2026-12-28 (operator-authorized):** live deployed
+> `46d47501` → `2658fc26` → `89dbbed5` → `5354690d` in three supervised
+> steps (backups `20261228-203035`, `-205028`, `-210143`, each verified
+> with restore drill/list; rollback tags retained). DB stayed `0049`;
+> CEO battery + feasibility persistence + MINIO download parity all
+> verified live (§7 amendment, ledger 2026-12-28 deployments section).
+> This section is retained as the runbook template for the *next*
+> window; no further deployment is authorized by it.
+
 **Purpose.** Move the live stack (`/home/maaro/aiat-deploy`, currently
 `96ef34e9` code via docs-only `46d47501`, DB at alembic
 `0049_worker_evidence_idempotency` — ledger, supervised-deployment

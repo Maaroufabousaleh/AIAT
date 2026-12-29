@@ -2025,3 +2025,38 @@ deployment. Next supervised window target is `1e66b387` (no migration;
 see `AIAT_OPERATOR_ACTION_PACKAGE.md` §1). Open operator items:
 Gemini quota for Slice-A rerun, factory-deletion gate, CEO activation
 decision, Groq/Cerebras billing (not required — Gemini path works).
+
+## Supervised deployments — 2026-12-28 (operator-authorized follow-up)
+
+Live (`/home/maaro/aiat-deploy`, dashboard `127.0.0.1:14000`) updated in
+three supervised steps, each with fresh verified backup + rollback tags,
+DB held at `0049_worker_evidence_idempotency`, no migration:
+
+1. `46d47501` → `2658fc26` (backup `20261228-203035`, restore drill PASS).
+   Post-deploy: login 200, health ok, 21 projects intact, zero new log
+   errors. **CEO battery (live):** status RUNNING; destructive
+   `shutdown system` → needs_confirmation, bound cancel → cancelled,
+   nothing changed (never confirmed); prepare-only project → INIT,
+   0 worker runs; feasibility project → `FEASIBILITY_REPORT` ~80s,
+   verdict APPROVED via live model routing. Project-level PAUSE does
+   not exist pre-workflow (400 Unknown workflow event) — execution-level
+   pause remains the resume proof from earlier waves.
+2. `2658fc26` → `89dbbed5` feasibility-report persistence (backup
+   `20261228-205028`, drill PASS). New live project →
+   `FEASIBILITY_REPORT` ~110s; `GET /projects/{id}/feasibility` → 200
+   APPROVED `FEASIBILITY_REPORT` document with blob (pre-fix project
+   honestly still 404; no backfill).
+3. `89dbbed5` → `5354690d` orchestrator MINIO compose parity (backup
+   `20261228-210143`; orchestrator-only recreate). Split-brain secret
+   (orchestrator used raw `.env MINIO_SECRET_KEY` ≠ `mas_agent` secret =
+   `MINIO_ROOT_PASSWORD` used by writer/minio-init) had broken **all**
+   document preview/download (502 SignatureDoesNotMatch, universal incl.
+   old PDRs) and diagnostics object_store. Post-fix: feasibility +
+   older PDR preview/download 200, body sha256 == DB `blob_sha256`,
+   diagnostics `object_store: ok`.
+
+Live now runs `5354690d` code (24 projects: 21 baseline + INIT +
+2× FEASIBILITY_REPORT). `NO-RELEASE` unchanged: Slice-A coding artifact
+chain still unverified live (Gemini free-tier daily quota, retry recipe
+retained), Scenario B needs research worker/egress (absent in Level-A),
+and native-Linux/Kata/scanner/KMS-DR gates remain open per above.
