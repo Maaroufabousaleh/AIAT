@@ -167,7 +167,7 @@ test("PM integrations expose mapping, canary, reconciliation, and conflict dispo
   await integrations.getByRole("button", { name: "Refresh" }).click();
   await expect(integrations.getByText("Showing last known integration state")).toBeVisible();
   await expect(conflict.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
-  await integrations.getByRole("button", { name: "Retry" }).click();
+  await integrations.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(connections.locator("div.font-medium")).toHaveText("Local YouTrack fixture");
   await expect(conflict.getByRole("button", { name: "Mark resolved" })).toBeEnabled();
   await conflict.getByRole("button", { name: "Mark resolved" }).click();

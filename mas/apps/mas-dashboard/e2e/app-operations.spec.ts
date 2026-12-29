@@ -506,8 +506,8 @@ test.describe("Operational UI smoke flows", () => {
     ).toBeVisible();
     await expect(page.getByText(/latest integration refresh failed/i)).toBeVisible();
     await expect(page.getByText("conflict-e2e-001")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry" })).toHaveCSS(
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCSS(
       "min-height",
       "44px",
     );
@@ -532,7 +532,7 @@ test.describe("Operational UI smoke flows", () => {
     await expect(access.getByText(/not authorized to read or change PM integrations/i)).toBeVisible();
     await expect(access.getByRole("link", { name: "Return to dashboard" })).toHaveCSS("min-height", "44px");
     await expect(integrations.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
-    await expect(integrations.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    await expect(integrations.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
     for (const action of ["Generate SHADOW plan", "Generate project provisioning plan", "Approve", "Apply exact plan"]) {
       await expect(integrations.getByRole("button", { name: action })).toHaveCount(0);
     }
@@ -578,7 +578,7 @@ test.describe("Operational UI smoke flows", () => {
     await expect(integrations.getByRole("region", { name: "Connections" }).getByText("connection-denial-001")).toBeVisible();
     await expect(integrations.getByText("plan-denial-001").first()).toBeVisible();
     await expect(integrations.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
-    await expect(integrations.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    await expect(integrations.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
     await expect(integrations.getByRole("combobox", { name: "Lifecycle connection" })).toHaveCount(0);
     await expect(integrations.getByRole("combobox", { name: "Desired lifecycle state" })).toHaveCount(0);
     await expect(integrations.getByRole("checkbox")).toHaveCount(0);
