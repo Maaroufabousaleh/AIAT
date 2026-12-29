@@ -179,8 +179,20 @@ class WorkerManifest(BaseModel):
 
         if self.execution is not None:
             return self.execution
+        # Builtin-tier first-party code (local or the canonical AIAT
+        # repository) is trusted AIAT code, not an external workload; the
+        # source URL locality alone must not flip it to untrusted. Mirrors
+        # the exemption in sandbox_policy.worker_requires_hardened_isolation.
+        from mas_core.sandbox_policy import is_canonical_aiat_repository
+
+        _source_repo = self.metadata.source_repo or ""
+        _builtin_first_party = self.runtime_tier == "builtin" and (
+            _source_repo in {"", "local"} or is_canonical_aiat_repository(_source_repo)
+        )
         is_external = self.runtime_tier == "external" or (
-            self.metadata.source_repo is not None and self.metadata.source_repo != "local"
+            self.metadata.source_repo is not None
+            and self.metadata.source_repo != "local"
+            and not _builtin_first_party
         )
         if not is_external:
             sandbox_class = canonical_sandbox_class(self.sandbox.profile)

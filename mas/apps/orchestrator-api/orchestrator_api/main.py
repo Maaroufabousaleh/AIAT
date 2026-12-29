@@ -12725,6 +12725,7 @@ async def certify_steward_candidate(
             or "unknown"
         )
         verified_capabilities = candidate.bundle.verified_capabilities
+        raw_worker_config = _governance_dict(worker.get("adapter_config"))
         matrix_values = {
             "id": uuid4(),
             "worker_id": worker_id,

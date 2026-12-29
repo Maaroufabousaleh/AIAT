@@ -236,6 +236,10 @@ def _seed_governance_state(manifest: WorkerManifest) -> tuple[dict[str, Any], st
 
     config.update(
         {
+            # Persist the declared tier so sandbox-policy consumers reading
+            # the registry row (not the manifest file) see builtin vs
+            # external exactly as declared.
+            "runtime_tier": manifest.runtime_tier,
             "governance_required": True,
             "governance_status": "compatibility",
             "migration_status": manifest.metadata.migration_status,

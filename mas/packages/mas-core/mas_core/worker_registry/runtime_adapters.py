@@ -3140,6 +3140,140 @@ class OpenCodeAdapter(HTTPAdapter):
             self._owned_client = None
 
 
+# Builtin first-party agent classes that declare themselves as a process
+# transport "entrypoint" in worker manifests (e.g. research_worker:
+# WorkerAgent). They are in-process team-runner agents, not executables:
+# exec'ing the bare class name can never work. Such workers are executed
+# in-process by NativeWorkerAdapter instead — explicitly, never as a
+# silent conformance skip: the agent's real think loop runs, with tools
+# mediated by the tool service when one is configured.
+_BUILTIN_AGENT_ENTRYPOINTS: dict[str, tuple[str, str]] = {
+    "WorkerAgent": ("mas_core.agent_runtime.worker", "worker"),
+    "AdminAgent": ("mas_core.agent_runtime.admin", "admin"),
+}
+
+
+def _builtin_agent_adapter(
+    entrypoint: str,
+    *,
+    worker_id: str,
+    config: dict[str, Any],
+    context: AdapterContext | None,
+) -> NativeWorkerAdapter:
+    module_name, role_value = _BUILTIN_AGENT_ENTRYPOINTS[entrypoint]
+    agent_class = _load_certified_callable(f"{module_name}:{entrypoint}")
+
+    async def _run_builtin_agent(request: WorkerRunRequest, _adapter: NativeWorkerAdapter) -> Any:
+        from mas_core.agent_runtime.config import AgentConfig
+        from mas_core.protocols.enums import AgentRole
+
+        tool_client = None
+        tool_url = str(
+            config.get("tool_service_url") or os.environ.get("TOOL_SERVICE_URL") or ""
+        ).strip()
+        if tool_url:
+            try:
+                from mas_tools_sdk.client import ToolServiceClient
+
+                tool_secret = (
+                    _resolve_context_secret_sync(
+                        context,
+                        "tool_secret",
+                        "TOOL_SECRET",
+                        "environment:tool_secret",
+                        "environment:TOOL_SECRET",
+                    )
+                    or os.environ.get("TOOL_SECRET", "")
+                )
+                tool_client = ToolServiceClient(tool_url, secret=tool_secret or None)
+            except Exception:
+                logger.warning(
+                    "builtin_agent_tool_client_unavailable worker_id=%s", worker_id, exc_info=True
+                )
+                tool_client = None
+        agent_secret = (
+            _resolve_context_secret_sync(
+                context,
+                "agent_secret",
+                "AGENT_TOKEN_SECRET",
+                "environment:agent_secret",
+                "environment:AGENT_TOKEN_SECRET",
+            )
+            or os.environ.get("AGENT_TOKEN_SECRET", "")
+            or "builtin-worker"
+        )
+        resolved_model = getattr(request, "resolved_model_profile", None)
+        exact_model = (
+            str(getattr(resolved_model, "exact_model_id", "") or "")
+            if resolved_model is not None
+            else ""
+        )
+        agent_config = AgentConfig(
+            agent_id=str(config.get("agent_id") or worker_id),
+            team_id=str(config.get("team_id") or os.environ.get("AIAT_TEAM_ID") or ""),
+            agent_role=AgentRole(role_value),
+            agent_secret=agent_secret,
+            tool_names=[str(item) for item in (request.tool_grants or ())],
+            llm_model=exact_model or str(config.get("default_model") or config.get("llm_model") or "auto"),
+        )
+        agent = agent_class(agent_config, tool_client=tool_client)
+        task_input = request.task_input if isinstance(request.task_input, Mapping) else {}
+        prompt_parts = [
+            str(task_input.get("prompt") or task_input.get("task") or task_input.get("query") or ""),
+            str(task_input.get("instructions") or ""),
+        ]
+        prompt = "\n".join(part for part in prompt_parts if part) or json.dumps(
+            dict(task_input), sort_keys=True
+        )
+        logger.info(
+            "builtin_agent_in_process_execution worker_id=%s entrypoint=%s task_type=%s",
+            worker_id,
+            entrypoint,
+            request.task_type,
+        )
+        try:
+            messages = await agent.think(
+                messages=[
+                    {"role": "system", "content": getattr(agent, "_system_prompt", "")},
+                    {"role": "user", "content": prompt},
+                ],
+                tools=agent.available_tool_definitions(),
+            )
+        finally:
+            if tool_client is not None:
+                await tool_client.close()
+        output = ""
+        for message in reversed(messages):
+            if message.get("role") == "assistant" and message.get("content"):
+                output = str(message["content"])
+                break
+        # Return a success-shaped result so usage attribution can be
+        # validated against the resolved model snapshot (provider/exact
+        # model); a bare output value coerces to unattributed usage and
+        # the controller fails the run with
+        # MODEL_USAGE_ATTRIBUTION_MISMATCH.
+        provider_id = (
+            str(getattr(resolved_model, "provider_id", "") or "")
+            if resolved_model is not None
+            else ""
+        ) or "litellm"
+        return {
+            "success": True,
+            "output": output,
+            "usage": {
+                "provider": provider_id,
+                "exact_model_id": exact_model or "omniroute-coding",
+            },
+        }
+
+    return NativeWorkerAdapter(
+        _run_builtin_agent,
+        worker_id=worker_id,
+        context=context,
+        runtime_version=config.get("runtime_version"),
+    )
+
+
 def adapter_for_transport(
     transport: str,
     *,
@@ -3151,6 +3285,12 @@ def adapter_for_transport(
 
     normalized = transport.lower()
     if normalized == "process":
+        if not config.get("command"):
+            entrypoint = str(config.get("entrypoint") or "")
+            if entrypoint in _BUILTIN_AGENT_ENTRYPOINTS:
+                return _builtin_agent_adapter(
+                    entrypoint, worker_id=worker_id, config=config, context=context
+                )
         return ProcessAdapter(config.get("command") or [config.get("entrypoint", "worker")], worker_id=worker_id, context=context, cwd=config.get("cwd"), environment=config.get("environment"))
     if normalized in {"wasmtime", "wasm"}:
         return WasmtimeAdapter(

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any, Final, Literal
+from urllib.parse import urlsplit
 
 CanonicalSandboxClass = Literal["trusted", "sandboxed", "vm_isolated"]
 SandboxProfileName = Literal[
@@ -52,6 +53,30 @@ SANDBOX_CLASS_RUNTIME: Final[dict[str, str]] = {
     "sandboxed": "runsc",
     "vm_isolated": "kata",
 }
+
+
+# Canonical first-party AIAT repository (mirrors the steward provenance
+# pin in worker_registry/steward.py). A builtin-tier worker sourced from
+# this repository is AIAT's own code, wherever the URL locality sits.
+_AIAT_FIRST_PARTY_REPOSITORY_HOST = "github.com"
+_AIAT_FIRST_PARTY_REPOSITORY_PATH = "maaroufabousaleh/aiat"
+
+
+def is_canonical_aiat_repository(source_repo: str) -> bool:
+    repository = urlsplit(str(source_repo or "").strip())
+    repository_path = repository.path.strip("/").lower()
+    if repository_path.endswith(".git"):
+        repository_path = repository_path[:-4]
+    return (
+        repository.scheme.lower() == "https"
+        and repository.hostname is not None
+        and repository.hostname.lower() == _AIAT_FIRST_PARTY_REPOSITORY_HOST
+        and repository_path == _AIAT_FIRST_PARTY_REPOSITORY_PATH
+        and repository.username is None
+        and repository.password is None
+        and not repository.query
+        and not repository.fragment
+    )
 
 
 def canonical_sandbox_class(value: object, *, default: str | None = None) -> CanonicalSandboxClass:
@@ -156,8 +181,23 @@ def worker_requires_hardened_isolation(worker: Mapping[str, Any]) -> bool:
         )
     }
     # Treat conflicting runtime metadata conservatively: any persisted or
-    # manifest-backed external declaration makes the worker untrusted.
-    external = "external" in runtime_tiers or source_repo not in {"", "local"}
+    # manifest-backed external declaration makes the worker untrusted. The
+    # sole exemption is a builtin-tier worker: first-party AIAT code (local
+    # or the canonical AIAT repository) executes no untrusted code and every
+    # effect is tool-mediated, so locality of the source URL must not flip
+    # it into the hardened external class. External-tier workers, and any
+    # conflicting external declaration, still require hardened isolation.
+    builtin_first_party = (
+        "builtin" in runtime_tiers
+        and "external" not in runtime_tiers
+        and (
+            source_repo.lower() in {"", "local"}
+            or is_canonical_aiat_repository(source_repo)
+        )
+    )
+    external = "external" in runtime_tiers or (
+        source_repo not in {"", "local"} and not builtin_first_party
+    )
     try:
         sandbox_class = canonical_sandbox_class(
             str(worker.get("sandbox_profile") or "trusted")

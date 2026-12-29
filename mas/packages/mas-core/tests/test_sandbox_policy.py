@@ -115,6 +115,97 @@ def test_worker_isolation_floor_preserves_trusted_internal_and_fails_closed() ->
     assert invalid_hardened_execution.value.reason_code == "worker_execution_policy_invalid"
 
 
+def test_builtin_first_party_canonical_repo_is_exempt_but_external_is_not() -> None:
+    # Builtin-tier first-party worker sourced from the canonical AIAT
+    # repository: trusted regardless of URL locality.
+    assert worker_requires_hardened_isolation(
+        {
+            "runtime_tier": "builtin",
+            "source_repo": "https://github.com/Maaroufabousaleh/AIAT",
+            "sandbox_profile": "trusted",
+            "adapter_config": {
+                "runtime_tier": "builtin",
+                "execution_policy": {"trust": "trusted", "minimum_isolation": "trusted"},
+            },
+        }
+    ) is False
+    # Same canonical repo but external tier: still hardened.
+    assert worker_requires_hardened_isolation(
+        {
+            "runtime_tier": "external",
+            "source_repo": "https://github.com/Maaroufabousaleh/AIAT",
+            "sandbox_profile": "trusted",
+            "adapter_config": {
+                "execution_policy": {"trust": "trusted", "minimum_isolation": "trusted"},
+            },
+        }
+    ) is True
+    # Builtin tier from a non-AIAT repository is not first-party: hardened.
+    assert worker_requires_hardened_isolation(
+        {
+            "runtime_tier": "builtin",
+            "source_repo": "https://example.invalid/worker",
+            "sandbox_profile": "trusted",
+            "adapter_config": {"runtime_tier": "builtin"},
+        }
+    ) is True
+    # Conflicting external declaration still wins over builtin+canonical.
+    assert worker_requires_hardened_isolation(
+        {
+            "runtime_tier": "builtin",
+            "source_repo": "https://github.com/Maaroufabousaleh/AIAT",
+            "sandbox_profile": "trusted",
+            "adapter_config": {
+                "runtime_tier": "builtin",
+                "legacy_manifest": {"runtime_tier": "external"},
+            },
+        }
+    ) is True
+
+
+def test_builtin_manifest_effective_policy_is_trusted_for_canonical_repo() -> None:
+    manifest = WorkerManifest.model_validate(
+        {
+            "metadata": {
+                "id": "builtin-canonical",
+                "name": "Builtin canonical",
+                "source_repo": "https://github.com/Maaroufabousaleh/AIAT",
+            },
+            "runtime_tier": "builtin",
+            "sandbox": {"profile": "trusted"},
+        }
+    )
+    assert manifest.effective_execution_policy.trust == "trusted"
+    assert manifest.effective_execution_policy.minimum_isolation == "trusted"
+    external = WorkerManifest.model_validate(
+        {
+            "metadata": {
+                "id": "external-canonical",
+                "name": "External canonical",
+                "source_repo": "https://github.com/Maaroufabousaleh/AIAT",
+            },
+            "runtime_tier": "external",
+            "sandbox": {"profile": "trusted"},
+        }
+    )
+    assert external.effective_execution_policy.trust == "untrusted"
+
+
+def test_builtin_agent_entrypoint_uses_in_process_adapter_not_subprocess() -> None:
+    adapter = adapter_for_transport(
+        "process",
+        worker_id="research-worker",
+        config={"entrypoint": "WorkerAgent"},
+    )
+    assert adapter.runtime_type == "native"
+    subprocess_adapter = adapter_for_transport(
+        "process",
+        worker_id="external-worker",
+        config={"command": ["some-worker-binary"]},
+    )
+    assert subprocess_adapter.runtime_type == "process"
+
+
 def test_worker_manifest_accepts_canonical_class_without_rewriting_legacy_yaml() -> None:
     canonical = WorkerManifest.model_validate(
         {
