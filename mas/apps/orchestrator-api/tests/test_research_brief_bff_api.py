@@ -3325,6 +3325,84 @@ async def test_non_research_completion_registers_no_brief_document() -> None:
 
 
 @pytest.mark.anyio
+async def test_research_completion_registers_basename_only_report_artifact() -> None:
+    from orchestrator_api.main import _register_research_brief_document_on_completion
+
+    storage = _ResearchBriefStorage(research_output={"research_summary": "synthetic"})
+    _run_id, sha, bucket, key = _seed_completed_report_run(
+        storage, uri="bakery_subscription_pricing_report.md"
+    )
+
+    document = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=storage.flow["definition_json"],
+    )
+    assert document is not None
+    assert document["blob_sha256"] == sha
+    assert document["blob_bucket"] == bucket
+    assert document["blob_key"] == key
+    assert storage.instance["status"] == "COMPLETED"
+
+
+@pytest.mark.anyio
+async def test_research_completion_prefers_canonical_report_over_newer_basename_md() -> None:
+    from orchestrator_api.main import _register_research_brief_document_on_completion
+
+    storage = _ResearchBriefStorage(research_output={"research_summary": "synthetic"})
+    run_id, sha, bucket, key = _seed_completed_report_run(storage, uri="reports/research-brief.md")
+    storage.worker_artifacts[run_id][0]["created_at"] = "2026-01-01T00:00:00+00:00"
+    newer_sha = hashlib.sha256(b"# Newer basename report\n").hexdigest()
+    newer_key = f"{PROJECT_ID}/worker-runs/{run_id}/attempt-1/bakery_subscription_pricing_report.md"
+    storage.worker_artifacts[run_id].append(
+        {
+            "id": uuid4(),
+            "run_id": run_id,
+            "artifact_id": 2,
+            "kind": "file",
+            "uri": "bakery_subscription_pricing_report.md",
+            "sha256": newer_sha,
+            "size_bytes": 24,
+            "created_at": "2026-01-02T00:00:00+00:00",
+            "metadata": {
+                "project_id": str(PROJECT_ID),
+                "worker_run_id": str(run_id),
+                "blob_bucket": bucket,
+                "blob_key": newer_key,
+                "blob_sha256": newer_sha,
+            },
+        }
+    )
+
+    document = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=storage.flow["definition_json"],
+    )
+    assert document is not None
+    assert document["blob_sha256"] == sha
+    assert document["blob_key"] == key
+    assert document["blob_bucket"] == bucket
+
+
+@pytest.mark.anyio
+async def test_research_completion_with_only_non_md_artifact_registers_no_document() -> None:
+    from orchestrator_api.main import _register_research_brief_document_on_completion
+
+    storage = _ResearchBriefStorage(research_output={"research_summary": "synthetic"})
+    _seed_completed_report_run(storage, uri="bakery_subscription_pricing_report.txt")
+
+    result = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=storage.flow["definition_json"],
+    )
+    assert result is None
+    assert storage.instance["status"] == "COMPLETED"
+    assert await storage.list_documents(PROJECT_ID, doc_type="RESEARCH_BRIEF") == []
+
+
+@pytest.mark.anyio
 async def test_research_completion_without_report_artifact_registers_no_document() -> None:
     from orchestrator_api.main import _register_research_brief_document_on_completion
 

@@ -16657,9 +16657,12 @@ async def _register_research_brief_document_on_completion(
     swallowed, and an already-registered RESEARCH_BRIEF for the project (same
     blob, or a different one per the BFF one-per-project rule) is a no-op.
     Artifact selection: SUCCEEDED runs bound to the template's report node;
-    the canonical ``reports/research-brief.md`` is preferred, otherwise the
-    latest ``reports/*.md`` artifact of the most recent such run (the report
-    worker chooses the filename).
+    candidates are any ``*.md`` artifacts of such a run (the report worker
+    chooses the filename, so model-chosen paths vary run to run — with or
+    without a ``reports/`` prefix).  Preference is deterministic:
+    ``reports/research-brief.md`` first, then the latest ``reports/*.md``,
+    then the latest ``*.md`` by any other path (latest by ``created_at``,
+    falling back to row order, which storage returns oldest-first).
     """
     try:
         if str(instance.get("status") or "").upper() != "COMPLETED":
@@ -16722,14 +16725,15 @@ async def _register_research_brief_document_on_completion(
             run_id = run.get("id")
             if run_id is None:
                 continue
-            candidates: list[tuple[str, dict[str, Any]]] = []
-            for row in await list_artifacts(run_id, limit=1000):
+            candidates: list[tuple[int, str, int, dict[str, Any]]] = []
+            for index, row in enumerate(await list_artifacts(run_id, limit=1000)):
                 if not isinstance(row, dict):
                     continue
                 uri = str(row.get("uri") or row.get("path") or "").strip()
                 while uri.startswith("./"):
                     uri = uri[2:]
-                if not uri.startswith("reports/") or not uri.lower().endswith(".md"):
+                basename = uri.rsplit("/", 1)[-1]
+                if not basename.lower().endswith(".md"):
                     continue
                 metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
                 bucket = str(metadata.get("blob_bucket") or row.get("blob_bucket") or "").strip()
@@ -16740,11 +16744,26 @@ async def _register_research_brief_document_on_completion(
                     continue
                 if not bucket or not key or not sha:
                     continue
-                candidates.append((uri, {"blob_bucket": bucket, "blob_key": key, "blob_sha256": sha}))
+                created = row.get("created_at")
+                created_key = created.isoformat() if isinstance(created, datetime) else str(created or "")
+                if uri == "reports/research-brief.md":
+                    tier = 0
+                elif uri.startswith("reports/"):
+                    tier = 1
+                else:
+                    tier = 2
+                candidates.append(
+                    (tier, created_key, index, {"blob_bucket": bucket, "blob_key": key, "blob_sha256": sha})
+                )
             if not candidates:
                 continue
-            canonical = next((item for item in candidates if item[0] == "reports/research-brief.md"), None)
-            selected = (canonical or candidates[-1])[1]
+            # Deterministic preference: lowest tier, then latest created_at,
+            # then latest row order within the tier.
+            best_tier = min(item[0] for item in candidates)
+            selected = max(
+                (item for item in candidates if item[0] == best_tier),
+                key=lambda item: (item[1], item[2]),
+            )[3]
             break
         if selected is None:
             return None
