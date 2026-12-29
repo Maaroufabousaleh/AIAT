@@ -310,6 +310,33 @@ def test_chat_delegation_predicate_routes_deterministic_only():
     ) is False
 
 
+def test_conversational_task_without_delegate_verb_is_not_api_owned():
+    import orchestrator_api.main as main
+
+    # Live misroute shape: no "delegat*" verb, so the deterministic
+    # delegation branch never fires; the department token alone used to
+    # make this api-owned and return the company_overview dump.
+    assert main._ceo_operator_intent_is_api_owned(
+        "Please have the production department research mulching options "
+        "for dry-climate vegetable gardens and report back with sources."
+    ) is False
+    assert main._ceo_operator_intent_is_api_owned(
+        "Ask the finance department to investigate pricing trends for the company"
+    ) is False
+    assert main._ceo_operator_intent_is_api_owned(
+        "Have the production department produce a summary of mulching options"
+    ) is False
+    # Pure company-overview queries stay api-owned (unchanged).
+    assert main._ceo_operator_intent_is_api_owned("Show company overview.") is True
+    assert (
+        main._ceo_operator_intent_is_api_owned(
+            "How many departments and workers are there?"
+        )
+        is True
+    )
+    assert main._ceo_operator_intent_is_api_owned("What is the company org graph?") is True
+
+
 @pytest.mark.anyio
 async def test_ceo_chat_delegate_creates_one_delegation_idempotently(monkeypatch):
     import orchestrator_api.main as main

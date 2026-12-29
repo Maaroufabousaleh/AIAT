@@ -22919,6 +22919,27 @@ async def _handle_ceo_readiness_intent(instruction: str) -> dict[str, Any] | Non
 _CEO_DELEGATION_COMMAND_RE = re.compile(r"\bdelegat(?:e|es|ing|ed)\b")
 _CEO_DELEGATION_TEAM_RE = re.compile(r"\b(dept_[a-z_]+|office_[a-z_]+)\b")
 
+# Conversational task phrasing that carries a department/company token but
+# asks for work ("have the production department research ... and report
+# back", "ask the finance department to investigate ..."), as opposed to a
+# pure company-overview read. Only consulted at the company branch of
+# _ceo_operator_intent_is_api_owned: the deterministic delegat* branch above
+# returns first, and the earlier hire/project/project-work predicates keep
+# their api-owned handling for their own phrasings (e.g. create/build +
+# artifact noun, hire + role), so create/build/write here only reach
+# messages those predicates declined.
+_CEO_CONVERSATIONAL_TASK_RE = re.compile(
+    r"\b(?:research(?:es|ing|ed)?|investigat(?:e|es|ing|ed)|produc(?:e|es|ing|ed)|"
+    r"build(?:s|ing)?|built|writ(?:e|es|ing)|written|creat(?:e|es|ing|ed))\b"
+    r"|\breport\s+back\b"
+    r"|\bhave\s+(?:the\s+)?(?:[a-z0-9_-]+\s+){0,2}?(?:department|dept|team|company)\b"
+    r"|\bask\s+(?:the\s+)?(?:[a-z0-9_-]+\s+){0,3}?to\b"
+)
+
+
+def _ceo_conversational_task_intent(lowered: str) -> bool:
+    return _CEO_CONVERSATIONAL_TASK_RE.search(lowered) is not None
+
 
 def _parse_ceo_delegation_command(instruction: str) -> tuple[str, str, str] | None:
     """Parse a deterministic CEO chat delegation command.
@@ -23108,7 +23129,16 @@ def _ceo_operator_intent_is_api_owned(
     if _is_ceo_project_work_request(instruction):
         return True
     if any(token in lowered for token in ("company", "org", "organization", "department", "departments", "dept", "dep", "graph")):
-        return True
+        # A conversational task message ("have the production department
+        # research ...") is not a company-overview read: the company
+        # handler has no delegate branch, so owning it here returns the
+        # company_overview dump and exec-CEO skips the envelope instead
+        # of reaching its LLM turn with department.delegate. Return
+        # False outright (mirroring the conversational delegat* branch)
+        # so later broad worker/runtime/system branches cannot re-swallow
+        # the task phrasing either. Pure overview queries without task
+        # intent stay api-owned.
+        return not _ceo_conversational_task_intent(lowered)
     if "hire" not in lowered and any(
         token in lowered for token in ("worker", "workers", "hiring board", "candidate", "agent")
     ):
