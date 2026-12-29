@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   completionChunks,
+  DIRECTIVE_AGGREGATE_TOOL,
+  DIRECTIVE_CREATE_TOOL,
   normalizeRequest,
   responseForSelection,
   selectFixtureResponse,
@@ -249,6 +251,91 @@ test("duplicate tool replies cannot replace a failed result with a success", () 
     { role: "tool", tool_call_id: call.id, content: JSON.stringify(successfulToolResponse(call)) },
   ]));
   assert.equal(selected.kind, "invalid_history");
+});
+
+const PROJECT_ID = "123e4567-e89b-12d3-a456-426614174000";
+const directiveTools = [
+  { type: "function", function: { name: DIRECTIVE_CREATE_TOOL, parameters: { type: "object" } } },
+  { type: "function", function: { name: DIRECTIVE_AGGREGATE_TOOL, parameters: { type: "object" } } },
+  { type: "function", function: { name: "project.status", parameters: { type: "object" } } },
+];
+
+function directiveRequest(extraMessages = [], tools = directiveTools) {
+  return {
+    model: "fixture-model",
+    messages: [
+      { role: "system", content: "You are the CEO." },
+      {
+        role: "user",
+        content: `## Directive: START_FEASIBILITY\n\n## Project\n- ID: ${PROJECT_ID}\n- Name: Demo\n\nFIRST call document.create_draft, then review.aggregate.`,
+      },
+      ...extraMessages,
+    ],
+    tools,
+  };
+}
+
+function directiveCall(selection) {
+  assert.equal(selection.kind, "directive_tool_call");
+  const body = responseForSelection(selection, null);
+  assert.equal(body.choices[0].finish_reason, "tool_calls");
+  assert.equal(body.choices[0].message.tool_calls.length, 1);
+  const call = body.choices[0].message.tool_calls[0];
+  assert.equal(call.type, "function");
+  return { call, args: JSON.parse(call.function.arguments), body };
+}
+
+test("START_FEASIBILITY directive emits document.create_draft then review.aggregate", () => {
+  const first = directiveCall(selectFixtureResponse(directiveRequest()));
+  assert.equal(first.call.function.name, "document.create_draft");
+  assert.equal(first.args.project_id, PROJECT_ID);
+  assert.equal(first.args.doc_type, "FEASIBILITY_REPORT");
+  assert.equal(typeof first.args.content, "string");
+  assert.ok(first.args.content.length > 0);
+  assert.equal(completionChunks(first.body)[0].choices[0].delta.tool_calls[0].function.name, "document.create_draft");
+
+  const second = directiveCall(selectFixtureResponse(directiveRequest([
+    { role: "assistant", content: null, tool_calls: [first.call] },
+    { role: "tool", tool_call_id: first.call.id, content: JSON.stringify({ status: "created", document: { id: "doc-1" } }) },
+  ])));
+  assert.equal(second.call.function.name, "review.aggregate");
+  assert.deepEqual(second.args, {
+    project_id: PROJECT_ID,
+    verdict: "APPROVED",
+    actor_id: "ceo",
+    document_id: "doc-1",
+  });
+
+  const done = selectFixtureResponse(directiveRequest([
+    { role: "assistant", content: null, tool_calls: [first.call] },
+    { role: "tool", tool_call_id: first.call.id, content: JSON.stringify({ status: "created", document: { id: "doc-1" } }) },
+    { role: "assistant", content: null, tool_calls: [second.call] },
+    { role: "tool", tool_call_id: second.call.id, content: JSON.stringify({ ok: true }) },
+  ]));
+  assert.deepEqual(done, { kind: "text_reply" });
+});
+
+test("directive without create tool advertised aggregates directly without document_id", () => {
+  const aggregateOnly = directiveTools.filter((tool) => tool.function.name === DIRECTIVE_AGGREGATE_TOOL);
+  const { call, args } = directiveCall(selectFixtureResponse(directiveRequest([], aggregateOnly)));
+  assert.equal(call.function.name, "review.aggregate");
+  assert.deepEqual(args, { project_id: PROJECT_ID, verdict: "APPROVED", actor_id: "ceo" });
+});
+
+test("plain requests keep canned text even when workflow tools are advertised", () => {
+  const selected = selectFixtureResponse({
+    model: "fixture-model",
+    messages: [{ role: "user", content: "Summarize this project" }],
+    tools: directiveTools,
+  });
+  assert.deepEqual(selected, { kind: "text_reply" });
+  const body = responseForSelection(selected, null);
+  assert.equal(body.choices[0].message.content, "AIAT_LEVEL_A_FIXTURE_REPLY");
+  assert.equal(body.choices[0].message.tool_calls, undefined);
+});
+
+test("directive-shaped request without advertised workflow tools keeps canned text", () => {
+  assert.deepEqual(selectFixtureResponse(directiveRequest([], [])), { kind: "text_reply" });
 });
 
 test("unknown fixture response selections fail closed", () => {

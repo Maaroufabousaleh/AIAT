@@ -16,6 +16,16 @@ export const TOOL_LOOP_SCENARIO = "AIAT_LEVEL_A_WORKSPACE_TOOL_LOOP";
 export const TOOL_LOOP_FINAL =
   "AIAT_LEVEL_A_WORKSPACE_TOOL_LOOP_FINISHED. This deterministic provider fixture is not a WorkerRun certificate.";
 
+// C-Suite machine directives (csuite.py _directive_think) require a real
+// tool effect; a text-only fixture reply would fail the directive. The
+// START_FEASIBILITY instruction sequence is document.create_draft, then
+// review.aggregate (which transitions FEASIBILITY_CHECK -> FEASIBILITY_REPORT).
+export const DIRECTIVE_ACTION = "START_FEASIBILITY";
+export const DIRECTIVE_CREATE_TOOL = "document.create_draft";
+export const DIRECTIVE_AGGREGATE_TOOL = "review.aggregate";
+const DIRECTIVE_CONTENT =
+  "# Feasibility Report — fixture\n\nVerdict: APPROVED\n\nDeterministic Level-A fixture feasibility assessment.\n";
+
 const toolOperations = [
   {
     id: "aiat-fixture-write-source-v1",
@@ -63,6 +73,66 @@ function contentText(content) {
     .filter((part) => part && typeof part === "object" && part.type === "text" && typeof part.text === "string")
     .map((part) => part.text)
     .join("");
+}
+
+function advertisedToolNames(tools) {
+  if (!Array.isArray(tools) || tools.length > maxTools) return [];
+  return tools
+    .filter((tool) => tool?.type === "function" && typeof tool?.function?.name === "string")
+    .map((tool) => tool.function.name);
+}
+
+function parseDirectiveCall(call) {
+  const name = call?.function?.name;
+  if (name !== DIRECTIVE_CREATE_TOOL && name !== DIRECTIVE_AGGREGATE_TOOL) return null;
+  if (typeof call?.id !== "string" || call.id.length > 128) return null;
+  let args = {};
+  if (typeof call?.function?.arguments === "string") {
+    try {
+      const parsed = JSON.parse(call.function.arguments);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
+    } catch {
+      args = {};
+    }
+  }
+  return { id: call.id, toolName: name, arguments: args };
+}
+
+/** Recursively find a created document's id in a tool result payload. */
+function findDocumentId(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 8) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findDocumentId(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const document = value.document;
+  if (document && typeof document === "object" && !Array.isArray(document) && typeof document.id === "string") {
+    return document.id;
+  }
+  for (const item of Object.values(value)) {
+    const found = findDocumentId(item, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Detect a csuite START_FEASIBILITY directive request. The directive prompt
+ * carries `## Directive: START_FEASIBILITY` and `- ID: <project_id>`; only
+ * the project id is read from user text, never used as other tool input.
+ */
+function directiveInfo(messages) {
+  for (const message of messages) {
+    if (!message || typeof message !== "object" || message.role !== "user") continue;
+    const text = contentText(message.content);
+    if (!new RegExp(`## Directive:\\s*${DIRECTIVE_ACTION}\\b`).test(text)) continue;
+    const idMatch = text.match(/^- ID:\s*(\S+)\s*$/m);
+    return { action: DIRECTIVE_ACTION, projectId: idMatch ? idMatch[1] : null };
+  }
+  return null;
 }
 
 function facadeFunctionName(tools) {
@@ -175,6 +245,7 @@ export function normalizeRequest(payload) {
   const calls = [];
   const callIds = new Set();
   let duplicateCallId = false;
+  const directiveCalls = [];
   const toolReplies = new Map();
   let duplicateToolReplyId = false;
   for (const message of inputMessages) {
@@ -182,6 +253,8 @@ export function normalizeRequest(payload) {
     if (message.role === "assistant" && Array.isArray(message.tool_calls)) {
       if (message.tool_calls.length > 32) throw new TypeError("fixture tool-call limit exceeded");
       for (const call of message.tool_calls) {
+        const directiveCall = parseDirectiveCall(call);
+        if (directiveCall) directiveCalls.push(directiveCall);
         const normalized = parseFacadeCall(call, facadeName);
         if (normalized) {
           if (callIds.has(normalized.id)) duplicateCallId = true;
@@ -196,6 +269,10 @@ export function normalizeRequest(payload) {
       }
     }
   }
+  let directiveDocumentId = null;
+  for (const reply of toolReplies.values()) {
+    directiveDocumentId = findDocumentId(reply?.response) ?? directiveDocumentId;
+  }
   return {
     model: typeof payload.model === "string" ? payload.model : "",
     stream: payload.stream === true,
@@ -205,6 +282,10 @@ export function normalizeRequest(payload) {
     duplicateCallId,
     toolReplies,
     duplicateToolReplyId,
+    toolNames: advertisedToolNames(payload.tools),
+    directive: directiveInfo(inputMessages),
+    directiveCalls,
+    directiveDocumentId,
   };
 }
 
@@ -278,7 +359,43 @@ function operationForRequest(normalized) {
 /** Selects a fixed response; user prompt text is never used as tool input. */
 export function selectFixtureResponse(payload) {
   const normalized = normalizeRequest(payload);
-  if (!normalized.scenarioSelected) return { kind: "text_reply" };
+  if (!normalized.scenarioSelected) {
+    const directive = normalized.directive;
+    if (directive && directive.projectId) {
+      const emitted = normalized.directiveCalls.map((call) => call.toolName);
+      if (emitted.includes(DIRECTIVE_AGGREGATE_TOOL)) return { kind: "text_reply" };
+      if (
+        !emitted.includes(DIRECTIVE_CREATE_TOOL) &&
+        normalized.toolNames.includes(DIRECTIVE_CREATE_TOOL)
+      ) {
+        return {
+          kind: "directive_tool_call",
+          id: "aiat-fixture-directive-create-draft-v1",
+          toolName: DIRECTIVE_CREATE_TOOL,
+          arguments: {
+            project_id: directive.projectId,
+            doc_type: "FEASIBILITY_REPORT",
+            content: DIRECTIVE_CONTENT,
+            created_by: "ceo",
+          },
+        };
+      }
+      if (normalized.toolNames.includes(DIRECTIVE_AGGREGATE_TOOL)) {
+        return {
+          kind: "directive_tool_call",
+          id: "aiat-fixture-directive-aggregate-v1",
+          toolName: DIRECTIVE_AGGREGATE_TOOL,
+          arguments: {
+            project_id: directive.projectId,
+            verdict: "APPROVED",
+            actor_id: "ceo",
+            ...(normalized.directiveDocumentId ? { document_id: normalized.directiveDocumentId } : {}),
+          },
+        };
+      }
+    }
+    return { kind: "text_reply" };
+  }
   if (!normalized.facadeName) return { kind: "facade_unavailable" };
   return operationForRequest(normalized);
 }
@@ -297,6 +414,20 @@ function completionBody(message, finishReason, id = "chatcmpl-aiat-level-a-fixtu
 export function responseForSelection(selection, facadeName) {
   if (selection.kind === "text_reply") {
     return completionBody({ role: "assistant", content: "AIAT_LEVEL_A_FIXTURE_REPLY" }, "stop");
+  }
+  if (selection.kind === "directive_tool_call") {
+    return completionBody({
+      role: "assistant",
+      content: null,
+      tool_calls: [{
+        id: selection.id,
+        type: "function",
+        function: {
+          name: selection.toolName,
+          arguments: JSON.stringify(selection.arguments),
+        },
+      }],
+    }, "tool_calls");
   }
   if (selection.kind === "tool_call") {
     const operation = selection.operation;
