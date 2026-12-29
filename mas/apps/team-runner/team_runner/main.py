@@ -292,6 +292,7 @@ class TeamRuntime:
         self._health_status = "starting"
         self._resume_tasks: list[asyncio.Task[None]] = []
         self._in_flight_frame: WSMessageFrame | None = None
+        self._subscription_task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         self._verify_gvisor_available()
@@ -335,6 +336,18 @@ class TeamRuntime:
     async def stop(self) -> None:
         self._stop_event.set()
         self._health_status = "stopping"
+
+        # Drain the subscription (and its in-flight handlers) BEFORE
+        # checkpointing/closing tool+storage clients, so a handler that is
+        # mid-completion does not hit closed clients and lose its effect.
+        subscription_task = self._subscription_task
+        if (
+            subscription_task is not None
+            and subscription_task is not asyncio.current_task()
+            and not subscription_task.done()
+        ):
+            subscription_task.cancel()
+            await asyncio.gather(subscription_task, return_exceptions=True)
 
         # G6: Save final checkpoint for any agent with active state
         for agent in self.agents_by_id.values():
@@ -382,11 +395,16 @@ class TeamRuntime:
         self._health_status = "stopped"
 
     async def run(self) -> None:
-        await self.router.subscribe(
-            team_id=self.team_config.team_id,
-            handler=self._handle_frame,
-            stop_event=self._stop_event,
-        )
+        self._subscription_task = asyncio.current_task()
+        try:
+            await self.router.subscribe(
+                team_id=self.team_config.team_id,
+                handler=self._handle_frame,
+                stop_event=self._stop_event,
+            )
+        finally:
+            if self._subscription_task is asyncio.current_task():
+                self._subscription_task = None
 
     def health_payload(self) -> dict[str, Any]:
         return {

@@ -687,6 +687,7 @@ class AgentBase(ABC):
         temperature: float | None = None,
         stream: bool | None = None,
         tool_choice: str | dict[str, Any] = "auto",
+        require_tool_call: bool = False,
     ) -> list[dict[str, Any]]:
         """LLM think-loop with budget and checkpoint enforcement.
 
@@ -780,6 +781,7 @@ class AgentBase(ABC):
                             messages,
                             model=requested_model,
                             tools=tools,
+                            tool_choice=tool_choice,
                             max_tokens=max_tokens or self.config.llm_max_tokens,
                             temperature=(
                                 self.config.llm_temperature
@@ -901,7 +903,7 @@ class AgentBase(ABC):
                 completed = True
                 break
 
-            if completed:
+            if completed and (not require_tool_call or tool_results):
                 await self.delete_checkpoint()
             elif self._current_envelope is not None:
                 ckpt_messages = attachment_mgr.strip_base64_for_checkpoint(messages)

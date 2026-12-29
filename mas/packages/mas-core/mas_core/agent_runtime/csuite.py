@@ -22,6 +22,8 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+import httpx
+
 from ..llm_gateway.models import ToolDefinition, ToolFunction
 from ..protocols.domain import (
     Issue,
@@ -39,6 +41,7 @@ from ..protocols.enums import (
 from ..protocols.envelope import MessageEnvelope
 from .admin import AdminAgent
 from .budget import BudgetExhausted, BudgetTracker
+from .router_client import RouterError
 from .tool_catalog import tool_definitions_for_agent
 
 if TYPE_CHECKING:
@@ -318,6 +321,20 @@ class CSuiteAgent(AdminAgent):
         if action.upper() in actionable:
             try:
                 await self._directive_think(envelope, action)
+            except (RuntimeError, httpx.HTTPError, RouterError) as exc:
+                # Transport/lifecycle failures (closed clients during
+                # shutdown, gateway/router outages) must not be ACKed:
+                # re-raising lets RouterClient NACK so the directive is
+                # redelivered/reclaimed instead of permanently lost.
+                logger.warning(
+                    "csuite_directive_think_infra_failed_redeliver",
+                    extra=self._log_extra(
+                        action=action,
+                        project_id=project_id,
+                        error=str(exc),
+                    ),
+                )
+                raise
             except Exception as exc:
                 logger.warning(
                     "csuite_directive_think_failed",
@@ -1246,8 +1263,56 @@ class CSuiteAgent(AdminAgent):
         ]
 
         tools = self._build_workflow_tool_definitions()
+        # Actions whose instruction mandates a named tool call and which
+        # have no deterministic recovery: a text-only "completed" turn
+        # would consume the directive while leaving the project parked.
+        requires_tool = action.upper() in CSuiteAgent._TOOL_REQUIRED_ACTIONS
         try:
-            await self.think(messages=messages, tools=tools)
+            result = await self.think(
+                messages=messages, tools=tools, require_tool_call=requires_tool
+            )
+            if requires_tool and not self._messages_have_tool_effect(
+                result if isinstance(result, list) else messages
+            ):
+                logger.warning(
+                    "csuite_directive_text_only_no_tool_call",
+                    extra=self._log_extra(
+                        action=action,
+                        project_id=project_id,
+                        iteration=len(messages),
+                    ),
+                )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "Your previous reply made no tool call, so the directive "
+                            "had no effect. You MUST now call a tool (for example "
+                            "`project.status` then `review.aggregate`) to execute "
+                            "this directive."
+                        ),
+                    }
+                )
+                retry_result = await self.think(
+                    messages=messages,
+                    tools=tools,
+                    tool_choice="required",
+                    require_tool_call=True,
+                )
+                if not self._messages_have_tool_effect(
+                    retry_result if isinstance(retry_result, list) else messages
+                ):
+                    logger.warning(
+                        "csuite_directive_no_tool_call_after_retry",
+                        extra=self._log_extra(
+                            action=action,
+                            project_id=project_id,
+                            iteration=len(messages),
+                        ),
+                    )
+                    await self._fail_directive_no_tool_effect(
+                        envelope, action, project_id
+                    )
         finally:
             # A model may spend its budget inspecting aliases or retrying a
             # failed tool after the durable document has already been created.
@@ -1255,6 +1320,56 @@ class CSuiteAgent(AdminAgent):
             # successful artifact cannot leave the project permanently parked
             # in its creation state.
             await self._recover_directive_progress(envelope, action)
+
+    # Actions that must produce a tool effect for the directive to count
+    # as handled (no deterministic recovery exists for these).
+    _TOOL_REQUIRED_ACTIONS = frozenset({"START_FEASIBILITY", "COORDINATE_REVIEW"})
+
+    @staticmethod
+    def _messages_have_tool_effect(messages: list[Any]) -> bool:
+        """True if a think() transcript shows an executed tool call.
+
+        The initial directive messages contain only system/user roles, so
+        any ``tool`` role message (appended by AgentBase after execution)
+        or assistant message carrying ``tool_calls`` proves tool effect.
+        """
+        for message in messages:
+            if isinstance(message, dict) and (
+                message.get("role") == "tool" or message.get("tool_calls")
+            ):
+                return True
+        return False
+
+    async def _fail_directive_no_tool_effect(
+        self, envelope: MessageEnvelope, action: str, project_id: Any
+    ) -> None:
+        """Fire the wildcard ``unrecoverable_error`` transition exactly once.
+
+        The checkpoint is deleted only after the transition succeeds; on
+        transition failure this raises RuntimeError so the caller NACKs
+        and the directive is redelivered instead of silently consumed.
+        """
+        if not project_id or str(project_id) == "unknown":
+            raise RuntimeError(
+                f"directive {action} produced no tool call and has no project_id"
+            )
+        result = await self.execute_tool(
+            "project.transition",
+            {
+                "project_id": str(project_id),
+                "event": "unrecoverable_error",
+                "actor_id": self.agent_id,
+                "context": {
+                    "action": action.upper(),
+                    "reason": "directive produced no tool call after corrective retry",
+                },
+            },
+        )
+        if isinstance(result, dict) and result.get("error"):
+            raise RuntimeError(
+                f"unrecoverable_error transition failed: {result.get('error')}"
+            )
+        await self.delete_checkpoint()
 
     @staticmethod
     def _financial_evidence(status: dict[str, Any]) -> str:
