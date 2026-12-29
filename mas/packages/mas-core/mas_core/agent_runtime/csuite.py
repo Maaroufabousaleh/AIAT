@@ -1817,13 +1817,21 @@ class CSuiteAgent(AdminAgent):
             )
 
     async def _recover_feasibility_report(self, envelope: MessageEnvelope) -> None:
-        """Create the FEASIBILITY_REPORT draft the CEO turn may have missed.
+        """Create the FEASIBILITY_REPORT stub the CEO turn may have missed.
 
         Mirrors the PDR/CDR create-if-missing guard: when the latest
         FEASIBILITY_REPORT already exists this is a no-op.  There is no
         feasibility submit transition (``document.submit`` only covers
         PDR/CDR/RR), so approval is applied by the orchestrator transition
         backstop when the CEO aggregates with this document.
+
+        The created document is an explicitly marked STUB placeholder
+        (``[STUB]`` title, banner body, ``STUB_PLACEHOLDER`` status): it
+        exists so recovery does not crash-loop or leave the feasibility
+        endpoint permanently 404, but it is NOT a feasibility assessment
+        and must never read as completed feasibility.  Note the document
+        tool drops ``title`` (no title column); the persisted markers are
+        the body banner and the status.
         """
         project_id = envelope.project_id or envelope.payload.get("project_id")
         if not project_id:
@@ -1840,12 +1848,6 @@ class CSuiteAgent(AdminAgent):
             )
             if isinstance(latest, dict) and not latest.get("error") and latest.get("id"):
                 return
-            context = envelope.payload.get("context")
-            verdict = (
-                envelope.payload.get("verdict")
-                or envelope.payload.get("aggregate_verdict")
-                or (context.get("verdict") if isinstance(context, dict) else None)
-            )
             description = str(envelope.payload.get("description") or "").strip()
             context = envelope.payload.get("context")
             context_text = (
@@ -1854,9 +1856,13 @@ class CSuiteAgent(AdminAgent):
                 else str(context or "").strip()
             )
             lines = [
-                f"# Feasibility Report — {status.get('name') or project_id}",
+                f"# STUB — Feasibility Report placeholder — {status.get('name') or project_id}",
                 "",
-                f"Verdict: {verdict or 'PENDING'}",
+                "> STUB: deterministic recovery placeholder — NOT a feasibility "
+                "assessment. The LLM feasibility aggregate is pending/failed; "
+                "do not treat this document as a completed feasibility report.",
+                "",
+                "Verdict: PENDING",
             ]
             if description:
                 lines += ["", "## Project description", "", description]
@@ -1867,9 +1873,10 @@ class CSuiteAgent(AdminAgent):
                 {
                     "project_id": project_id,
                     "doc_type": "FEASIBILITY_REPORT",
-                    "title": f"FEASIBILITY_REPORT — {status.get('name') or project_id}",
+                    "title": f"[STUB] FEASIBILITY_REPORT — {status.get('name') or project_id}",
                     "content": "\n".join(lines),
                     "created_by": self.agent_id,
+                    "status": "STUB_PLACEHOLDER",
                 },
             )
             document = created.get("document") or created if isinstance(created, dict) else None

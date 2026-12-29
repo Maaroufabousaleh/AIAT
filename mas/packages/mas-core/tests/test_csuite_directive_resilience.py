@@ -206,7 +206,14 @@ async def test_feasibility_recovery_creates_missing_report():
     assert len(creates) == 1
     assert creates[0]["doc_type"] == "FEASIBILITY_REPORT"
     assert creates[0]["project_id"] == "proj-feas"
-    assert "Verdict: APPROVED" in creates[0]["content"]
+    # The recovery document is an explicitly marked stub, never a completed
+    # assessment — even when the envelope carries an APPROVED verdict.
+    assert creates[0]["status"] == "STUB_PLACEHOLDER"
+    assert creates[0]["title"].startswith("[STUB] ")
+    assert creates[0]["content"].startswith("# STUB — Feasibility Report placeholder")
+    assert "NOT a feasibility assessment" in creates[0]["content"]
+    assert "Verdict: PENDING" in creates[0]["content"]
+    assert "Verdict: APPROVED" not in creates[0]["content"]
     assert "assess" in creates[0]["content"]
 
 

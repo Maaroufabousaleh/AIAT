@@ -186,10 +186,17 @@ async def test_operator_can_create_candidate_through_steward_api(client, monkeyp
             security_scan_status="pending",
         ),
     )
+    bundle_id = UUID("00000000-0000-4000-a000-0000000000b1")
+    adapter_id = UUID("00000000-0000-4000-a000-0000000000b2")
     storage = MagicMock()
-    storage.create_skill_bundle = AsyncMock(return_value={"id": UUID("00000000-0000-4000-a000-0000000000b1")})
-    storage.create_runtime_adapter = AsyncMock(return_value={"id": UUID("00000000-0000-4000-a000-0000000000b2")})
-    storage.create_skill_bundle_candidate = AsyncMock()
+    storage.create_steward_candidate_atomically = AsyncMock(
+        return_value={
+            "bundle": {"id": bundle_id},
+            "adapter": {"id": adapter_id},
+            "candidate": {},
+            "idempotent": False,
+        }
+    )
     monkeypatch.setattr(main, "_storage", lambda: storage)
     monkeypatch.setattr(main, "_steward_runtime", AsyncMock(return_value=steward))
 
@@ -208,9 +215,161 @@ async def test_operator_can_create_candidate_through_steward_api(client, monkeyp
     candidate = response.json()
     assert candidate["intake_status"] == "DISCOVERED"
     assert candidate["source_provenance"]["exact_release"] == "1.18.21"
-    storage.create_skill_bundle.assert_awaited_once()
-    storage.create_runtime_adapter.assert_awaited_once()
-    storage.create_skill_bundle_candidate.assert_awaited_once()
+    assert candidate["bundle"]["bundle_id"] == str(bundle_id)
+    assert candidate["adapter"]["adapter_id"] == str(adapter_id)
+    storage.create_steward_candidate_atomically.assert_awaited_once()
+
+
+def _candidate_generation_steward():
+    from mas_core.worker_registry.steward import ExternalProvenance, ExternalWorkerSteward
+
+    return ExternalWorkerSteward(
+        worker_id=str(WORKER_ID),
+        provenance=ExternalProvenance(
+            canonical_source_repository="https://github.com/example/opencode",
+            exact_release="1.18.21",
+            transport_type="process",
+            security_scan_status="pending",
+        ),
+    )
+
+
+def _atomic_candidate_storage():
+    """In-memory stand-in honoring the atomic storage contract."""
+
+    stored: dict = {}
+
+    async def create_atomically(*, bundle, adapter, candidate):
+        key = (str(bundle["steward_id"]), bundle["semantic_version"])
+        existing = stored.get(key)
+        if existing is not None:
+            if (
+                existing["bundle"]["content_hash"] != bundle["content_hash"]
+                or existing["adapter"]["content_hash"] != adapter["content_hash"]
+            ):
+                raise ValueError(
+                    "skill bundle version "
+                    f"{bundle['semantic_version']} already exists with different immutable content"
+                )
+            return {**existing, "idempotent": True}
+        row = {
+            "bundle": dict(bundle),
+            "adapter": dict(adapter),
+            "candidate": {
+                "id": candidate["candidate_id"],
+                "skill_bundle_id": bundle["id"],
+                "adapter_id": adapter["id"],
+                "intake_status": candidate["intake_status"],
+                "evidence_json": {
+                    "candidate_record": candidate["candidate_json"]
+                },
+            },
+        }
+        stored[key] = row
+        return {**row, "idempotent": False}
+
+    storage = MagicMock()
+    storage.create_steward_candidate_atomically = AsyncMock(
+        side_effect=create_atomically
+    )
+    return storage, stored
+
+
+_CANDIDATE_BODY = {
+    "semantic_version": "1.0.0",
+    "adapter_version": "1.0.0",
+    "upstream_compatibility_range": "==1.18.21",
+    "implementation_ref": "opencode-adapter@candidate",
+}
+
+
+@pytest.mark.anyio
+async def test_duplicate_candidate_generation_is_idempotent_without_orphans(
+    client, monkeypatch
+) -> None:
+    """Repeating an identical generate returns the persisted candidate."""
+    from orchestrator_api import main
+
+    steward = _candidate_generation_steward()
+    storage, stored = _atomic_candidate_storage()
+    monkeypatch.setattr(main, "_storage", lambda: storage)
+    monkeypatch.setattr(main, "_steward_runtime", AsyncMock(return_value=steward))
+
+    first = await client.post(
+        f"/capabilities/workers/{WORKER_ID}/steward/candidates",
+        headers={"X-API-Key": "test-operator-key"},
+        json=dict(_CANDIDATE_BODY),
+    )
+    second = await client.post(
+        f"/capabilities/workers/{WORKER_ID}/steward/candidates",
+        headers={"X-API-Key": "test-operator-key"},
+        json=dict(_CANDIDATE_BODY),
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 200, second.text
+    assert second.json()["candidate_id"] == first.json()["candidate_id"]
+    assert len(stored) == 1
+    assert list(steward.candidates) == [UUID(first.json()["candidate_id"])]
+
+
+@pytest.mark.anyio
+async def test_conflicting_candidate_generation_is_clean_409_without_orphan(
+    client, monkeypatch
+) -> None:
+    """Same bundle version with different adapter content must not 500."""
+    from orchestrator_api import main
+
+    steward = _candidate_generation_steward()
+    storage, stored = _atomic_candidate_storage()
+    monkeypatch.setattr(main, "_storage", lambda: storage)
+    monkeypatch.setattr(main, "_steward_runtime", AsyncMock(return_value=steward))
+
+    first = await client.post(
+        f"/capabilities/workers/{WORKER_ID}/steward/candidates",
+        headers={"X-API-Key": "test-operator-key"},
+        json=dict(_CANDIDATE_BODY),
+    )
+    assert first.status_code == 201, first.text
+
+    conflict = await client.post(
+        f"/capabilities/workers/{WORKER_ID}/steward/candidates",
+        headers={"X-API-Key": "test-operator-key"},
+        json={**_CANDIDATE_BODY, "implementation_ref": "opencode-adapter@other"},
+    )
+
+    assert conflict.status_code == 409, conflict.text
+    detail = conflict.json()["detail"]
+    assert detail["code"] == "CANDIDATE_VERSION_CONFLICT"
+    assert detail["failures"]
+    assert "already exists with different immutable content" in detail["failures"][0]
+    assert len(stored) == 1
+    assert list(steward.candidates) == [UUID(first.json()["candidate_id"])]
+
+
+@pytest.mark.anyio
+async def test_failed_candidate_generation_leaves_no_cached_candidate(
+    client, monkeypatch
+) -> None:
+    """A persistence failure must deregister the pre-registered candidate."""
+    from orchestrator_api import main
+
+    steward = _candidate_generation_steward()
+    storage = MagicMock()
+    storage.create_steward_candidate_atomically = AsyncMock(
+        side_effect=RuntimeError("database unavailable")
+    )
+    monkeypatch.setattr(main, "_storage", lambda: storage)
+    monkeypatch.setattr(main, "_steward_runtime", AsyncMock(return_value=steward))
+
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        await client.post(
+            f"/capabilities/workers/{WORKER_ID}/steward/candidates",
+            headers={"X-API-Key": "test-operator-key"},
+            json=dict(_CANDIDATE_BODY),
+        )
+
+    assert steward.candidates == {}
 
 
 @pytest.mark.anyio

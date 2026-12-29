@@ -232,6 +232,21 @@ async def test_get_feasibility_found(client):
 
 
 @pytest.mark.anyio
+async def test_get_feasibility_stub_is_not_complete(client):
+    """A recovery stub is served but explicitly marked not-complete."""
+    doc = _fake_document("FEASIBILITY_REPORT")
+    doc["status"] = "STUB_PLACEHOLDER"
+    _patch_state(_make_storage(feasibility=doc))
+
+    resp = await client.get(f"/projects/{PROJECT_ID}/feasibility")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "STUB_PLACEHOLDER"
+    assert data["is_stub"] is True
+    assert data["is_complete"] is False
+
+
+@pytest.mark.anyio
 async def test_get_feasibility_not_found(client):
     """GET /projects/{id}/feasibility returns 404 when no feasibility report."""
     _patch_state(_make_storage(feasibility=None))

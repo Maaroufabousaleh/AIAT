@@ -236,6 +236,22 @@ def _storage_for(state):
     storage.list_skill_bundles = AsyncMock(return_value=[])
     storage.list_runtime_adapters = AsyncMock(return_value=[])
     storage.create_skill_bundle_candidate = AsyncMock()
+    storage.create_steward_candidate_atomically = AsyncMock(
+        side_effect=lambda **kwargs: {
+            "bundle": {"id": kwargs["bundle"]["id"], **kwargs["bundle"]},
+            "adapter": {"id": kwargs["adapter"]["id"], **kwargs["adapter"]},
+            "candidate": {
+                "id": kwargs["candidate"]["candidate_id"],
+                "skill_bundle_id": kwargs["bundle"]["id"],
+                "adapter_id": kwargs["adapter"]["id"],
+                "intake_status": kwargs["candidate"]["intake_status"],
+                "evidence_json": {
+                    "candidate_record": kwargs["candidate"]["candidate_json"]
+                },
+            },
+            "idempotent": False,
+        }
+    )
     storage.list_certification_runs = AsyncMock(return_value=[])
     storage.create_certification_run = AsyncMock()
     storage.create_approval_record = AsyncMock(return_value={"id": uuid4()})
@@ -302,17 +318,15 @@ async def test_candidate_generation_persists_matching_bundle_and_adapter_ids(
 
     assert response.status_code == 201, response.text
     response_candidate = response.json()
-    persisted_candidate = storage.create_skill_bundle_candidate.await_args.kwargs
-    bundle_id = storage.create_skill_bundle.await_args.kwargs["bundle_id"]
-    adapter_id = storage.create_runtime_adapter.await_args.kwargs["adapter_id"]
+    persisted = storage.create_steward_candidate_atomically.await_args.kwargs
+    bundle_id = persisted["bundle"]["id"]
+    adapter_id = persisted["adapter"]["id"]
     assert response_candidate["bundle"]["bundle_id"] == str(bundle_id)
     assert response_candidate["adapter"]["adapter_id"] == str(adapter_id)
-    assert persisted_candidate["skill_bundle_id"] == bundle_id
-    assert persisted_candidate["adapter_id"] == adapter_id
-    assert persisted_candidate["candidate_json"]["bundle"]["bundle_id"] == str(
+    assert persisted["candidate"]["candidate_json"]["bundle"]["bundle_id"] == str(
         bundle_id
     )
-    assert persisted_candidate["candidate_json"]["adapter"]["adapter_id"] == str(
+    assert persisted["candidate"]["candidate_json"]["adapter"]["adapter_id"] == str(
         adapter_id
     )
 

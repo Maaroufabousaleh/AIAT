@@ -1824,6 +1824,9 @@ class CreateDocumentRequest(BaseModel):
     blob_bucket: str | None = None
     blob_key: str | None = None
     blob_sha256: str | None = None
+    # Only recovery placeholders pass this (STUB_PLACEHOLDER); validated
+    # against DOCUMENT_STATUSES in the create endpoint. Default stays DRAFT.
+    status: str | None = None
 
 
 class DocumentStatusRequest(BaseModel):
@@ -6330,6 +6333,7 @@ async def _execute_project_transition(
                     candidate is not None
                     and str(candidate.get("project_id")) == str(project_id)
                     and candidate.get("doc_type") == "FEASIBILITY_REPORT"
+                    and not _is_stub_document(candidate)
                 ):
                     document = candidate
             if document is None:
@@ -6340,6 +6344,15 @@ async def _execute_project_transition(
                 document = await storage.create_document(
                     project_id=project_id,
                     doc_type="FEASIBILITY_REPORT",
+                    created_by=actor_id,
+                )
+            elif _is_stub_document(document):
+                # A recovery stub is a placeholder, never a completed
+                # assessment: do not approve the stub row in place. Supersede
+                # it with a fresh revision (the aggregate transition above is
+                # the real completion event) and approve that revision.
+                document = await storage.create_document_revision(
+                    UUID(str(document["id"])),
                     created_by=actor_id,
                 )
             if document is not None and document.get("status") != "APPROVED":
@@ -6754,7 +6767,18 @@ DOCUMENT_STATUSES = {
     "NEEDS_REVISION",
     "SUPERSEDED",
     "ARCHIVED",
+    # Deterministic-recovery placeholder for a feasibility report whose LLM
+    # aggregate never ran. Never a completed assessment; the aggregate
+    # backstop must not approve a stub row in place.
+    "STUB_PLACEHOLDER",
 }
+
+
+def _is_stub_document(document: dict[str, Any] | None) -> bool:
+    return bool(
+        document
+        and str(document.get("status") or "").upper() == "STUB_PLACEHOLDER"
+    )
 
 
 @app.post("/projects/{project_id}/documents", status_code=201)
@@ -6766,6 +6790,12 @@ async def create_project_document(
     storage = _storage()
     if await storage.get_project(project_id) is None:
         raise HTTPException(404, f"Project {project_id} not found")
+    create_kwargs: dict[str, Any] = {}
+    if req.status is not None:
+        status = req.status.upper()
+        if status not in DOCUMENT_STATUSES:
+            raise HTTPException(400, f"Unsupported document status: {req.status}")
+        create_kwargs["status"] = status
     document = await storage.create_document(
         project_id=project_id,
         doc_type=req.doc_type,
@@ -6773,6 +6803,7 @@ async def create_project_document(
         blob_bucket=req.blob_bucket,
         blob_key=req.blob_key,
         blob_sha256=req.blob_sha256,
+        **create_kwargs,
     )
     return _serialize(document)
 
@@ -7176,7 +7207,13 @@ async def get_feasibility(project_id: UUID) -> dict[str, Any]:
     doc = await storage.get_latest_document(project_id, "FEASIBILITY_REPORT")
     if doc is None:
         raise HTTPException(404, "No feasibility report found for this project")
-    return _serialize(doc)
+    payload = _serialize(doc)
+    # A deterministic-recovery stub exists so the path is not a permanent
+    # 404, but it is NOT a completed feasibility assessment: only an
+    # APPROVED document (aggregate/backstop path) reports complete.
+    payload["is_stub"] = _is_stub_document(doc)
+    payload["is_complete"] = str(doc.get("status") or "").upper() == "APPROVED"
+    return payload
 
 
 @app.get("/projects/{project_id}/sprints")
@@ -12280,47 +12317,110 @@ async def generate_steward_candidate(
         diff=req.diff,
         migration_notes=req.migration_notes,
     )
-    bundle_row = await storage.create_skill_bundle(
-        worker_id=worker_id,
-        steward_id=steward.steward_id,
-        semantic_version=candidate.bundle.semantic_version,
-        format_version="1.0",
-        upstream_compatibility_range=candidate.bundle.upstream_compatibility_range,
-        provenance=candidate.bundle.source_provenance.model_dump(mode="json"),
-        bundle=candidate.bundle.model_dump(mode="json"),
-        content_hash=candidate.bundle.content_hash,
-        bundle_id=candidate.bundle.bundle_id,
-    )
-    # Candidate model IDs are the immutable identities stored inside its JSON
-    # snapshots. Keep those aligned with the canonical row IDs before saving
-    # candidate_record, so later source-bound governance checks can compare the
-    # embedded candidate with the persisted bundle and adapter rows.
+    try:
+        persisted = await storage.create_steward_candidate_atomically(
+            bundle={
+                "id": candidate.bundle.bundle_id,
+                "worker_id": worker_id,
+                "steward_id": steward.steward_id,
+                "semantic_version": candidate.bundle.semantic_version,
+                "format_version": "1.0",
+                "upstream_compatibility_range": candidate.bundle.upstream_compatibility_range,
+                "provenance_json": candidate.bundle.source_provenance.model_dump(mode="json"),
+                "bundle_json": candidate.bundle.model_dump(mode="json"),
+                "content_hash": candidate.bundle.content_hash,
+                "status": "DRAFT",
+            },
+            adapter={
+                "id": candidate.adapter.adapter_id,
+                "worker_id": worker_id,
+                "version": candidate.adapter.version,
+                "adapter_type": "external_worker",
+                "transport_type": candidate.adapter.transport_type,
+                "runtime_api_version": None,
+                "implementation_ref": candidate.adapter.implementation_ref,
+                "content_hash": candidate.adapter.content_hash,
+                "capabilities_json": {},
+                "conformance_status": "pending",
+                "conformance_json": None,
+                "status": "candidate",
+            },
+            candidate={
+                "candidate_id": candidate.candidate_id,
+                "skill_bundle_id": candidate.bundle.bundle_id,
+                "adapter_id": candidate.adapter.adapter_id,
+                "worker_id": worker_id,
+                "intake_status": candidate.intake_status.value,
+                "diff": candidate.diff,
+                "evidence": candidate.evidence,
+                # Candidate model IDs are the immutable identities stored
+                # inside its JSON snapshots. Storage aligns the embedded
+                # bundle/adapter IDs with the canonical (possibly reused)
+                # row IDs before writing candidate_record, so later
+                # source-bound governance checks can compare the embedded
+                # candidate with the persisted bundle and adapter rows.
+                "candidate_json": candidate.model_dump(mode="json"),
+            },
+        )
+    except (ValueError, sa.exc.IntegrityError) as exc:
+        # generate_candidate registered the candidate in the steward cache
+        # before persistence; a failed write must not leave it behind as a
+        # DISCOVERED orphan that later reads present as a real candidate.
+        steward.candidates.pop(candidate.candidate_id, None)
+        raise HTTPException(
+            409,
+            {
+                "code": "CANDIDATE_VERSION_CONFLICT",
+                "message": str(exc),
+                "failures": [str(exc)],
+            },
+        ) from exc
+    except Exception:
+        steward.candidates.pop(candidate.candidate_id, None)
+        raise
+    bundle_row = persisted["bundle"]
+    adapter_row = persisted["adapter"]
+    if persisted.get("idempotent"):
+        # This exact bundle version was already generated: return the
+        # persisted candidate instead of the just-registered duplicate.
+        steward.candidates.pop(candidate.candidate_id, None)
+        candidate_row = persisted.get("candidate") or {}
+        raw_candidate = (candidate_row.get("evidence_json") or {}).get(
+            "candidate_record"
+        )
+        existing = None
+        if isinstance(raw_candidate, dict):
+            try:
+                from mas_core.worker_registry.steward import (
+                    CandidateIntakeStatus,
+                    CandidateRecord,
+                )
+
+                existing = CandidateRecord.model_validate(raw_candidate)
+                existing.intake_status = CandidateIntakeStatus(
+                    str(candidate_row.get("intake_status") or existing.intake_status)
+                )
+            except ValueError:
+                existing = None
+        if existing is None:
+            existing = candidate.model_copy(
+                update={
+                    "candidate_id": UUID(str(candidate_row["id"])),
+                    "bundle": candidate.bundle.model_copy(
+                        update={"bundle_id": UUID(str(bundle_row["id"]))}
+                    ),
+                    "adapter": candidate.adapter.model_copy(
+                        update={"adapter_id": UUID(str(adapter_row["id"]))}
+                    ),
+                }
+            )
+        steward.candidates[existing.candidate_id] = existing
+        return JSONResponse(status_code=200, content=_candidate_response(existing))
     candidate.bundle = candidate.bundle.model_copy(
         update={"bundle_id": UUID(str(bundle_row["id"]))}
     )
-    adapter_row = await storage.create_runtime_adapter(
-        worker_id=worker_id,
-        version=candidate.adapter.version,
-        adapter_type="external_worker",
-        transport_type=candidate.adapter.transport_type,
-        implementation_ref=candidate.adapter.implementation_ref,
-        content_hash=candidate.adapter.content_hash,
-        conformance_status="pending",
-        status="candidate",
-        adapter_id=candidate.adapter.adapter_id,
-    )
     candidate.adapter = candidate.adapter.model_copy(
         update={"adapter_id": UUID(str(adapter_row["id"]))}
-    )
-    await storage.create_skill_bundle_candidate(
-        candidate_id=candidate.candidate_id,
-        skill_bundle_id=bundle_row["id"],
-        worker_id=worker_id,
-        adapter_id=adapter_row["id"],
-        intake_status=candidate.intake_status.value,
-        diff=candidate.diff,
-        evidence=candidate.evidence,
-        candidate_json=candidate.model_dump(mode="json"),
     )
     return _candidate_response(candidate)
 

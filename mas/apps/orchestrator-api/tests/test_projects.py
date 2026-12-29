@@ -932,10 +932,28 @@ def _feasibility_storage(project, docs):
         if document is not None:
             document["status"] = status
 
+    async def create_document_revision(document_id, *, created_by, **kwargs):
+        source = await get_document(document_id)
+        assert source is not None
+        source["status"] = "SUPERSEDED"
+        revision = {
+            "id": uuid4(),
+            "project_id": source["project_id"],
+            "doc_type": source["doc_type"],
+            "status": "DRAFT",
+            "version": int(source.get("version") or 1) + 1,
+            "created_by": created_by,
+        }
+        docs.append(revision)
+        return revision
+
     storage.get_latest_document = AsyncMock(side_effect=get_latest_document)
     storage.create_document = AsyncMock(side_effect=create_document)
     storage.get_document = AsyncMock(side_effect=get_document)
     storage.update_document_status = AsyncMock(side_effect=update_document_status)
+    storage.create_document_revision = AsyncMock(
+        side_effect=create_document_revision
+    )
     return storage
 
 
@@ -1003,6 +1021,46 @@ async def test_feasibility_backstop_marks_supplied_document_approved_without_dup
     assert len(docs) == 1
     assert docs[0]["status"] == "APPROVED"
     storage.create_document.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_feasibility_backstop_never_approves_stub_row_in_place(client):
+    """A recovery stub must not be marked APPROVED by the aggregate backstop."""
+    stub_id = uuid4()
+    docs = [
+        {
+            "id": stub_id,
+            "project_id": PROJECT_ID,
+            "doc_type": "FEASIBILITY_REPORT",
+            "status": "STUB_PLACEHOLDER",
+            "version": 1,
+            "created_by": "exec_ceo",
+        }
+    ]
+    storage = _feasibility_storage(_fake_project("FEASIBILITY_CHECK"), docs)
+    _patch_state(storage, _feasibility_transition_controller())
+
+    response = await client.post(
+        f"/projects/{PROJECT_ID}/transition",
+        json={
+            "event": "all_reviews_in",
+            "actor_id": "ignored-body-actor",
+            "context": {"document_id": str(stub_id), "aggregate_verdict": "APPROVED"},
+        },
+        headers=OPERATOR_HEADERS,
+    )
+
+    assert response.status_code == 200
+    stub = docs[0]
+    assert stub["status"] == "SUPERSEDED"  # never APPROVED in place
+    assert len(docs) == 2
+    assert docs[1]["status"] == "APPROVED"
+    assert docs[1]["version"] == 2
+
+    feasibility = await client.get(f"/projects/{PROJECT_ID}/feasibility")
+    assert feasibility.status_code == 200
+    assert feasibility.json()["is_stub"] is False
+    assert feasibility.json()["is_complete"] is True
 
 
 @pytest.mark.anyio

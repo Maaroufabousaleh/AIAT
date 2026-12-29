@@ -59,6 +59,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Sentinel distinguishing "leave this capability field unchanged" from an
+# explicit manifest-declared None/empty value during re-seed reconciliation.
+_CAPABILITY_FIELD_UNSET: Any = object()
+
 _AGENT_PROFILE_NUMERIC_MIN = Decimal("-9.9999")
 _AGENT_PROFILE_NUMERIC_MAX = Decimal("9.9999")
 
@@ -1592,8 +1596,9 @@ class AgentStorage:
         blob_key: str | None = None,
         blob_sha256: str | None = None,
         document_id: UUID | None = None,
+        status: str = "DRAFT",
     ) -> dict[str, Any]:
-        """Create a new document row (DRAFT state)."""
+        """Create a new document row (DRAFT unless ``status`` overrides)."""
         did = document_id or uuid4()
         now = datetime.now(tz=UTC)
         values = {
@@ -1602,7 +1607,7 @@ class AgentStorage:
             "lineage_id": did,
             "doc_type": doc_type,
             "version": 1,
-            "status": "DRAFT",
+            "status": status,
             "blob_bucket": blob_bucket,
             "blob_key": blob_key,
             "blob_sha256": blob_sha256,
@@ -8087,23 +8092,50 @@ class AgentStorage:
         self,
         capability_id: UUID,
         *,
-        required_tools: list[str] | None = None,
+        version: Any = _CAPABILITY_FIELD_UNSET,
+        description: Any = _CAPABILITY_FIELD_UNSET,
+        input_schema: Any = _CAPABILITY_FIELD_UNSET,
+        output_schema: Any = _CAPABILITY_FIELD_UNSET,
+        risk_level: Any = _CAPABILITY_FIELD_UNSET,
+        cost_model: Any = _CAPABILITY_FIELD_UNSET,
+        required_tools: Any = _CAPABILITY_FIELD_UNSET,
+        required_role: Any = _CAPABILITY_FIELD_UNSET,
     ) -> dict[str, Any] | None:
-        """Update mutable fields of a capability row, preserving its ID.
+        """Update manifest-declared fields of a capability row, preserving its ID.
 
         The capabilities table has no ``updated_at`` column and ``version``
         is the manifest-declared capability version, not a row revision, so
         reconciliation updates the declared fields in place without
-        fabricating a version bump.  ``required_tools=None`` leaves the
-        tools unchanged; an explicit empty list clears them.
+        fabricating a version bump.  Fields left at the unset sentinel are
+        unchanged; an explicit ``None``/empty value clears the field, which
+        is how a manifest that drops a declaration reconciles the row.
+        Identity fields (``id``/``name``) and ``created_at`` are never
+        rewritten here.
         """
-        if required_tools is None:
+        values: dict[str, Any] = {}
+        field_values = {
+            "version": version,
+            "description": description,
+            "input_schema": input_schema,
+            "output_schema": output_schema,
+            "risk_level": risk_level,
+            "cost_model": cost_model,
+            "required_tools": required_tools,
+            "required_role": required_role,
+        }
+        for field, field_value in field_values.items():
+            if field_value is _CAPABILITY_FIELD_UNSET:
+                continue
+            if field == "required_tools" and field_value is not None:
+                field_value = list(field_value)
+            values[field] = field_value
+        if not values:
             return await self.get_capability(capability_id)
         async with self.engine.begin() as conn:
             result = await conn.execute(
                 t.capabilities.update()
                 .where(t.capabilities.c.id == capability_id)
-                .values(required_tools=list(required_tools))
+                .values(**values)
             )
             if result.rowcount == 0:
                 return None
@@ -10469,6 +10501,181 @@ class AgentStorage:
         async with self.engine.begin() as conn:
             await conn.execute(t.skill_bundle_candidates.insert().values(**values))
         return values
+
+    async def create_steward_candidate_atomically(
+        self,
+        *,
+        bundle: Mapping[str, Any],
+        adapter: Mapping[str, Any],
+        candidate: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Persist one generated steward candidate in a single transaction.
+
+        The bundle, runtime adapter, and candidate rows commit together or
+        not at all, so a uniqueness failure on any later row cannot leave a
+        committed bundle/adapter without its candidate (or vice versa).
+        Version identities are immutable: an existing bundle/adapter row for
+        the same version is reused only when its content hash matches the
+        prepared row, and an already-persisted candidate for that bundle is
+        returned idempotently instead of inserting a second candidate.
+        The steward row is locked first so concurrent generations for the
+        same worker serialize on the check-then-insert sequence.
+        """
+        bundle_values = dict(bundle)
+        adapter_values = dict(adapter)
+        evidence_json = dict(candidate.get("evidence") or {})
+        candidate_json = candidate.get("candidate_json")
+        if candidate_json is not None:
+            evidence_json["candidate_record"] = candidate_json
+        for attempt in range(2):
+            try:
+                async with self.engine.begin() as conn:
+                    steward_row = (
+                        await conn.execute(
+                            t.steward_agents.select()
+                            .where(t.steward_agents.c.id == bundle_values["steward_id"])
+                            .with_for_update()
+                        )
+                    ).mappings().first()
+                    if steward_row is None:
+                        raise ValueError("steward not found for candidate generation")
+                    existing_bundle = (
+                        await conn.execute(
+                            t.skill_bundles.select()
+                            .where(
+                                sa.and_(
+                                    t.skill_bundles.c.steward_id == bundle_values["steward_id"],
+                                    t.skill_bundles.c.semantic_version == bundle_values["semantic_version"],
+                                )
+                            )
+                            .with_for_update()
+                        )
+                    ).mappings().first()
+                    bundle_row: dict[str, Any] | None = None
+                    if existing_bundle is not None:
+                        if (
+                            str(existing_bundle.get("worker_id")) != str(bundle_values["worker_id"])
+                            or existing_bundle.get("content_hash") != bundle_values["content_hash"]
+                        ):
+                            raise ValueError(
+                                "skill bundle version "
+                                f"{bundle_values['semantic_version']} already exists with different immutable content"
+                            )
+                        bundle_row = dict(existing_bundle)
+                        existing_candidate = (
+                            await conn.execute(
+                                t.skill_bundle_candidates.select()
+                                .where(
+                                    sa.and_(
+                                        t.skill_bundle_candidates.c.skill_bundle_id == bundle_row["id"],
+                                        t.skill_bundle_candidates.c.worker_id == bundle_values["worker_id"],
+                                    )
+                                )
+                                .with_for_update()
+                            )
+                        ).mappings().first()
+                        if existing_candidate is not None:
+                            existing_adapter = None
+                            if existing_candidate.get("adapter_id") is not None:
+                                adapter_mapping = (
+                                    await conn.execute(
+                                        t.runtime_adapters.select()
+                                        .where(t.runtime_adapters.c.id == existing_candidate["adapter_id"])
+                                        .with_for_update()
+                                    )
+                                ).mappings().first()
+                                existing_adapter = dict(adapter_mapping) if adapter_mapping else None
+                            if (
+                                existing_adapter is None
+                                or existing_adapter.get("version") != adapter_values["version"]
+                                or existing_adapter.get("content_hash") != adapter_values["content_hash"]
+                                or existing_adapter.get("transport_type") != adapter_values["transport_type"]
+                            ):
+                                raise ValueError(
+                                    "existing candidate for skill bundle version "
+                                    f"{bundle_values['semantic_version']} was generated with a different adapter"
+                                )
+                            return {
+                                "bundle": bundle_row,
+                                "adapter": existing_adapter,
+                                "candidate": dict(existing_candidate),
+                                "idempotent": True,
+                            }
+                    existing_adapter_row = (
+                        await conn.execute(
+                            t.runtime_adapters.select()
+                            .where(
+                                sa.and_(
+                                    t.runtime_adapters.c.worker_id == adapter_values["worker_id"],
+                                    t.runtime_adapters.c.version == adapter_values["version"],
+                                )
+                            )
+                            .with_for_update()
+                        )
+                    ).mappings().first()
+                    adapter_row: dict[str, Any] | None = None
+                    if existing_adapter_row is not None:
+                        if (
+                            existing_adapter_row.get("content_hash") != adapter_values["content_hash"]
+                            or existing_adapter_row.get("transport_type") != adapter_values["transport_type"]
+                            or existing_adapter_row.get("implementation_ref") != adapter_values.get("implementation_ref")
+                        ):
+                            raise ValueError(
+                                "runtime adapter version "
+                                f"{adapter_values['version']} already exists with different immutable content"
+                            )
+                        adapter_row = dict(existing_adapter_row)
+                    if bundle_row is None:
+                        await conn.execute(t.skill_bundles.insert().values(**bundle_values))
+                        bundle_row = dict(bundle_values)
+                    if adapter_row is None:
+                        await conn.execute(t.runtime_adapters.insert().values(**adapter_values))
+                        adapter_row = dict(adapter_values)
+                    aligned_evidence = dict(evidence_json)
+                    aligned_record = aligned_evidence.get("candidate_record")
+                    if isinstance(aligned_record, Mapping):
+                        aligned_record = dict(aligned_record)
+                        embedded_bundle = aligned_record.get("bundle")
+                        if isinstance(embedded_bundle, Mapping):
+                            aligned_record["bundle"] = {
+                                **dict(embedded_bundle),
+                                "bundle_id": str(bundle_row["id"]),
+                            }
+                        embedded_adapter = aligned_record.get("adapter")
+                        if isinstance(embedded_adapter, Mapping):
+                            aligned_record["adapter"] = {
+                                **dict(embedded_adapter),
+                                "adapter_id": str(adapter_row["id"]),
+                            }
+                        aligned_evidence["candidate_record"] = aligned_record
+                    candidate_values = {
+                        "id": candidate["candidate_id"],
+                        "skill_bundle_id": bundle_row["id"],
+                        "adapter_id": adapter_row["id"],
+                        "worker_id": candidate["worker_id"],
+                        "intake_status": candidate["intake_status"],
+                        "diff_json": candidate.get("diff") or {},
+                        "evidence_json": aligned_evidence,
+                        "certification_run_id": candidate.get("certification_run_id"),
+                        "approval_record_id": candidate.get("approval_record_id"),
+                    }
+                    await conn.execute(
+                        t.skill_bundle_candidates.insert().values(**candidate_values)
+                    )
+                    return {
+                        "bundle": bundle_row,
+                        "adapter": adapter_row,
+                        "candidate": candidate_values,
+                        "idempotent": False,
+                    }
+            except sa.exc.IntegrityError:
+                # A writer outside the steward lock (e.g. update monitoring)
+                # won the version race; the transaction rolled back in full.
+                # One retry re-reads the winner and either reuses it
+                # idempotently or surfaces the immutable-content conflict.
+                if attempt == 1:
+                    raise
+        raise AssertionError("unreachable candidate generation retry state")  # pragma: no cover
 
     async def get_skill_bundle_candidate(self, candidate_id: UUID) -> dict[str, Any] | None:
         return await self._get_table_row(t.skill_bundle_candidates, t.skill_bundle_candidates.c.id, candidate_id)

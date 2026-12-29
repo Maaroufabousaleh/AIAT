@@ -55,6 +55,10 @@ def test_external_default_workers_cover_steward_candidate_matrix_and_rollback_co
     assert report["schema_version"] == "aiat.worker-steward-contract-check.v1"
     assert report["status"] == "pass"
     assert report["external_worker_count"] == 2
+    # Exact shipped external set: coding_worker/tester (anomalyco/opencode).
+    # research_worker (canonical AIAT repo, builtin) is first-party and
+    # aiat_deterministic_file_worker is the integration candidate below.
+    assert {row["worker_id"] for row in report["rows"]} == {"coding_worker", "tester"}
     assert report["integration_candidate_count"] == 1
     assert report["integration_candidates"] == [
         {

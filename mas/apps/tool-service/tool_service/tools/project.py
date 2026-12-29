@@ -659,15 +659,20 @@ class DocumentCreateDraftTool(BaseTool):
             )
             return {"status": "revised", "document": revised, "blob": blob_ref}
 
+        create_body: dict[str, Any] = {
+            "doc_type": doc_type,
+            "created_by": kwargs.get("created_by") or kwargs.get("actor_id") or "agent",
+            "blob_bucket": blob_ref["bucket"] if blob_ref else None,
+            "blob_key": blob_ref["key"] if blob_ref else None,
+            "blob_sha256": blob_ref["sha256"] if blob_ref else None,
+        }
+        # Recovery placeholders pass status="STUB_PLACEHOLDER" so the stub is
+        # distinguishable from a real DRAFT in every list/API/UI surface.
+        if kwargs.get("status"):
+            create_body["status"] = str(kwargs["status"]).upper()
         document = await orch_post(
             f"/projects/{project_id}/documents",
-            {
-                "doc_type": doc_type,
-                "created_by": kwargs.get("created_by") or kwargs.get("actor_id") or "agent",
-                "blob_bucket": blob_ref["bucket"] if blob_ref else None,
-                "blob_key": blob_ref["key"] if blob_ref else None,
-                "blob_sha256": blob_ref["sha256"] if blob_ref else None,
-            },
+            create_body,
         )
         return {"status": "created", "document": document, "blob": blob_ref}
 

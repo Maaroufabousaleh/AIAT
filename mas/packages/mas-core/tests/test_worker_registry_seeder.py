@@ -69,7 +69,7 @@ class _CapabilityStorage:
     def __init__(self) -> None:
         self.worker_id = uuid4()
         self.capabilities: dict[str, dict[str, object]] = {}
-        self.update_calls: list[tuple[object, list[str]]] = []
+        self.update_calls: list[tuple[object, dict[str, object]]] = []
         self.register_kwargs: dict[str, object] | None = None
 
     async def get_worker_by_name(self, name: str):
@@ -84,11 +84,15 @@ class _CapabilityStorage:
         self.capabilities[str(kwargs["name"])] = row
         return dict(row)
 
-    async def update_capability(self, capability_id, *, required_tools=None):
-        self.update_calls.append((capability_id, list(required_tools or [])))
+    async def update_capability(self, capability_id, **kwargs):
+        recorded = {
+            field: list(value) if field == "required_tools" and value is not None else value
+            for field, value in kwargs.items()
+        }
+        self.update_calls.append((capability_id, recorded))
         for row in self.capabilities.values():
             if row["id"] == capability_id:
-                row["required_tools"] = list(required_tools or [])
+                row.update(recorded)
                 return dict(row)
         return None
 
@@ -139,7 +143,7 @@ async def test_reseed_reconciles_required_tools_on_existing_capability(tmp_path)
 
     assert storage.capabilities["qa.code_implement"]["id"] == capability_id
     assert storage.capabilities["qa.code_implement"]["required_tools"] == extended_tools
-    assert storage.update_calls == [(capability_id, extended_tools)]
+    assert storage.update_calls == [(capability_id, {"required_tools": extended_tools})]
     assert storage.register_kwargs is not None
     assert storage.register_kwargs["capability_ids"] == [capability_id]
     declared_tools = {
@@ -153,7 +157,143 @@ async def test_reseed_reconciles_required_tools_on_existing_capability(tmp_path)
 
     # Idempotent: an unchanged re-seed performs no further write.
     await seed_workers_from_directory(storage, workers_dir=tmp_path)
-    assert storage.update_calls == [(capability_id, extended_tools)]
+    assert storage.update_calls == [(capability_id, {"required_tools": extended_tools})]
+
+
+def _capability_manifest_fields(capability_block: str) -> str:
+    return f"""
+metadata:
+  id: governed-worker
+  name: Governed Worker
+  version: "1.0.0"
+  source_repo: local
+runtime:
+  transport: process
+integration:
+  isolation_mode: native
+model_mode: none
+sandbox:
+  profile: standard
+capabilities:
+  - name: qa.code_implement
+{capability_block}
+""".lstrip()
+
+
+@pytest.mark.anyio
+async def test_reseed_reconciles_declared_capability_fields_on_existing_row(tmp_path) -> None:
+    manifest_path = tmp_path / "governed-worker.yaml"
+    storage = _CapabilityStorage()
+
+    manifest_path.write_text(
+        _capability_manifest_fields(
+            """    version: "1.0"
+    description: First declaration.
+    risk_level: low
+    input_schema: {type: object, properties: {path: {type: string}}}
+    required_role: worker
+    required_tools: [file_read]"""
+        ),
+        encoding="utf-8",
+    )
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+    capability_id = storage.capabilities["qa.code_implement"]["id"]
+    assert storage.update_calls == []
+
+    # Every manifest-declared catalog field changes: re-seeding must update
+    # the persisted row in place (same ID, one write) rather than leaving
+    # the stale declaration behind, exactly as for required_tools.
+    manifest_path.write_text(
+        _capability_manifest_fields(
+            """    version: "2.0"
+    description: Second declaration.
+    risk_level: high
+    input_schema: {type: object, properties: {path: {type: string}, mode: {type: string}}}
+    output_schema: {type: object, properties: {ok: {type: boolean}}}
+    cost_model: {unit: invocation, amount: 3}
+    required_role: executive
+    required_tools: [file_read]"""
+        ),
+        encoding="utf-8",
+    )
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+
+    row = storage.capabilities["qa.code_implement"]
+    assert row["id"] == capability_id
+    assert row["version"] == "2.0"
+    assert row["description"] == "Second declaration."
+    assert row["risk_level"] == "high"
+    assert row["input_schema"] == {
+        "type": "object",
+        "properties": {"path": {"type": "string"}, "mode": {"type": "string"}},
+    }
+    assert row["output_schema"] == {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+    assert row["cost_model"] == {"unit": "invocation", "amount": 3}
+    assert row["required_role"] == "executive"
+    assert row["required_tools"] == ["file_read"]
+    assert storage.update_calls == [
+        (
+            capability_id,
+            {
+                "version": "2.0",
+                "description": "Second declaration.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}, "mode": {"type": "string"}},
+                },
+                "output_schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+                "risk_level": "high",
+                "cost_model": {"unit": "invocation", "amount": 3},
+                "required_role": "executive",
+            },
+        )
+    ]
+
+    # Idempotent: an unchanged re-seed performs no further write.
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+    assert len(storage.update_calls) == 1
+
+
+@pytest.mark.anyio
+async def test_reseed_clears_capability_fields_dropped_from_manifest(tmp_path) -> None:
+    manifest_path = tmp_path / "governed-worker.yaml"
+    storage = _CapabilityStorage()
+
+    manifest_path.write_text(
+        _capability_manifest_fields(
+            """    version: "2.0"
+    description: Declared.
+    risk_level: high
+    output_schema: {type: object}
+    cost_model: {unit: invocation}
+    required_role: executive
+    required_tools: [file_read]"""
+        ),
+        encoding="utf-8",
+    )
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+    capability_id = storage.capabilities["qa.code_implement"]["id"]
+
+    # Dropping the optional declarations reconciles the row back to the
+    # manifest-model defaults (the same values the create path would write).
+    manifest_path.write_text(
+        _capability_manifest_fields(
+            """    description: Declared.
+    required_tools: [file_read]"""
+        ),
+        encoding="utf-8",
+    )
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+
+    row = storage.capabilities["qa.code_implement"]
+    assert row["id"] == capability_id
+    assert row["version"] == "1.0"
+    assert row["risk_level"] == "low"
+    assert row["output_schema"] is None
+    assert row["cost_model"] is None
+    assert row["required_role"] is None
+    assert len(storage.update_calls) == 1
+    assert storage.update_calls[0][0] == capability_id
 
 
 @pytest.mark.anyio

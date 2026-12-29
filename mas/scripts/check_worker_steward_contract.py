@@ -22,6 +22,7 @@ import yaml
 from pydantic import ValidationError
 
 from mas_core.protocols.worker_manifest import WorkerManifest
+from mas_core.sandbox_policy import is_canonical_aiat_repository
 from mas_core.worker_registry.steward import (
     CandidateIntakeStatus,
     CompatibilityMatrix,
@@ -61,7 +62,11 @@ def _external_manifests(
         if source_repo not in {"", "local"}:
             if "integration_candidate" in manifest.metadata.tags:
                 candidates.append(manifest)
-            else:
+            elif not is_canonical_aiat_repository(source_repo):
+                # Canonical-AIAT first-party code (e.g. research_worker,
+                # recanonicalized in 0c1affde) is AIAT's own, not an
+                # externally sourced worker needing a steward lifecycle.
+                # Mirrors WorkerManifest.effective_execution_policy.
                 manifests.append(manifest)
     return manifests, candidates, errors
 

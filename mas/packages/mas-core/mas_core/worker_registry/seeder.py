@@ -348,6 +348,13 @@ async def _bootstrap_external_steward(
         await storage.update_worker_config(worker["id"], adapter_config=config)
 
 
+def _capability_field_matches(field: str, existing_value: Any, desired_value: Any) -> bool:
+    """Compare one catalog field; tool declarations are order-insensitive."""
+    if field == "required_tools":
+        return set(existing_value or []) == set(desired_value or [])
+    return existing_value == desired_value
+
+
 async def _upsert_capabilities(
     storage: AgentStorage,
     manifest: WorkerManifest,
@@ -358,17 +365,31 @@ async def _upsert_capabilities(
     for cap_def in manifest.capabilities:
         existing = await storage.get_capability_by_name(cap_def.name)
         if existing:
-            # Reconcile declared tools in place (same capability ID):
-            # capability snapshots are point-in-time copies, while
-            # activation provisioning and dispatch read the current
-            # catalog row, so an added tool must reach future activations
-            # without minting a new capability identity.
-            existing_tools = existing.get("required_tools") or []
-            if set(existing_tools) != set(cap_def.required_tools):
-                await storage.update_capability(
-                    existing["id"],
-                    required_tools=list(cap_def.required_tools),
-                )
+            # Reconcile every manifest-declared catalog field in place
+            # (same capability ID): steward capability snapshots are
+            # point-in-time WorkerCapabilities copies that never embed
+            # catalog-row fields, while activation provisioning, dispatch
+            # schema validation, and capability search read the current
+            # catalog row, so a changed declaration must reach future
+            # activations without minting a new capability identity.
+            # Identity (id/name) and created_at are deliberately excluded.
+            desired: dict[str, Any] = {
+                "version": cap_def.version,
+                "description": cap_def.description,
+                "input_schema": cap_def.input_schema,
+                "output_schema": cap_def.output_schema,
+                "risk_level": cap_def.risk_level,
+                "cost_model": cap_def.cost_model,
+                "required_tools": list(cap_def.required_tools),
+                "required_role": cap_def.required_role.value if cap_def.required_role else None,
+            }
+            changed = {
+                field: value
+                for field, value in desired.items()
+                if not _capability_field_matches(field, existing.get(field), value)
+            }
+            if changed:
+                await storage.update_capability(existing["id"], **changed)
             cap_ids.append(existing["id"])
         else:
             created = await storage.create_capability(

@@ -727,32 +727,34 @@ class ExecutiveAgent(AdminAgent):
                 "FEASIBILITY_REPORT",
             }:
                 # Mirror of the CEO recovery in csuite.py: create the
-                # FEASIBILITY_REPORT draft only when one is missing.  The
-                # orchestrator transition backstop marks it APPROVED on
-                # aggregate (document.submit has no feasibility mapping).
+                # FEASIBILITY_REPORT stub only when one is missing.  The
+                # stub is an explicitly marked placeholder (banner body +
+                # STUB_PLACEHOLDER status), NOT a feasibility assessment;
+                # the orchestrator transition backstop supersedes it with an
+                # approved revision on aggregate (document.submit has no
+                # feasibility mapping).
                 latest = await self.execute_tool(
                     "document.get_latest",
                     {"project_id": project_id, "doc_type": "FEASIBILITY_REPORT"},
                 )
                 if not (isinstance(latest, dict) and not latest.get("error") and latest.get("id")):
-                    verdict = (
-                        envelope.payload.get("verdict")
-                        or envelope.payload.get("aggregate_verdict")
-                        or "PENDING"
-                    )
                     await self.execute_tool(
                         "document.create_draft",
                         {
                             "project_id": project_id,
                             "doc_type": "FEASIBILITY_REPORT",
                             "title": (
-                                f"FEASIBILITY_REPORT — {status.get('name') or project_id}"
+                                f"[STUB] FEASIBILITY_REPORT — {status.get('name') or project_id}"
                             ),
                             "content": (
-                                f"# Feasibility Report — {status.get('name') or project_id}\n\n"
-                                f"Verdict: {verdict}\n"
+                                f"# STUB — Feasibility Report placeholder — {status.get('name') or project_id}\n\n"
+                                "> STUB: deterministic recovery placeholder — NOT a feasibility "
+                                "assessment. The LLM feasibility aggregate is pending/failed; "
+                                "do not treat this document as a completed feasibility report.\n\n"
+                                "Verdict: PENDING\n"
                             ),
                             "created_by": self.agent_id,
+                            "status": "STUB_PLACEHOLDER",
                         },
                     )
                 return
