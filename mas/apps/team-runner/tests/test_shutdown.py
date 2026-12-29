@@ -579,3 +579,53 @@ async def test_shutdown_message_sets_stop_event(runner_settings):
         await runtime._handle_shutdown_message(frame)
 
     assert runtime._stop_event.is_set()
+
+
+@pytest.mark.anyio
+async def test_stop_drains_subscription_before_closing_clients(runner_settings):
+    """stop() must cancel+await the subscription before closing tool/storage."""
+    import asyncio
+
+    from team_runner.main import TeamConfig, TeamRuntime
+
+    config = TeamConfig.model_validate(
+        {
+            "team_id": "test_team",
+            "admin": {
+                "agent_id": "admin-1",
+                "role": "admin",
+                "class": "AdminAgent",
+                "display_name": "Test Admin",
+            },
+        }
+    )
+    runtime = TeamRuntime(runner_settings, config)
+    events: list[str] = []
+
+    async def _subscription() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            events.append("subscription_drained")
+
+    async def _close_tool() -> None:
+        events.append("tool_closed")
+
+    async def _close_storage() -> None:
+        events.append("storage_closed")
+
+    runtime.tool_client = MagicMock()
+    runtime.tool_client.close = AsyncMock(side_effect=_close_tool)
+    storage = MagicMock()
+    storage.close = AsyncMock(side_effect=_close_storage)
+    runtime.storage = storage
+    runtime.router.stop = AsyncMock(side_effect=lambda: events.append("router_stopped"))
+
+    runtime._subscription_task = asyncio.create_task(_subscription())
+    await asyncio.sleep(0)  # let the subscription task start waiting
+
+    await runtime.stop()
+
+    assert runtime._subscription_task.done()
+    assert events.index("subscription_drained") < events.index("tool_closed")
+    assert events.index("subscription_drained") < events.index("storage_closed")

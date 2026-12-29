@@ -319,7 +319,12 @@ class RouterClient:
                     logger.debug("Unknown WS frame type %r, ignoring.", frame_type)
             finally:
                 if pending:
-                    await asyncio.gather(*pending, return_exceptions=True)
+                    # Shielded: cancelling the subscription task (shutdown)
+                    # must let in-flight handlers finish against still-open
+                    # tool/storage clients instead of aborting them.
+                    await asyncio.shield(
+                        asyncio.gather(*pending, return_exceptions=True)
+                    )
 
     @staticmethod
     def _ws_connect_headers_kwargs(websockets_module: Any, auth_header: str) -> dict[str, Any]:
