@@ -2138,11 +2138,25 @@ fixture directive tool sequence (`56591eed`) + gateway-safe names /
 with decision recovery (`fd75ad1e`); FAILED-instance retry CAS project
 restore (`445b137f`); exact `Retry` locators (`b410ea06`, spec-only).
 
-Pre-existing failures (verified identical at baseline `5354690d`, NOT
-caused by this wave): `test_first_party_candidate_governance_cas`
-(6 cases) in mas-core suite. Worktree-only api-contract count drift
-(phantom gitignored `logs/` route) remains a dirty-worktree artifact;
-clean-tree contract check holds.
+Pre-existing failure at wave start (verified identical at baseline
+`5354690d`, NOT caused by this wave): `test_first_party_candidate_governance_cas`
+(6 cases) — root-caused 2026-12-29 as a shipped product defect since
+`2c35b8a9` (`exact_release` bare-release vs `version_pin` composite
+mismatch made first-party certify/approve always return `None`);
+fixed in `d99dced3` (file 10/10 green) and deployed live (below).
+Worktree-only api-contract count drift (phantom gitignored `logs/`
+route) remains a dirty-worktree artifact; clean-tree contract check
+holds.
+
+Post-addendum follow-ups executed 2026-12-29: deploy `.env` keys
+persisted (`REDIS_INIT_PASSWORD` sourced from running redis,
+`AIAT_DEV_DASHBOARD_PORT=14000`; both files count=1 by name, backup
+`20261229012104-pre-envpersist`, dashboard proof-recreate published
+14000 from persisted env only, login 200); CAS fix deployed live
+`b410ea06` → `d99dced3` (backup `20261229012349-pre-d99dced3`, drill
+PASS, tags `rollback-pre-d99dced3`, mas-core consumers rebuilt,
+dashboard untouched, DB stays `0050`, prepare-only smoke `1442063b…`
+INIT, projects 26→27). Live now runs `d99dced3` code (27 projects).
 
 `NO-RELEASE` unchanged. Still open (cannot close from this host):
 native-Linux evidence, Kata `vm_isolated` proof, scanner sign-off
@@ -2151,4 +2165,4 @@ WS7 retire gate, bare-model corpus semantics. Operator data steps when
 activating workers live (cert-proven sequence): capability row +
 assignment ceilings (incl `file_write`/`blob.upload`) + registry
 re-provisioning; factory-deletion gate untouched (do not delete).
-Live now runs `b410ea06` code (26 projects).
+Live now runs `d99dced3` code (27 projects).
