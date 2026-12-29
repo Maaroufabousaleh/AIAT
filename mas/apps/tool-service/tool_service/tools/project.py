@@ -738,6 +738,7 @@ class DocumentReviseTool(BaseTool):
 
 class DocumentGetLatestTool(BaseTool):
     name = "document.get_latest"
+    side_effect = False
     group = ToolGroup.DOCUMENT
     description = "Retrieve the latest version of a document."
     allowed_roles = [

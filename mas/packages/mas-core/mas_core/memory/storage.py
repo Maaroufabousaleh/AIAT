@@ -13866,6 +13866,11 @@ class AgentStorage:
             assert run is not None
             from_state = str(run["state"])
             if terminal_state == "SUCCEEDED":
+                # Only mutating (or unclassified legacy) unresolved effects
+                # block commit.  An ambiguous read-only effect (e.g. a web
+                # fetch whose response was lost) is recorded evidence on the
+                # row; it cannot have mutated durable or external state, so
+                # it must not poison an otherwise successful run.
                 unresolved_effect = (
                     await conn.execute(
                         t.worker_tool_effects.select()
@@ -13875,6 +13880,10 @@ class AgentStorage:
                                 t.worker_tool_effects.c.run_id == run_id,
                                 t.worker_tool_effects.c.state.in_(
                                     ("IN_FLIGHT", "AMBIGUOUS")
+                                ),
+                                sa.or_(
+                                    t.worker_tool_effects.c.side_effect.is_(None),
+                                    t.worker_tool_effects.c.side_effect.is_(True),
                                 ),
                             )
                         )
@@ -14337,6 +14346,8 @@ class AgentStorage:
         request_sha256: str,
         claim_owner: str | None = None,
         attempt_count: int | None = None,
+        request_json: dict[str, Any] | None = None,
+        side_effect: bool | None = None,
     ) -> dict[str, Any]:
         """Reserve or recover one mediated tool effect for a worker run.
 
@@ -14355,6 +14366,8 @@ class AgentStorage:
             "tool_name": tool_name,
             "request_sha256": request_sha256,
             "state": "IN_FLIGHT",
+            "request_json": request_json,
+            "side_effect": side_effect,
         }
         async with self.engine.begin() as conn:
             # Serialize effect admission with claim recovery/reassignment.  A
@@ -14490,6 +14503,7 @@ class AgentStorage:
                 columns.tool_name,
                 columns.request_sha256,
                 columns.state,
+                columns.side_effect,
                 columns.response_json["success"].as_boolean().label("response_success"),
                 columns.created_at,
                 columns.updated_at,

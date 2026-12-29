@@ -23,7 +23,11 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mas_core.policy.privileged_ops import PRIVILEGED_ACTIONS
 from mas_core.protocols.enums import AgentRole
 from mas_core.protocols.tool import ToolRequest, ToolResponse
-from mas_core.worker_contract.models import WorkerToolRequest
+from mas_core.worker_contract.models import (
+    WorkerToolRequest,
+    tool_effect_request_ref,
+    tool_effect_side_effect,
+)
 from mas_core.worker_contract.openhands_bridge import (
     OpenHandsToolGrant,
     OpenHandsToolGrantError,
@@ -120,6 +124,8 @@ async def _execute_granted_tool(
             attempt_count=grant.attempt_count,
             worker_id=grant.worker_id,
             project_id=str(grant.project_id) if grant.project_id else None,
+            request_json=tool_effect_request_ref(tool_name, tool_arguments),
+            side_effect=tool_effect_side_effect(tool_name),
         )
     except Exception:
         return _error_response(

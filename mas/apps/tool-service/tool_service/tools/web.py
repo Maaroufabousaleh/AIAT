@@ -63,6 +63,7 @@ def _validate_public_url(url: str) -> None:
 
 class WebSearchTool(BaseTool):
     name = "web_search"
+    side_effect = False
     group = ToolGroup.KPI_UTILITY
     description = "Search the web via a search API and return top results."
     allowed_roles = [
@@ -121,6 +122,7 @@ class WebSearchTool(BaseTool):
 
 class WebFetchTool(BaseTool):
     name = "web_fetch"
+    side_effect = False
     group = ToolGroup.KPI_UTILITY
     description = "Fetch the contents of a URL and return text/HTML."
     allowed_roles = [

@@ -66,6 +66,7 @@ async def test_effect_evidence_read_is_bounded_and_omits_payload_columns() -> No
         "tool_name": "opencode.workspace_write",
         "request_sha256": "a" * 64,
         "state": "COMPLETED",
+        "side_effect": True,
         "response_success": True,
         "created_at": None,
         "updated_at": None,
@@ -96,6 +97,7 @@ async def test_effect_evidence_read_is_bounded_and_omits_payload_columns() -> No
         "tool_name",
         "request_sha256",
         "state",
+        "side_effect",
         "response_success",
         "created_at",
         "updated_at",
@@ -274,6 +276,7 @@ async def test_claimed_success_atomically_fails_with_unresolved_tool_effect(
     assert "FROM worker_tool_effects" in effect_lock_sql
     assert "FOR UPDATE" in effect_lock_sql
     assert "worker_tool_effects.state IN" in effect_lock_sql
+    assert "worker_tool_effects.side_effect IS NULL" in effect_lock_sql
     state_parameters = {
         state
         for value in statements[1].compile(dialect=postgresql.dialect()).params.values()
@@ -670,6 +673,7 @@ class _ClaimedToolRunStore(_EffectStore):
             return None
         if any(
             row["state"] in {"IN_FLIGHT", "AMBIGUOUS"}
+            and row.get("side_effect") is not False
             for row in self.rows.values()
             if row["run_id"] == values["run_id"]
         ):
@@ -796,6 +800,8 @@ async def test_unresolved_effect_blocks_normalized_success_and_persists_failed_e
     assert store.result_evidence["artifacts"][0]["uri"] == "result.txt"
     assert store.result_evidence["usage"]["prompt_tokens"] == 3
     assert effect["state"] == "AMBIGUOUS"
+    assert effect["side_effect"] is True
+    assert effect["request_json"]["tool_name"] == tool_request.tool_name
     assert dispatches == [tool_request.idempotency_key]
     assert len(delivered) == 1 and delivered[0].error.code == "TOOL_EFFECT_AMBIGUOUS"
     assert len(store.success_calls) == 1
@@ -858,6 +864,64 @@ async def test_resolved_tool_effect_allows_normalized_success_completion() -> No
     assert outcome.result is not None and outcome.result.success is True
     assert store.run["state"] == "SUCCEEDED"
     assert effect["state"] == "COMPLETED"
+    assert len(store.success_calls) == 1
+    assert not store.failure_calls
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_read_only_effect_does_not_block_success_and_records_request() -> None:
+    run_id = uuid4()
+    store = _ClaimedToolRunStore(run_id)
+    url = "https://example.test/evidence-page"
+    tool_request = WorkerToolRequest(
+        request_id=uuid4(),
+        run_id=run_id,
+        tool_name="web_fetch",
+        arguments={"url": url, "extract_text": True},
+        idempotency_key="ambiguous-web-fetch",
+    )
+
+    async def dispatcher(request: WorkerToolRequest) -> WorkerToolResponse:
+        raise TimeoutError("simulated response loss after fetch dispatch")
+
+    async def worker(request: WorkerRunRequest, runtime: NativeWorkerAdapter):
+        response = await runtime.request_tool(tool_request)
+        assert response.success is False
+        return WorkerResult(
+            run_id=request.run_id,
+            worker_id=request.worker_id,
+            success=True,
+            output={"done": True},
+        )
+
+    adapter = NativeWorkerAdapter(
+        worker,
+        worker_id="worker-1",
+        context=SimpleNamespace(tool_dispatcher=dispatcher),
+    )
+    request = WorkerRunRequest(
+        run_id=run_id,
+        idempotency_key="ambiguous-web-fetch-run",
+        worker_id="worker-1",
+        task_type="tool-effect-completion",
+        tool_grants=["web_fetch"],
+    )
+
+    outcome = await WorkerRunController(storage=store).execute(
+        request,
+        adapter,
+        worker_registry_id=store.run["worker_id"],
+    )
+    await adapter.close()
+
+    effect = store.rows[(run_id, tool_request.idempotency_key)]
+    assert outcome.state == "SUCCEEDED"
+    assert outcome.result is not None and outcome.result.success is True
+    assert store.run["state"] == "SUCCEEDED"
+    assert effect["state"] == "AMBIGUOUS"
+    assert effect["side_effect"] is False
+    assert effect["request_json"]["tool_name"] == "web_fetch"
+    assert effect["request_json"]["arguments"]["url"] == url
     assert len(store.success_calls) == 1
     assert not store.failure_calls
 
@@ -1146,6 +1210,18 @@ def test_worker_tool_effect_schema_and_migration_are_present() -> None:
         "response_json",
     ):
         assert f'"{field}"' in migration
+
+    follow_up = (
+        mas_root
+        / "migrations"
+        / "versions"
+        / "0050_worker_tool_effect_request_ref.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0050_worker_tool_effect_request_ref"' in follow_up
+    assert 'down_revision = "0049_worker_evidence_idempotency"' in follow_up
+    for field in ("request_json", "side_effect"):
+        assert f'"{field}"' in follow_up
+        assert f'"{field}"' in models
 
 
 @pytest.mark.asyncio

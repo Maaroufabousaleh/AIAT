@@ -357,6 +357,58 @@ class WorkerToolRequest(_ContractModel):
         return dict(self._execution_claim_fence)
 
 
+# Tools whose tool-service implementation declares ``side_effect = False``
+# (pure reads with no external or durable mutation).  The worker-effect
+# ledger persists this classification at reservation time so the terminal
+# commit path can fail closed only for mutating effects: an ambiguous
+# read-only effect is recorded evidence, not a poisoned run.  Keep this set
+# in step with the ``side_effect`` flags on the tool-service tools; unknown
+# tool names are always treated as mutating.
+READ_ONLY_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "document.get_latest",
+        "opencode.workspace_read",
+        "web_fetch",
+        "web_search",
+    }
+)
+
+
+def tool_effect_side_effect(tool_name: str) -> bool:
+    """Return whether a mediated tool effect can mutate external state."""
+
+    return tool_name not in READ_ONLY_TOOL_NAMES
+
+
+def tool_effect_request_ref(tool_name: str, arguments: Any) -> dict[str, Any]:
+    """Build the bounded, auditable request summary persisted at effect begin.
+
+    Scalar arguments (URLs, queries, identifiers) are kept, truncated, so an
+    ambiguous row still shows what was requested; nested payloads are dropped
+    rather than copied into the effect ledger.
+    """
+
+    def _scalar(value: Any) -> Any:
+        if isinstance(value, str):
+            return value[:512]
+        if isinstance(value, (bool, int, float)) or value is None:
+            return value
+        return None
+
+    summary: dict[str, Any] = {}
+    if isinstance(arguments, dict):
+        for key, value in list(arguments.items())[:32]:
+            if not isinstance(key, str):
+                continue
+            scalar = _scalar(value)
+            if scalar is not None or value is None:
+                summary[key] = scalar
+            elif isinstance(value, list):
+                items = [_scalar(item) for item in value[:20]]
+                summary[key] = [item for item in items if item is not None]
+    return {"tool_name": tool_name, "arguments": summary}
+
+
 class WorkerToolResponse(_ContractModel):
     request_id: UUID
     run_id: UUID

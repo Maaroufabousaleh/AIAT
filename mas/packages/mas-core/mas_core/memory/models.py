@@ -1683,6 +1683,11 @@ worker_tool_effects = sa.Table(
     sa.Column("tool_name", sa.Text(), nullable=False),
     sa.Column("request_sha256", sa.String(64), nullable=False),
     sa.Column("state", sa.Text(), nullable=False, server_default="IN_FLIGHT"),
+    # Bounded request summary and mutating classification captured at begin,
+    # so an ambiguous row stays auditable and the settle path can fail closed
+    # only for mutating effects.  NULL side_effect (legacy rows) is mutating.
+    sa.Column("request_json", JSONB()),
+    sa.Column("side_effect", sa.Boolean(), server_default=sa.text("true")),
     sa.Column("response_json", JSONB()),
     sa.Column("created_at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False),
     sa.Column("updated_at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False),

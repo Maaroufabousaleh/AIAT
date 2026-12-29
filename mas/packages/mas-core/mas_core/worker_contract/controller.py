@@ -43,6 +43,8 @@ from .models import (
     WorkerRuntimeStatus,
     WorkerToolResponse,
     WorkerUsage,
+    tool_effect_request_ref,
+    tool_effect_side_effect,
 )
 from .protocol import ProtocolNegotiationError, negotiate_protocol
 
@@ -141,6 +143,10 @@ class WorkerRunController:
                 request_sha256=request_sha256,
                 claim_owner=claim_owner,
                 attempt_count=attempt_count,
+                request_json=tool_effect_request_ref(
+                    tool_request.tool_name, tool_request.arguments
+                ),
+                side_effect=tool_effect_side_effect(tool_request.tool_name),
             )
             if not isinstance(effect, dict):
                 raise WorkerRunError(
@@ -206,6 +212,10 @@ class WorkerRunController:
             "tool_name": tool_request.tool_name,
             "request_sha256": request_sha256,
             "state": "IN_FLIGHT",
+            "request_json": tool_effect_request_ref(
+                tool_request.tool_name, tool_request.arguments
+            ),
+            "side_effect": tool_effect_side_effect(tool_request.tool_name),
             "response_json": None,
         }
         self._memory_tool_effects[key] = row

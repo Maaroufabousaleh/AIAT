@@ -49,6 +49,8 @@ class _Connection:
                     "request_sha256": args[5],
                     "state": "IN_FLIGHT",
                     "response_json": None,
+                    "request_json": json.loads(args[6]) if len(args) > 6 and args[6] else None,
+                    "side_effect": args[7] if len(args) > 7 else None,
                 }
                 self.rows.append(self.row)
         return "INSERT 0 1"
@@ -180,6 +182,37 @@ async def test_begin_inserts_before_select_and_classifies_new_row() -> None:
     assert "FOR UPDATE" in connection.calls[1][0]
     assert "ON CONFLICT (run_id, idempotency_key) DO NOTHING" in connection.calls[2][0]
     assert "FOR UPDATE" in connection.calls[3][0]
+
+
+@pytest.mark.asyncio
+async def test_begin_persists_request_ref_and_side_effect_flag() -> None:
+    inputs = _inputs()
+    inputs["tool_name"] = "web_fetch"
+    inputs["request_json"] = {
+        "tool_name": "web_fetch",
+        "arguments": {"url": "https://example.test/page"},
+    }
+    inputs["side_effect"] = False
+    connection = _Connection(
+        worker_run={
+            "id": inputs["run_id"],
+            "state": "RUNNING",
+            "claim_owner": None,
+            "attempt_count": 0,
+            "lease_expires_at": None,
+        }
+    )
+    repository = WorkerToolEffectRepository(_Pool(connection))  # type: ignore[arg-type]
+
+    effect = await repository.begin_worker_tool_effect(**inputs)
+
+    assert effect["disposition"] == "NEW"
+    assert effect["request_json"]["arguments"]["url"] == "https://example.test/page"
+    assert effect["side_effect"] is False
+    insert_query, insert_args = connection.calls[2]
+    assert "request_json" in insert_query and "side_effect" in insert_query
+    assert json.loads(insert_args[6])["arguments"]["url"] == "https://example.test/page"
+    assert insert_args[7] is False
 
 
 @pytest.mark.asyncio

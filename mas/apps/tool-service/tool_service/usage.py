@@ -24,7 +24,7 @@ class WorkerToolEffectRepository:
 
     _SELECT_EFFECT = """
         SELECT id, run_id, request_id, idempotency_key, tool_name,
-               request_sha256, state, response_json
+               request_sha256, state, response_json, request_json, side_effect
         FROM worker_tool_effects
         WHERE run_id = $1 AND idempotency_key = $2
         FOR UPDATE
@@ -136,6 +136,8 @@ class WorkerToolEffectRepository:
         attempt_count: int = 0,
         worker_id: str | None = None,
         project_id: str | None = None,
+        request_json: dict[str, Any] | None = None,
+        side_effect: bool | None = None,
     ) -> dict[str, Any]:
         """Reserve an effect before dispatch and classify any existing row."""
 
@@ -147,6 +149,10 @@ class WorkerToolEffectRepository:
             raise ValueError("worker tool effect tool name is invalid")
         if not re.fullmatch(r"[0-9a-f]{64}", request_sha256):
             raise ValueError("worker tool effect request hash is invalid")
+        if request_json is not None and not isinstance(request_json, dict):
+            raise ValueError("worker tool effect request ref is invalid")
+        if side_effect is not None and not isinstance(side_effect, bool):
+            raise ValueError("worker tool effect side-effect flag is invalid")
 
         effect_id = uuid4()
         async with self._pool.acquire() as connection, connection.transaction():
@@ -187,8 +193,8 @@ class WorkerToolEffectRepository:
                 """
                     INSERT INTO worker_tool_effects (
                         id, run_id, request_id, idempotency_key, tool_name,
-                        request_sha256, state
-                    ) VALUES ($1, $2, $3, $4, $5, $6, 'IN_FLIGHT')
+                        request_sha256, state, request_json, side_effect
+                    ) VALUES ($1, $2, $3, $4, $5, $6, 'IN_FLIGHT', $7::jsonb, $8)
                     ON CONFLICT (run_id, idempotency_key) DO NOTHING
                     """,
                 effect_id,
@@ -197,6 +203,8 @@ class WorkerToolEffectRepository:
                 idempotency_key,
                 tool_name,
                 request_sha256,
+                json.dumps(request_json, separators=(",", ":")) if request_json is not None else None,
+                side_effect,
             )
             row = await connection.fetchrow(
                 self._SELECT_EFFECT,
@@ -267,7 +275,7 @@ class WorkerToolEffectRepository:
                         completed_at = $6
                     WHERE id = $1 AND run_id = $2 AND state = 'IN_FLIGHT'
                     RETURNING id, run_id, request_id, idempotency_key, tool_name,
-                              request_sha256, state, response_json
+                              request_sha256, state, response_json, request_json, side_effect
                     """,
                 effect_id,
                 run_id,

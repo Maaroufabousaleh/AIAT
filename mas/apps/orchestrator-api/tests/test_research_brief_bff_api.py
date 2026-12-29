@@ -786,6 +786,8 @@ class _ResearchBriefStorage:
         request_sha256: str,
         claim_owner: str | None = None,
         attempt_count: int | None = None,
+        request_json: dict[str, Any] | None = None,
+        side_effect: bool | None = None,
     ) -> dict[str, Any]:
         if not await self.validate_worker_run_claim(
             run_id=run_id,
@@ -807,6 +809,8 @@ class _ResearchBriefStorage:
             "idempotency_key": idempotency_key,
             "tool_name": tool_name,
             "request_sha256": request_sha256,
+            "request_json": deepcopy(request_json),
+            "side_effect": side_effect,
             "state": "IN_FLIGHT",
             "response_json": None,
             "created_at": datetime.now(UTC),
@@ -884,7 +888,9 @@ class _ResearchBriefStorage:
             return None
         assert row is not None
         unresolved = any(
-            effect["run_id"] == run_id and effect["state"] in {"IN_FLIGHT", "AMBIGUOUS"}
+            effect["run_id"] == run_id
+            and effect["state"] in {"IN_FLIGHT", "AMBIGUOUS"}
+            and effect.get("side_effect") is not False
             for effect in self.worker_tool_effects.values()
         )
         if terminal_state == "SUCCEEDED" and unresolved:
