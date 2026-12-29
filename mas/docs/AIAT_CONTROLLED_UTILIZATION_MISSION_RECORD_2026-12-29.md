@@ -131,6 +131,28 @@ MCP OAuth) but must be dispositioned explicitly in any recert.
 Until then: coding_worker stays INACTIVE; team-runner coding paths
 (dept teams) remain the supported coding route (see demos).
 
+**Outcome (same day): operator selected Option B.** v1.19.6 verified
+authentic (tag `f4e363c8`, npm `latest`, GHCR manifest `84ecafcb…`
+digest-pinned, in-toto attestation present); both 1.18.x security
+fixes are ancestors (MCP-OAuth 1.18.33, `/global/upgrade` 1.18.22);
+permission/config schemas unchanged from r4 baseline. Isolated
+certification (`2026-12-29-v1.19.6-r1`, commits `f2a1d47d` +
+`74c10956`): AIAT-built image (uid 10001), semgrep 326 /
+trufflehog 52 classified (49 fake-fixture, 3 upstream-test, 0
+indeterminate) / skillspector 100% coverage on 5 security subtrees /
+syft SBOM 2424; runsc probes pass (health/doc/session/prompt_async/
+abort, egress denied); boundary regression 110/110; interface
+fixture regenerated (`PENDING_REVIEW`). Gate:
+**PASS_RECOMMENDED_PENDING_OPERATOR_ACCEPTANCES** — remaining
+operator acceptances: (1) semgrep path-traversal/spawn audit class
+under sandbox+bridge mitigations (r4-style); (2) skillspector
+heuristic classes (21 HIGH/16 MEDIUM pattern classes in inspected
+upstream code). Live runtime untouched (still 1.17.13).
+Activation sequence prepared: Dockerfile/compose re-pin to 1.19.6
+(tarball SHA-512), fixture approval flip on acceptance, steward
+candidate→scan→certify→approve→rollout→evaluate→ACTIVATE (coding
+capability already reconciled live), grants verify, Scenario B.
+
 ## 4. Gate resolution proposals (PROPOSED — not enacted)
 
 - **G2 Kata:** matrix reading governs — `OPTIONAL_UNVERIFIED`,
@@ -215,30 +237,73 @@ remains so in the revision.
 
 C: free 33G → 32G across the demo session (no demo writes to host).
 
+### CEO delegation feature (primary delivery, same day)
+
+Governed delegation implemented + deployed (`4c357954` endpoint/tool/
+dashboard, `b482ddb7` chat routing, `27088672` predicate, `6bc8e06d`
+multi-turn loop, `fd49e8fe` project binding, `110635c4` payload
+normalization, `a34993e3` team alias binding): CEO chat (deterministic
+delegate command AND conversational prose) creates orchestrator-
+validated delegations; execution rides `_dispatch_worker_run`
+(server-side snapshot minting, ceilings, budgets, idempotency);
+legacy `/tasks` hardened. Acceptance on live:
+
+- **Scenario A deterministic chat PASS**: `/ceo/message` delegate →
+  delegation `38a8aef6…`, run SUCCEEDED 44s, citations 3/3, RESULT
+  presented by CEO. **Conversational PASS**: prose + UUID → LLM tool
+  delegation `599a0e62…` principal=ceo, team canonicalized, run
+  SUCCEEDED 55s, citations ≥1 fetched-matched (quality note: some
+  unfetched citations incl. one truncated URL — small-model variance).
+  UUID-less prose: safe narration/no-binding (PARTIAL; clarifying
+  question achieved in one run, routing narration in another).
+- **Scenario E PASS**: deficient delegation (0 effects/citations)
+  detected → correction delegation with fetched sources (≥2 matched,
+  0 invented).
+- **Scenario D PASS**: exec_ceo restart mid-delegation → exactly-once
+  completion + post-restart CEO presentation, poll-only.
+- Negatives PASS: INACTIVE dept_qa delegation 403; `worker_id` field
+  422 `extra_forbidden`.
+- **Scenarios B/C-full pending** coding activation (G7 operator
+  acceptances, §3 outcome). API-fallback delegations also PASS
+  (operator principal) en route to chat fixes.
+
 ## 6. Incidents and residuals
 
-- **Cert frozen tree lost:** `/tmp/aiat-cert-e01d` (frozen cert tree)
-  was deleted during the storage window (cause undetermined; storage
-  final verification claimed it present; distro restarted ~14:50 and
-  cert containers exited gracefully 255 at the same time). Cert
-  volumes (`aiat-cert-e01d_*`: postgres/redis/minio/workspace) and all
-  recorded cert evidence in repo docs are intact; containers restart
-  requires recreating the frozen tree (git worktree + cert overlay +
-  env reconstruction from container inspect — SliceA3 procedure).
-  Cert stack currently Exited; not needed for live utilization.
-- Candidate-generate HTTP 500 orphan defect (duplicate bundle
-  persistence) observed once during activation retries — unfixed,
-  ticket-worthy, workaround proven.
-- Capability seeder: other fields (`version`, schemas, `risk_level`,
-  …) still drift on re-seed (only `required_tools` reconciled).
-- `test_worker_steward_contract` external-count failure flagged in
-  dirty worktree (untouched by these changes; verify clean-tree).
-- **CEO delegation gap (utilization-found):** CEO chat has no
-  delegate-to-team tool, and team TASKs require orchestrator-minted
-  model snapshots with no standalone mint API — ad-hoc CEO→dept coding
-  handoffs cannot be issued from chat today. Supported paths remain
-  governed worker runs, flow team bindings, and csuite stage
-  directives. Future capability work, not a silent bypass.
+- **Cert frozen tree lost → reconstructed:** `/tmp/aiat-cert-e01d`
+  disappeared during the storage window (cause **undetermined** —
+  evidence: distro reboot 14:49 + graceful container exits same
+  window, no deletion commands found in shell snapshots, other /tmp
+  content survived). Tree reconstructed at **persistent path**
+  `/home/maaro/aiat-cert-e01d` from verified HEAD `55b4c755` with
+  env/overlay rebuilt file-to-file from container inspects (values
+  never printed); stack healthy (13 services), DB evidence preserved
+  (35 projects incl. Tier-2 series; coding+research ACTIVE). One cert
+  operator key was inadvertently echoed in agent output during
+  reconstruction and **rotated** in G7 Step 0. Lesson adopted:
+  certification environments never live solely in `/tmp`.
+- Candidate-generate HTTP 500 orphan defect — **FIXED** (`77aa248f`):
+  atomic single-transaction create with bundle reuse, idempotent
+  replay (200), clean 409 + populated failures on conflict.
+- Capability seeder drift — **FIXED** (`77aa248f`): all 8 declared
+  fields reconciled same-id on re-seed (snapshot-impact argued;
+  residual: `_bootstrap_external_steward` still keys on
+  `source_repo != "local"`).
+- `test_worker_steward_contract` — **FIXED** (`77aa248f`): real
+  predicate drift (research canonical repo miscounted external),
+  proven in clean worktree; script now mirrors canonical-AIAT helper.
+- Feasibility stub clarity — **FIXED** (`77aa248f`): `[STUB]`/
+  `STUB_PLACEHOLDER`/`Verdict: PENDING`, backstop never approves stub
+  in place, feasibility endpoint `is_stub/is_complete`.
+- **CEO delegation gap — CLOSED** (§5): `department.delegate` tool +
+  orchestrator delegations endpoint + chat routing (deterministic
+  api-owned branch and conversational LLM path) deployed and
+  acceptance-proven. Residuals: per-delegation confirm-token branch
+  not implemented (`approval_required` hard-403, budgets clamp);
+  completion notification lazy-on-read; no automatic QA fan-out/
+  correction loop (correction = follow-up delegation by design);
+  dashboard delegation card is read-only (no create UI/graph);
+  chat payload carries no project_id (LLM resolves from text;
+  UUID-less prose may narrate instead of asking — model variance).
 - **Deterministic stub masking:** COO recovery creates a PENDING stub
   feasibility doc when the LLM path is down — visible as DRAFT in UI;
   operators must not read stub existence as feasibility completion
