@@ -124,11 +124,12 @@ async def test_conversational_delegate_falls_through_to_llm_turn(instruction):
 
 
 class _DelegateGateway:
-    """Fake LLM gateway returning one department.delegate tool call.
+    """Fake LLM gateway: one department.delegate call, then final text.
 
     The tool arguments deliberately omit project_id: the envelope context
     (csuite _handle_human_directive reads envelope.project_id) must be
-    injected into the tool call by _run_human_directive_turn.
+    injected into the tool call by _run_human_directive_turn. The second
+    response is the LLM's text after seeing the tool result fed back.
     """
 
     def __init__(self) -> None:
@@ -144,6 +145,14 @@ class _DelegateGateway:
         self, _messages: list[dict[str, Any]], **kwargs: Any
     ) -> ChatResponse:
         self.calls.append(kwargs)
+        if len(self.calls) > 1:
+            return ChatResponse(
+                model="fake-model",
+                message=ChatMessage(
+                    role="assistant",
+                    content="Delegation delegate-1 is queued for dept_production.",
+                ),
+            )
         return ChatResponse(
             model="fake-model",
             message=ChatMessage(role="assistant", content=None),
@@ -213,6 +222,7 @@ async def test_conversational_task_with_project_context_calls_department_delegat
             "department.delegate",
             "department.delegate_status",
             "project.status",
+            "project.list",
             "project.create",
         )
     ]
@@ -238,12 +248,14 @@ async def test_conversational_task_with_project_context_calls_department_delegat
 
     await agent._handle_human_directive(envelope)
 
-    assert len(gateway.calls) == 1
+    # Round 1: delegate tool call; round 2: LLM text after the tool result.
+    assert len(gateway.calls) == 2
     advertised = {tool.function.name for tool in gateway.calls[0]["tools"]}
     assert advertised == {
         "department.delegate",
         "department.delegate_status",
         "project.status",
+        "project.list",
     }
     assert len(calls) == 1
     tool_name, kwargs = calls[0]
@@ -252,4 +264,276 @@ async def test_conversational_task_with_project_context_calls_department_delegat
     assert kwargs["steps"][0]["team_id"] == "dept_production"
     assert len(published) == 1
     assert published[0].msg_type == MessageType.RESPONSE
-    assert "department.delegate" in published[0].payload["response"]
+    assert published[0].payload["response"] == (
+        "Delegation delegate-1 is queued for dept_production."
+    )
+    assert "department.delegate result" not in published[0].payload["response"]
+
+
+class _SequenceGateway:
+    """Fake LLM gateway driven by ``responder(call_index)`` per round."""
+
+    def __init__(self, responder: Any) -> None:
+        self._responder = responder
+        self.calls: list[dict[str, Any]] = []
+        self.histories: list[list[dict[str, Any]]] = []
+
+    async def start(self) -> None:
+        return None
+
+    async def stop(self) -> None:
+        return None
+
+    async def chat_completion(
+        self, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> ChatResponse:
+        self.calls.append(kwargs)
+        self.histories.append([dict(message) for message in messages])
+        return self._responder(len(self.calls) - 1)
+
+
+def _tool_response(call_id: str, name: str, args: dict[str, Any]) -> ChatResponse:
+    return ChatResponse(
+        model="fake-model",
+        message=ChatMessage(role="assistant", content=None),
+        tool_calls=[
+            ToolCall(
+                id=call_id,
+                function=ToolCallFunction(name=name, arguments=json.dumps(args)),
+            )
+        ],
+    )
+
+
+def _text_response(text: str) -> ChatResponse:
+    return ChatResponse(
+        model="fake-model",
+        message=ChatMessage(role="assistant", content=text),
+    )
+
+
+def _chat_agent(gateway: _SequenceGateway, fake_execute_tool: Any) -> tuple[Any, list[Any]]:
+    agent = CSuiteAgent(
+        AgentConfig(
+            agent_id="ceo-chat-loop-probe",
+            team_id="exec_ceo",
+            agent_role=AgentRole.ORCHESTRATOR,
+            agent_secret="test-secret",
+            router_url="http://router.test",
+            llm_model="fake-model",
+            llm_use_fallback=False,
+            max_think_iterations=1,
+        ),
+        specialization="CEO",
+        llm_client=gateway,  # type: ignore[arg-type]
+    )
+    published: list[Any] = []
+
+    async def fake_publish(envelope: Any) -> None:
+        published.append(envelope)
+
+    agent.execute_tool = fake_execute_tool  # type: ignore[method-assign]
+    agent.publish = fake_publish  # type: ignore[method-assign]
+    agent.available_tool_definitions = lambda: [  # type: ignore[method-assign]
+        ToolDefinition(function=ToolFunction(name=name))
+        for name in (
+            "department.delegate",
+            "department.delegate_status",
+            "project.status",
+            "project.list",
+            "project.create",
+        )
+    ]
+    return agent, published
+
+
+def _directive_envelope(instruction: str, project_id: str = PROJECT_ID) -> MessageEnvelope:
+    return MessageEnvelope(
+        msg_type=MessageType.TASK,
+        sender_id="human_operator",
+        sender_role="orchestrator",
+        sender_team="exec_ceo",
+        recipient_team="exec_ceo",
+        project_id=project_id,
+        correlation_id="00000000-0000-4000-a000-000000000900",
+        payload={
+            "action": "HUMAN_DIRECTIVE",
+            "instruction": instruction,
+            "source": "ceo_chat",
+        },
+    )
+
+
+def _tool_messages(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [message for message in history if message.get("role") == "tool"]
+
+
+@pytest.mark.anyio
+async def test_human_directive_status_then_delegate_loops_to_final_text():
+    """Round 1 project.status -> round 2 department.delegate -> round 3 text.
+
+    The RESPONSE must be the final LLM text, with each tool result fed back
+    as a ``role: "tool"`` message, and project.list advertised for discovery.
+    """
+
+    def responder(index: int) -> ChatResponse:
+        if index == 0:
+            return _tool_response("call-1", "project.status", {"project_id": PROJECT_ID})
+        if index == 1:
+            return _tool_response(
+                "call-2",
+                "department.delegate",
+                {
+                    "delegation_id": "delegate-2",
+                    "steps": [
+                        {
+                            "step_id": "s1",
+                            "team_id": "dept_production",
+                            "task_type": "delegate.execute",
+                            "prompt": "Keep researching mulching options",
+                        }
+                    ],
+                },
+            )
+        return _text_response(
+            "The project is in FEASIBILITY_CHECK and I have queued the "
+            "follow-up research with the production department."
+        )
+
+    gateway = _SequenceGateway(responder)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        if tool_name == "project.status":
+            return {"id": kwargs["project_id"], "name": "Mulching Research", "state": "FEASIBILITY_CHECK"}
+        if tool_name == "department.delegate":
+            return {"delegation_id": kwargs["delegation_id"], "state": "QUEUED"}
+        return {"error": "unexpected_tool"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope(
+            "Please check on the mulching research effort and have the "
+            "production department keep researching mulching options."
+        )
+    )
+
+    assert len(gateway.calls) == 3
+    advertised = {tool.function.name for tool in gateway.calls[0]["tools"]}
+    assert "project.list" in advertised
+    assert [name for name, _ in calls] == ["project.status", "department.delegate"]
+    assert calls[1][1]["project_id"] == PROJECT_ID
+    status_feedback = _tool_messages(gateway.histories[1])
+    assert status_feedback[0]["name"] == "project.status"
+    assert "FEASIBILITY_CHECK" in status_feedback[0]["content"]
+    delegate_feedback = _tool_messages(gateway.histories[2])
+    assert delegate_feedback[-1]["name"] == "department.delegate"
+    assert "QUEUED" in delegate_feedback[-1]["content"]
+    assert len(published) == 1
+    assert published[0].payload["response"] == (
+        "The project is in FEASIBILITY_CHECK and I have queued the "
+        "follow-up research with the production department."
+    )
+    assert "result:" not in published[0].payload["response"]
+
+
+@pytest.mark.anyio
+async def test_human_directive_delegate_without_project_gets_clarifying_question():
+    """A delegate attempt with no project (operator-direct: no injection)
+    surfaces the tool error to the LLM, whose clarifying question — not a
+    raw 422 dump — becomes the RESPONSE."""
+
+    def responder(index: int) -> ChatResponse:
+        if index == 0:
+            return _tool_response(
+                "call-1",
+                "department.delegate",
+                {
+                    "delegation_id": "delegate-3",
+                    "steps": [
+                        {
+                            "step_id": "s1",
+                            "team_id": "dept_production",
+                            "task_type": "delegate.execute",
+                            "prompt": "Research composting options",
+                        }
+                    ],
+                },
+            )
+        return _text_response(
+            "Which project should that go to? Please confirm the project "
+            "by name and I will delegate it right away."
+        )
+
+    gateway = _SequenceGateway(responder)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {"error": "project_id_required", "detail": "project_id is required (HTTP 422)"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope(
+            "Please have the production department research composting "
+            "options and report back.",
+            project_id="operator-direct",
+        )
+    )
+
+    assert len(gateway.calls) == 2
+    assert [name for name, _ in calls] == ["department.delegate"]
+    assert "project_id" not in calls[0][1]
+    feedback = _tool_messages(gateway.histories[1])
+    assert "project_id_required" in feedback[0]["content"]
+    assert len(published) == 1
+    response = published[0].payload["response"]
+    assert "Which project should that go to?" in response
+    assert "422" not in response
+
+
+@pytest.mark.anyio
+async def test_human_directive_perpetual_tool_calls_stop_at_cap():
+    """An LLM that always asks for tools stops at the bounded round cap and
+    the accumulated tool summaries become the RESPONSE (no infinite loop)."""
+    gateway = _SequenceGateway(
+        lambda index: _tool_response(
+            f"call-{index}", "project.status", {"project_id": PROJECT_ID}
+        )
+    )
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {"id": PROJECT_ID, "name": "Mulching Research", "state": "FEASIBILITY_CHECK"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope("Please look into the mulching research effort and keep me posted.")
+    )
+
+    assert len(gateway.calls) == 3
+    assert [name for name, _ in calls] == ["project.status"] * 3
+    assert len(published) == 1
+    assert "project.status result:" in published[0].payload["response"]
+    assert "FEASIBILITY_CHECK" in published[0].payload["response"]
+
+
+@pytest.mark.anyio
+async def test_human_directive_text_only_turn_is_single_round():
+    """A text-only first response ends the turn after one LLM call."""
+    gateway = _SequenceGateway(lambda _index: _text_response("The capital of France is Paris."))
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {"error": "unexpected_tool"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(_directive_envelope("What is the capital of France?"))
+
+    assert len(gateway.calls) == 1
+    assert calls == []
+    assert len(published) == 1
+    assert published[0].payload["response"] == "The capital of France is Paris."

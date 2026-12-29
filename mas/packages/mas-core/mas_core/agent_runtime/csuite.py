@@ -49,6 +49,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Bounded tool rounds for one operator-chat (human directive) turn. The
+# directive think() loop uses ``config.max_think_iterations`` (default 20);
+# interactive chat needs a much tighter cap so a tool-calling loop cannot
+# stall the operator response or multiply LLM cost unboundedly.
+_MAX_HUMAN_DIRECTIVE_TOOL_ROUNDS = 3
+
 
 class CSuiteAgent(AdminAgent):
     """C-Suite advisory agent with review and domain specialization.
@@ -609,6 +615,7 @@ class CSuiteAgent(AdminAgent):
                     f"- Respond as the CEO Executive Copilot: be decisive, concise, and structured.\n"
                     f"- If this is a general question, provide a clear answer.\n"
                     f"- If this requires project action, explain the next step or ask for required details.\n"
+                    f"- If the project is unclear, list projects and ask/confirm by name; never guess a project_id.\n"
                     f"- The chat runtime will deliver your final assistant response to the operator."
                 ),
             },
@@ -621,7 +628,12 @@ class CSuiteAgent(AdminAgent):
         # enforced in the orchestrator) so conversational delegation works
         # without opening the catalog. Deterministic parsing below still runs
         # first for explicit "delegate ... to dept_x" commands.
-        _delegate_names = {"department.delegate", "department.delegate_status", "project.status"}
+        _delegate_names = {
+            "department.delegate",
+            "department.delegate_status",
+            "project.status",
+            "project.list",
+        }
         tools = [
             definition
             for definition in self.available_tool_definitions()
@@ -679,10 +691,21 @@ class CSuiteAgent(AdminAgent):
         project_id: str,
         tools: list[ToolDefinition],
     ) -> str:
-        """Run one bounded LLM turn for operator chat."""
+        """Run a bounded multi-round LLM turn for operator chat.
+
+        Tool calls are executed and their results fed back as
+        ``role: "tool"`` messages (mirroring ``AgentBase.think()``) so the
+        LLM can follow up — e.g. ``project.status`` then
+        ``department.delegate`` — instead of the raw tool result becoming
+        the operator RESPONSE. At most
+        ``_MAX_HUMAN_DIRECTIVE_TOOL_ROUNDS`` rounds run; if the LLM still
+        wants tools at the cap, the accumulated tool-result summaries are
+        returned as the fallback RESPONSE. A text-only response ends the
+        turn immediately, exactly as the previous single-shot path did.
+        """
         llm_started_here = await self._ensure_llm_started()
         binding = self._effective_model_resolution_binding()
-        # Human-directive handling is a separate one-turn path from
+        # Human-directive handling is a separate bounded path from
         # ``AgentBase.think()``.  It must still use the same immutable AIAT
         # model decision when one is present, and governed calls cannot fall
         # back to an unrecorded model.
@@ -693,89 +716,137 @@ class CSuiteAgent(AdminAgent):
         if budget is None:
             budget = BudgetTracker()
             self._budget = budget
-        # This one-turn operator path is deliberately separate from think(),
-        # but it must enforce the same envelope budget before dispatch.
-        budget.check_before_llm_call()
+        terminal_tools = {"human.notify", "human.await_decision"}
+        action_tools = {tool.function.name for tool in tools}
+        parts: list[str] = []
         try:
-            if self.config.llm_use_fallback and binding is None:
-                response = await self._llm.chat_completion_with_fallback(
-                    messages,
-                    task=self.config.llm_fallback_task,
-                    model=requested_model,
-                    tools=tools,
-                    tool_choice="auto",
-                    max_tokens=self.config.llm_max_tokens,
-                    temperature=self.config.llm_temperature,
-                    stream=self.config.llm_stream,
-                    needs_tools=bool(tools),
-                    chain_length=self.config.llm_fallback_chain_length,
-                )
-            else:
-                response = await self._llm.chat_completion(
-                    messages,
-                    model=requested_model,
-                    tools=tools,
-                    max_tokens=self.config.llm_max_tokens,
-                    temperature=self.config.llm_temperature,
-                    stream=self.config.llm_stream,
-                )
-            self._validate_governed_response(response)
-            await self._record_llm_usage(
-                model=response.model or requested_model,
-                status="success",
-                prompt_tokens=response.usage.prompt_tokens,
-                completion_tokens=response.usage.completion_tokens,
-                cost_usd=response.usage.estimated_cost_usd,
-            )
-            try:
-                budget.consume_llm_call(
-                    tokens_in=response.usage.prompt_tokens,
-                    tokens_out=response.usage.completion_tokens,
+            for round_index in range(_MAX_HUMAN_DIRECTIVE_TOOL_ROUNDS):
+                # This operator path is deliberately separate from think(),
+                # but it must enforce the same envelope budget before each
+                # dispatch. On the first round exhaustion propagates (the
+                # handler maps it to the budget-exhausted operator message);
+                # on later rounds the accumulated tool results are the
+                # more useful fallback RESPONSE.
+                try:
+                    budget.check_before_llm_call()
+                except BudgetExhausted:
+                    if round_index == 0:
+                        raise
+                    logger.warning(
+                        "ceo_human_directive_budget_exhausted_before_followup",
+                        extra=self._log_extra(specialization=self._specialization),
+                    )
+                    break
+                if self.config.llm_use_fallback and binding is None:
+                    response = await self._llm.chat_completion_with_fallback(
+                        messages,
+                        task=self.config.llm_fallback_task,
+                        model=requested_model,
+                        tools=tools,
+                        tool_choice="auto",
+                        max_tokens=self.config.llm_max_tokens,
+                        temperature=self.config.llm_temperature,
+                        stream=self.config.llm_stream,
+                        needs_tools=bool(tools),
+                        chain_length=self.config.llm_fallback_chain_length,
+                    )
+                else:
+                    response = await self._llm.chat_completion(
+                        messages,
+                        model=requested_model,
+                        tools=tools,
+                        max_tokens=self.config.llm_max_tokens,
+                        temperature=self.config.llm_temperature,
+                        stream=self.config.llm_stream,
+                    )
+                self._validate_governed_response(response)
+                await self._record_llm_usage(
+                    model=response.model or requested_model,
+                    status="success",
+                    prompt_tokens=response.usage.prompt_tokens,
+                    completion_tokens=response.usage.completion_tokens,
                     cost_usd=response.usage.estimated_cost_usd,
                 )
-            except BudgetExhausted:
-                # The completed response remains useful to the operator. The
-                # tracker records the overage and blocks any later call in
-                # this invocation, matching AgentBase.think() semantics.
-                logger.warning(
-                    "ceo_human_directive_budget_exhausted_after_call",
-                    extra=self._log_extra(specialization=self._specialization),
-                )
+                budget_exhausted_after_call = False
+                try:
+                    budget.consume_llm_call(
+                        tokens_in=response.usage.prompt_tokens,
+                        tokens_out=response.usage.completion_tokens,
+                        cost_usd=response.usage.estimated_cost_usd,
+                    )
+                except BudgetExhausted:
+                    # The completed response remains useful to the operator. The
+                    # tracker records the overage and blocks any later call in
+                    # this invocation, matching AgentBase.think() semantics.
+                    logger.warning(
+                        "ceo_human_directive_budget_exhausted_after_call",
+                        extra=self._log_extra(specialization=self._specialization),
+                    )
+                    budget_exhausted_after_call = True
+
+                if response.text:
+                    return await self._normalize_human_directive_response(
+                        response.text,
+                        project_id=project_id,
+                        tools=tools,
+                    )
+
+                if not response.tool_calls:
+                    break
+
+                messages.append(response.message.model_dump(exclude_none=True))
+                for tool_call in response.tool_calls:
+                    tool_name = tool_call.function.name
+                    args = self._parse_tool_arguments(tool_call.function.arguments)
+
+                    if tool_name in terminal_tools:
+                        message = args.get("message") or args.get("response") or args.get("summary")
+                        content = str(message).strip() if message else ""
+                        if content:
+                            parts.append(content)
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tool_call.id,
+                                "name": tool_name,
+                                "content": content,
+                            }
+                        )
+                        continue
+
+                    if tool_name not in action_tools:
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tool_call.id,
+                                "name": tool_name,
+                                "content": json.dumps(
+                                    {"error": "tool_not_available", "tool_name": tool_name}
+                                ),
+                            }
+                        )
+                        continue
+
+                    if project_id and project_id != "operator-direct" and "project_id" not in args:
+                        args["project_id"] = project_id
+                    result = await self.execute_tool(tool_name, args)
+                    parts.append(f"{tool_name} result: {self._compact_tool_result(result)}")
+                    content = self._format_tool_result(result)
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "name": tool_name,
+                            "content": content if isinstance(content, str) else json.dumps(content, default=str),
+                        }
+                    )
+
+                if budget_exhausted_after_call:
+                    break
         finally:
             if llm_started_here:
                 await self._llm.stop()
                 self._llm_started = False
-
-        if response.text:
-            return await self._normalize_human_directive_response(
-                response.text,
-                project_id=project_id,
-                tools=tools,
-            )
-
-        if not response.tool_calls:
-            return ""
-
-        terminal_tools = {"human.notify", "human.await_decision"}
-        action_tools = {tool.function.name for tool in tools}
-        parts: list[str] = []
-        for tool_call in response.tool_calls:
-            tool_name = tool_call.function.name
-            args = self._parse_tool_arguments(tool_call.function.arguments)
-
-            if tool_name in terminal_tools:
-                message = args.get("message") or args.get("response") or args.get("summary")
-                if message:
-                    parts.append(str(message).strip())
-                continue
-
-            if tool_name not in action_tools:
-                continue
-
-            if project_id and project_id != "operator-direct" and "project_id" not in args:
-                args["project_id"] = project_id
-            result = await self.execute_tool(tool_name, args)
-            parts.append(f"{tool_name} result: {self._compact_tool_result(result)}")
 
         return CSuiteAgent._clean_human_directive_text(
             "\n".join(part for part in parts if part)
