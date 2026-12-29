@@ -42,6 +42,7 @@ from .models import (
     WorkerRunRequest,
     WorkerRuntimeStatus,
     WorkerToolResponse,
+    WorkerUsage,
 )
 from .protocol import ProtocolNegotiationError, negotiate_protocol
 
@@ -1529,7 +1530,16 @@ class WorkerRunController:
                     if event.result is not None:
                         result = event.result
                     elif event.event_type == EventType.ERROR and event.error is not None:
-                        result = WorkerResult(run_id=request.run_id, worker_id=request.worker_id, success=False, error=event.error)
+                        # Preserve the usage the adapter emitted on the ERROR
+                        # event; dropping it would discard snapshot attribution
+                        # the adapter already reported for this failure.
+                        result = WorkerResult(
+                            run_id=request.run_id,
+                            worker_id=request.worker_id,
+                            success=False,
+                            error=event.error,
+                            usage=event.usage if event.usage is not None else WorkerUsage(),
+                        )
                     elif event.event_type == EventType.CANCELLED:
                         result = WorkerResult(
                             run_id=request.run_id,

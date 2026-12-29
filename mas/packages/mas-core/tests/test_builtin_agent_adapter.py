@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from mas_core.agent_runtime.worker import WorkerAgent
+from mas_core.llm_gateway.client import LLMGatewayError
 from mas_core.worker_contract import (
     AdapterContext,
     EventType,
@@ -243,3 +244,127 @@ async def test_builtin_agent_offline_without_tool_service_stays_graceful(
     assert len(result_events) == 1
     assert result_events[0].result is not None
     assert result_events[0].result.success is True
+
+
+class _ControllerStorage(_SnapshotStorage):
+    """Snapshot lookup delegating run/event persistence to the controller's
+    in-memory store, so tests can drive the real ``execute`` path (including
+    its ERROR-event -> result reconstruction) without a database."""
+
+    def __init__(self) -> None:
+        self.controller: WorkerRunController | None = None
+
+    async def get_worker_run(self, run_id: UUID) -> dict[str, Any] | None:
+        assert self.controller is not None
+        return self.controller._memory_runs.get(run_id)
+
+    async def transition_worker_run(
+        self,
+        run_id: UUID,
+        *,
+        new_state: str,
+        expected_state: str | None = None,
+        result: dict[str, Any] | None = None,
+        error: dict[str, Any] | None = None,
+        negotiation: dict[str, Any] | None = None,
+        replay_metadata: dict[str, Any] | None = None,
+        **_kwargs: Any,
+    ) -> dict[str, Any] | None:
+        assert self.controller is not None
+        row = self.controller._memory_runs.get(run_id)
+        if row is None:
+            return None
+        if expected_state is not None and row["state"] != expected_state:
+            return None
+        row["state"] = new_state
+        if result is not None:
+            row["result_json"] = result
+        if error is not None:
+            row["error_json"] = error
+        if negotiation is not None:
+            row["negotiation_json"] = negotiation
+        if replay_metadata is not None:
+            row["replay_metadata"] = replay_metadata
+        return row
+
+    async def append_worker_event(self, **_kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    async def create_worker_usage(self, **_kwargs: Any) -> dict[str, Any]:
+        return {}
+
+
+async def _execute_builtin(request: WorkerRunRequest) -> Any:
+    storage = _ControllerStorage()
+    controller = WorkerRunController(storage=storage)
+    storage.controller = controller
+    adapter = adapter_for_transport(
+        "process",
+        worker_id="research-worker",
+        config={"entrypoint": "WorkerAgent"},
+        context=AdapterContext(),
+    )
+    try:
+        return await controller.execute(
+            request,
+            adapter,
+            model_resolution_snapshot_id=SNAPSHOT_ID,
+        )
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("site", "exc", "retryable"),
+    [
+        ("think-gateway-429", LLMGatewayError(429, "rate limited"), True),
+        ("think-gateway-400", LLMGatewayError(400, "bad request"), False),
+        ("think-runtime", RuntimeError("provider boom"), True),
+        ("construct-gateway-503", LLMGatewayError(503, "unavailable"), True),
+        ("post-think-shape", AttributeError("malformed messages"), True),
+    ],
+)
+async def test_builtin_agent_failure_sites_keep_snapshot_attribution_through_controller(
+    monkeypatch: pytest.MonkeyPatch,
+    site: str,
+    exc: Exception,
+    retryable: bool,
+) -> None:
+    """Every builtin failure site yields an attributed FAILED result that
+    passes the controller's snapshot validation in the real execute path
+    (regression: LLMGatewayError from think() was caught by the adapter but
+    its usage was dropped downstream, failing with
+    MODEL_USAGE_ATTRIBUTION_MISMATCH observed_provider_id=null)."""
+    if site == "construct-gateway-503":
+
+        def exploding_init(self: Any, *args: Any, **kwargs: Any) -> None:
+            raise exc
+
+        monkeypatch.setattr(WorkerAgent, "__init__", exploding_init)
+    elif site == "post-think-shape":
+
+        async def malformed_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+            return [object()]  # no .get -> post-think parse failure
+
+        monkeypatch.setattr(WorkerAgent, "think", malformed_think)
+    else:
+
+        async def failing_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+            raise exc
+
+        monkeypatch.setattr(WorkerAgent, "think", failing_think)
+    monkeypatch.delenv("TOOL_SERVICE_URL", raising=False)
+
+    outcome = await _execute_builtin(_request(tool_grants=[]))
+
+    assert outcome.state == "FAILED"
+    assert outcome.result is not None
+    assert outcome.result.success is False
+    assert outcome.result.error is not None
+    assert outcome.result.error.code == "MODEL_PROVIDER_ERROR"
+    assert outcome.result.error.retryable is retryable
+    assert outcome.result.error.cause_type == type(exc).__name__
+    assert outcome.result.usage.provider == PROVIDER
+    assert outcome.result.usage.exact_model_id == EXACT_MODEL
+    assert outcome.result.usage.total_tokens == 0

@@ -3239,52 +3239,19 @@ def _builtin_agent_adapter(
                 }
 
             tool_executor = _mediated_tool_execute
-        agent_secret = (
-            _resolve_context_secret_sync(
-                context,
-                "agent_secret",
-                "AGENT_TOKEN_SECRET",
-                "environment:agent_secret",
-                "environment:AGENT_TOKEN_SECRET",
-            )
-            or os.environ.get("AGENT_TOKEN_SECRET", "")
-            or "builtin-worker"
-        )
+        # Derive snapshot attribution up front: every failure below (secret
+        # resolution, agent construction, think(), post-think parsing) must
+        # return a FAILED result carrying this usage, or the controller
+        # rejects it with MODEL_USAGE_ATTRIBUTION_MISMATCH (observed null)
+        # instead of the provider error. The snapshot identity comes from
+        # the request's resolved model profile -- the same reference the
+        # controller validates against its resolution snapshot.
         resolved_model = getattr(request, "resolved_model_profile", None)
         exact_model = (
             str(getattr(resolved_model, "exact_model_id", "") or "")
             if resolved_model is not None
             else ""
         )
-        agent_config = AgentConfig(
-            agent_id=str(config.get("agent_id") or worker_id),
-            team_id=str(config.get("team_id") or os.environ.get("AIAT_TEAM_ID") or ""),
-            agent_role=AgentRole(role_value),
-            agent_secret=agent_secret,
-            tool_names=[str(item) for item in (request.tool_grants or ())],
-            llm_model=exact_model or str(config.get("default_model") or config.get("llm_model") or "auto"),
-        )
-        agent = agent_class(agent_config, tool_executor=tool_executor)
-        task_input = request.task_input if isinstance(request.task_input, Mapping) else {}
-        prompt_parts = [
-            str(task_input.get("prompt") or task_input.get("task") or task_input.get("query") or ""),
-            str(task_input.get("instructions") or ""),
-        ]
-        prompt = "\n".join(part for part in prompt_parts if part) or json.dumps(
-            dict(task_input), sort_keys=True
-        )
-        logger.info(
-            "builtin_agent_in_process_execution worker_id=%s entrypoint=%s task_type=%s",
-            worker_id,
-            entrypoint,
-            request.task_type,
-        )
-        # Return a usage-shaped result so attribution can be validated
-        # against the resolved model snapshot (provider/exact model); a
-        # bare output value (or a raised exception, which the adapter
-        # turns into an ERROR event with default usage) coerces to
-        # unattributed usage and the controller fails the run with
-        # MODEL_USAGE_ATTRIBUTION_MISMATCH instead of the provider error.
         provider_id = (
             str(getattr(resolved_model, "provider_id", "") or "")
             if resolved_model is not None
@@ -3294,6 +3261,84 @@ def _builtin_agent_adapter(
             "provider": provider_id,
             "exact_model_id": exact_model or "omniroute-coding",
         }
+
+        def _attributed_failure(exc: Exception) -> dict[str, Any]:
+            from mas_core.llm_gateway.client import (
+                RETRYABLE_LLM_STATUS_CODES,
+                LLMGatewayError,
+            )
+
+            if isinstance(exc, LLMGatewayError):
+                status_code = int(exc.status_code)
+                retryable = status_code in RETRYABLE_LLM_STATUS_CODES or status_code == 0
+            else:
+                retryable = True
+            return {
+                "success": False,
+                "output": "",
+                "usage": usage,
+                "error": {
+                    "code": "MODEL_PROVIDER_ERROR",
+                    "message": str(exc) or type(exc).__name__,
+                    "retryable": retryable,
+                    "category": "provider",
+                    "cause_type": type(exc).__name__,
+                },
+            }
+
+        def _log_failure(exc: Exception) -> None:
+            logger.info(
+                "builtin_agent_execution_failed worker_id=%s cause_type=%s",
+                worker_id,
+                type(exc).__name__,
+            )
+
+        try:
+            agent_secret = (
+                _resolve_context_secret_sync(
+                    context,
+                    "agent_secret",
+                    "AGENT_TOKEN_SECRET",
+                    "environment:agent_secret",
+                    "environment:AGENT_TOKEN_SECRET",
+                )
+                or os.environ.get("AGENT_TOKEN_SECRET", "")
+                or "builtin-worker"
+            )
+        except (asyncio.CancelledError, WorkerToolResponseCancelled):
+            raise
+        except Exception as exc:
+            _log_failure(exc)
+            return _attributed_failure(exc)
+        try:
+            agent_config = AgentConfig(
+                agent_id=str(config.get("agent_id") or worker_id),
+                team_id=str(config.get("team_id") or os.environ.get("AIAT_TEAM_ID") or ""),
+                agent_role=AgentRole(role_value),
+                agent_secret=agent_secret,
+                tool_names=[str(item) for item in (request.tool_grants or ())],
+                llm_model=exact_model or str(config.get("default_model") or config.get("llm_model") or "auto"),
+            )
+            agent = agent_class(agent_config, tool_executor=tool_executor)
+            task_input = request.task_input if isinstance(request.task_input, Mapping) else {}
+            prompt_parts = [
+                str(task_input.get("prompt") or task_input.get("task") or task_input.get("query") or ""),
+                str(task_input.get("instructions") or ""),
+            ]
+            prompt = "\n".join(part for part in prompt_parts if part) or json.dumps(
+                dict(task_input), sort_keys=True
+            )
+        except (asyncio.CancelledError, WorkerToolResponseCancelled):
+            raise
+        except Exception as exc:
+            _log_failure(exc)
+            return _attributed_failure(exc)
+        logger.info(
+            "builtin_agent_in_process_execution worker_id=%s entrypoint=%s task_type=%s",
+            worker_id,
+            entrypoint,
+            request.task_type,
+        )
         try:
             messages = await agent.think(
                 messages=[
@@ -3305,28 +3350,19 @@ def _builtin_agent_adapter(
         except (asyncio.CancelledError, WorkerToolResponseCancelled):
             raise
         except Exception as exc:
-            logger.info(
-                "builtin_agent_execution_failed worker_id=%s cause_type=%s",
-                worker_id,
-                type(exc).__name__,
-            )
-            return {
-                "success": False,
-                "output": "",
-                "usage": usage,
-                "error": {
-                    "code": "MODEL_PROVIDER_ERROR",
-                    "message": str(exc) or type(exc).__name__,
-                    "retryable": True,
-                    "category": "provider",
-                    "cause_type": type(exc).__name__,
-                },
-            }
+            _log_failure(exc)
+            return _attributed_failure(exc)
         output = ""
-        for message in reversed(messages):
-            if message.get("role") == "assistant" and message.get("content"):
-                output = str(message["content"])
-                break
+        try:
+            for message in reversed(messages):
+                if message.get("role") == "assistant" and message.get("content"):
+                    output = str(message["content"])
+                    break
+        except (asyncio.CancelledError, WorkerToolResponseCancelled):
+            raise
+        except Exception as exc:
+            _log_failure(exc)
+            return _attributed_failure(exc)
         return {
             "success": True,
             "output": output,
