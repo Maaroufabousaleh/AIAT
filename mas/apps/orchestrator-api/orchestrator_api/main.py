@@ -16642,6 +16642,144 @@ def _is_research_template_definition(definition_json: dict[str, Any] | None) -> 
     return isinstance(metadata, dict) and metadata.get("template_id") == "research"
 
 
+async def _register_research_brief_document_on_completion(
+    storage: Any,
+    *,
+    instance: dict[str, Any],
+    definition_json: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Register the promoted report artifact as the RESEARCH_BRIEF document.
+
+    Programmatic flow completion never passes through the dashboard BFF, so
+    without this hook the report artifact and its blob exist while the
+    ``documents`` table stays empty.  Fail-soft and idempotent: the instance
+    transition has already committed via CAS, so any failure is logged and
+    swallowed, and an already-registered RESEARCH_BRIEF for the project (same
+    blob, or a different one per the BFF one-per-project rule) is a no-op.
+    Artifact selection: SUCCEEDED runs bound to the template's report node;
+    the canonical ``reports/research-brief.md`` is preferred, otherwise the
+    latest ``reports/*.md`` artifact of the most recent such run (the report
+    worker chooses the filename).
+    """
+    try:
+        if str(instance.get("status") or "").upper() != "COMPLETED":
+            return None
+        if not _is_research_template_definition(definition_json):
+            return None
+        for method in ("list_flow_node_executions", "list_worker_runs", "list_documents", "create_document"):
+            if not inspect.iscoroutinefunction(getattr(storage, method, None)):
+                return None
+        project_id = UUID(str(instance["project_id"]))
+        instance_id = UUID(str(instance["id"]))
+
+        report_node_ids: set[str] = set()
+        report_actions: set[str] = set()
+        for node in (definition_json or {}).get("nodes", []):
+            if not isinstance(node, dict) or node.get("type") != "task":
+                continue
+            config = node.get("config") if isinstance(node.get("config"), dict) else {}
+            action = str(config.get("action") or "")
+            if str(node.get("id") or "") == "report" or action == "document.write":
+                if node.get("id"):
+                    report_node_ids.add(str(node["id"]))
+                if action:
+                    report_actions.add(action)
+        if not report_node_ids:
+            return None
+
+        report_execution_ids: set[Any] = set()
+        for node_id in report_node_ids:
+            executions = await storage.list_flow_node_executions(
+                instance_id=instance_id, node_id=node_id, limit=1000
+            )
+            report_execution_ids.update(
+                row.get("id") for row in executions if isinstance(row, dict) and row.get("id") is not None
+            )
+
+        runs = await storage.list_worker_runs(flow_instance_id=instance_id, limit=1000)
+        list_artifacts = getattr(storage, "list_worker_artifacts", None)
+        if not inspect.iscoroutinefunction(list_artifacts):
+            return None
+
+        selected: dict[str, Any] | None = None
+        for run in runs:
+            if not isinstance(run, dict):
+                continue
+            if str(run.get("state") or run.get("status") or "").upper() != "SUCCEEDED":
+                continue
+            if run.get("project_id") is not None and str(run["project_id"]) != str(project_id):
+                continue
+            bound_execution = run.get("flow_node_execution_id")
+            node_label = str(run.get("flow_node_id") or run.get("node_id") or "")
+            if bound_execution is not None:
+                if bound_execution not in report_execution_ids and node_label not in report_node_ids:
+                    continue
+            elif node_label:
+                if node_label not in report_node_ids:
+                    continue
+            elif str(run.get("task_type") or "") not in report_actions:
+                continue
+            run_id = run.get("id")
+            if run_id is None:
+                continue
+            candidates: list[tuple[str, dict[str, Any]]] = []
+            for row in await list_artifacts(run_id, limit=1000):
+                if not isinstance(row, dict):
+                    continue
+                uri = str(row.get("uri") or row.get("path") or "").strip()
+                while uri.startswith("./"):
+                    uri = uri[2:]
+                if not uri.startswith("reports/") or not uri.lower().endswith(".md"):
+                    continue
+                metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+                bucket = str(metadata.get("blob_bucket") or row.get("blob_bucket") or "").strip()
+                key = str(metadata.get("blob_key") or row.get("blob_key") or "").strip()
+                sha = str(metadata.get("blob_sha256") or row.get("sha256") or "").strip().lower()
+                row_sha = str(row.get("sha256") or "").strip().lower()
+                if row_sha and sha and row_sha != sha:
+                    continue
+                if not bucket or not key or not sha:
+                    continue
+                candidates.append((uri, {"blob_bucket": bucket, "blob_key": key, "blob_sha256": sha}))
+            if not candidates:
+                continue
+            canonical = next((item for item in candidates if item[0] == "reports/research-brief.md"), None)
+            selected = (canonical or candidates[-1])[1]
+            break
+        if selected is None:
+            return None
+
+        existing_documents = await storage.list_documents(project_id, doc_type="RESEARCH_BRIEF")
+        for document in existing_documents or []:
+            if not isinstance(document, dict):
+                continue
+            if (
+                str(document.get("blob_bucket") or "") == selected["blob_bucket"]
+                and str(document.get("blob_key") or "") == selected["blob_key"]
+                and str(document.get("blob_sha256") or "").lower() == selected["blob_sha256"]
+            ):
+                return document
+            # A different RESEARCH_BRIEF is already registered for this
+            # project; mirror the BFF's one-per-project rule and keep it.
+            return None
+
+        return await storage.create_document(
+            project_id=project_id,
+            doc_type="RESEARCH_BRIEF",
+            created_by=str(instance.get("created_by") or "orchestrator"),
+            blob_bucket=selected["blob_bucket"],
+            blob_key=selected["blob_key"],
+            blob_sha256=selected["blob_sha256"],
+        )
+    except Exception:
+        logger.warning(
+            "research_brief_document_registration_failed",
+            extra={"flow_instance_id": str(instance.get("id") or "")},
+            exc_info=True,
+        )
+        return None
+
+
 async def _require_research_template_readiness(definition_json: dict[str, Any]) -> None:
     """Keep Research Brief activation behind concrete governed task bindings."""
 
@@ -17990,6 +18128,12 @@ async def _resolve_bound_flow_approval(
                 FlowNodeActionRequest(node_id=activated_id, action="advance"),
             )
             resolved_instance = await storage.get_flow_instance(instance_id) or resolved_instance
+    if str(resolved_instance.get("status") or "").upper() == "COMPLETED":
+        await _register_research_brief_document_on_completion(
+            storage,
+            instance=resolved_instance,
+            definition_json=flow["definition_json"],
+        )
     return _serialize(resolved_instance)
 
 
@@ -18545,7 +18689,14 @@ async def _apply_flow_node_action(
                             FlowNodeActionRequest(node_id=nid, action="advance"),
                         )
 
-        return _serialize(await _get_refreshed_instance())
+        refreshed_instance = await _get_refreshed_instance()
+        if str(refreshed_instance.get("status") or "").upper() == "COMPLETED":
+            await _register_research_brief_document_on_completion(
+                storage,
+                instance=refreshed_instance,
+                definition_json=flow["definition_json"],
+            )
+        return _serialize(refreshed_instance)
 
     elif req.action == "fail":
         failure_context = dict(current_context)

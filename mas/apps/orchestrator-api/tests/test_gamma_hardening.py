@@ -121,3 +121,27 @@ def test_prometheus_uses_orchestrator_api_secret() -> None:
     assert dev_compose["secrets"]["orchestrator_api_key"]["environment"] == "MAS_API_KEY"
     job = next(job for job in prometheus["scrape_configs"] if job["job_name"] == "orchestrator-api")
     assert job["authorization"]["credentials_file"] == "/run/secrets/orchestrator_api_key"
+
+
+def test_level_a_orchestrator_and_tool_service_share_minio_credentials() -> None:
+    # Level-A mirrors the production block: the orchestrator reads promoted
+    # artifact blobs, so it needs the same MinIO env as the tool-service
+    # writer; absent/divergent values make document preview/download 502.
+    compose_path = (
+        Path(__file__).resolve().parents[3] / "infra" / "compose" / "level-a-opencode-integrated.yml"
+    )
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+
+    expected = {
+        "MINIO_ENDPOINT": "http://minio:9000",
+        "MINIO_ACCESS_KEY": "aiat_level_a_artifacts",
+        "MINIO_SECRET_KEY": "${AIAT_LEVEL_A_MINIO_ARTIFACT_PASSWORD:?runner must generate a disposable artifact-store password}",
+        "MINIO_BUCKET": "mas-agents",
+    }
+    envs = {
+        name: compose["services"][name]["environment"]
+        for name in ("orchestrator-api", "tool-service")
+    }
+    for key, value in expected.items():
+        assert envs["orchestrator-api"][key] == value
+        assert envs["tool-service"][key] == value

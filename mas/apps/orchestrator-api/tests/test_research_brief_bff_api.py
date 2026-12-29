@@ -2803,11 +2803,19 @@ def test_research_brief_bff_cancellation_and_flow_retry_recover_authoritative_st
         assert call("complete-report", run_id=recovered_report_id)["status"] == 200
         assert storage.instance["status"] == "COMPLETED"
 
+        # Flow completion already registered the promoted report artifact;
+        # the manual BFF registration now returns that existing document.
+        auto_registered = [
+            row for row in storage.documents if row["doc_type"] == "RESEARCH_BRIEF"
+        ]
+        assert len(auto_registered) == 1
+        assert auto_registered[0]["blob_sha256"] == storage.artifacts[0]["sha256"]
+        assert auto_registered[0]["blob_key"] == storage.artifacts[0]["metadata"]["blob_key"]
         registered_document = call(
             "register-report-document",
             extra_args=(str(storage.artifacts[0]["id"]),),
         )
-        assert registered_document["status"] == 201
+        assert registered_document["status"] == 200
         assert registered_document["body"]["doc_type"] == "RESEARCH_BRIEF"
         assert registered_document["body"]["project_id"] == str(PROJECT_ID)
         assert registered_document["body"]["blob_sha256"] == storage.artifacts[0]["sha256"]
@@ -3215,3 +3223,119 @@ def test_research_brief_dashboard_creates_company_bound_flow_and_project(
         assert browser_result["artifact_sha256"]
     finally:
         stop_api()
+
+
+def _seed_completed_report_run(
+    storage: _ResearchBriefStorage,
+    *,
+    uri: str = "reports/bakery_subscription_pricing_report.md",
+    with_artifact: bool = True,
+) -> tuple[UUID, str, str, str]:
+    run_id = uuid4()
+    execution_id = 41
+    sha = hashlib.sha256(b"# Bakery pricing report\n").hexdigest()
+    bucket = "mas-agents"
+    key = f"{PROJECT_ID}/worker-runs/{run_id}/attempt-1/{uri}"
+    storage.instance["status"] = "COMPLETED"
+    storage.executions.append(
+        {
+            "id": execution_id,
+            "instance_id": INSTANCE_ID,
+            "node_id": "report",
+            "status": "COMPLETED",
+        }
+    )
+    storage.worker_runs[run_id] = {
+        "id": run_id,
+        "project_id": PROJECT_ID,
+        "flow_instance_id": INSTANCE_ID,
+        "flow_node_execution_id": execution_id,
+        "state": "SUCCEEDED",
+        "task_type": "document.write",
+    }
+    if with_artifact:
+        storage.worker_artifacts[run_id] = [
+            {
+                "id": uuid4(),
+                "run_id": run_id,
+                "artifact_id": 1,
+                "kind": "file",
+                "uri": uri,
+                "sha256": sha,
+                "size_bytes": 26,
+                "metadata": {
+                    "project_id": str(PROJECT_ID),
+                    "worker_run_id": str(run_id),
+                    "blob_bucket": bucket,
+                    "blob_key": key,
+                    "blob_sha256": sha,
+                },
+            }
+        ]
+    return run_id, sha, bucket, key
+
+
+@pytest.mark.anyio
+async def test_research_completion_registers_one_brief_document_idempotently() -> None:
+    from orchestrator_api.main import _register_research_brief_document_on_completion
+
+    storage = _ResearchBriefStorage(research_output={"research_summary": "synthetic"})
+    _run_id, sha, bucket, key = _seed_completed_report_run(storage)
+
+    document = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=storage.flow["definition_json"],
+    )
+    assert document is not None
+    assert document["project_id"] == PROJECT_ID
+    assert document["doc_type"] == "RESEARCH_BRIEF"
+    assert document["blob_sha256"] == sha
+    assert document["blob_bucket"] == bucket
+    assert document["blob_key"] == key
+
+    listed = await storage.list_documents(PROJECT_ID, doc_type="RESEARCH_BRIEF")
+    assert [row["id"] for row in listed] == [document["id"]]
+
+    replayed = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=storage.flow["definition_json"],
+    )
+    assert replayed is not None and replayed["id"] == document["id"]
+    assert len(await storage.list_documents(PROJECT_ID, doc_type="RESEARCH_BRIEF")) == 1
+
+
+@pytest.mark.anyio
+async def test_non_research_completion_registers_no_brief_document() -> None:
+    from orchestrator_api.main import _register_research_brief_document_on_completion
+
+    storage = _ResearchBriefStorage(research_output={"research_summary": "synthetic"})
+    _seed_completed_report_run(storage)
+    definition = deepcopy(storage.flow["definition_json"])
+    definition["metadata"]["template_id"] = "software_delivery"
+
+    result = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=definition,
+    )
+    assert result is None
+    assert await storage.list_documents(PROJECT_ID, doc_type="RESEARCH_BRIEF") == []
+
+
+@pytest.mark.anyio
+async def test_research_completion_without_report_artifact_registers_no_document() -> None:
+    from orchestrator_api.main import _register_research_brief_document_on_completion
+
+    storage = _ResearchBriefStorage(research_output={"research_summary": "synthetic"})
+    _seed_completed_report_run(storage, with_artifact=False)
+
+    result = await _register_research_brief_document_on_completion(
+        storage,
+        instance=storage.instance,
+        definition_json=storage.flow["definition_json"],
+    )
+    assert result is None
+    assert storage.instance["status"] == "COMPLETED"
+    assert await storage.list_documents(PROJECT_ID, doc_type="RESEARCH_BRIEF") == []
