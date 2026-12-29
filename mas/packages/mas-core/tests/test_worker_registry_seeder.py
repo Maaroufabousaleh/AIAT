@@ -63,6 +63,99 @@ sandbox:
     assert storage.register_kwargs["evaluation_status"] == "approved"
 
 
+class _CapabilityStorage:
+    """In-memory capability catalog recording reconciliation updates."""
+
+    def __init__(self) -> None:
+        self.worker_id = uuid4()
+        self.capabilities: dict[str, dict[str, object]] = {}
+        self.update_calls: list[tuple[object, list[str]]] = []
+        self.register_kwargs: dict[str, object] | None = None
+
+    async def get_worker_by_name(self, name: str):
+        return None
+
+    async def get_capability_by_name(self, name: str):
+        row = self.capabilities.get(name)
+        return dict(row) if row else None
+
+    async def create_capability(self, **kwargs):
+        row = {"id": uuid4(), **kwargs}
+        self.capabilities[str(kwargs["name"])] = row
+        return dict(row)
+
+    async def update_capability(self, capability_id, *, required_tools=None):
+        self.update_calls.append((capability_id, list(required_tools or [])))
+        for row in self.capabilities.values():
+            if row["id"] == capability_id:
+                row["required_tools"] = list(required_tools or [])
+                return dict(row)
+        return None
+
+    async def register_worker(self, **kwargs):
+        self.register_kwargs = kwargs
+        return {"id": self.worker_id, "status": kwargs["status"]}
+
+
+def _capability_manifest(required_tools: list[str]) -> str:
+    tools = ", ".join(required_tools)
+    return f"""
+metadata:
+  id: governed-worker
+  name: Governed Worker
+  version: "1.0.0"
+  source_repo: local
+runtime:
+  transport: process
+integration:
+  isolation_mode: native
+model_mode: none
+sandbox:
+  profile: standard
+capabilities:
+  - name: qa.code_implement
+    description: Perform bounded coding work.
+    required_tools: [{tools}]
+""".lstrip()
+
+
+@pytest.mark.anyio
+async def test_reseed_reconciles_required_tools_on_existing_capability(tmp_path) -> None:
+    manifest_path = tmp_path / "governed-worker.yaml"
+    storage = _CapabilityStorage()
+    base_tools = ["opencode.workspace_read", "opencode.workspace_write"]
+
+    manifest_path.write_text(_capability_manifest(base_tools), encoding="utf-8")
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+    capability_id = storage.capabilities["qa.code_implement"]["id"]
+    assert storage.capabilities["qa.code_implement"]["required_tools"] == base_tools
+    assert storage.update_calls == []
+
+    # Shipped YAML gains a tool: re-seeding must update the persisted row
+    # in place (same ID), not leave the stale tool set behind.
+    extended_tools = [*base_tools, "file_write"]
+    manifest_path.write_text(_capability_manifest(extended_tools), encoding="utf-8")
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+
+    assert storage.capabilities["qa.code_implement"]["id"] == capability_id
+    assert storage.capabilities["qa.code_implement"]["required_tools"] == extended_tools
+    assert storage.update_calls == [(capability_id, extended_tools)]
+    assert storage.register_kwargs is not None
+    assert storage.register_kwargs["capability_ids"] == [capability_id]
+    declared_tools = {
+        tool
+        for cap_id in storage.register_kwargs["capability_ids"]
+        for row in storage.capabilities.values()
+        if row["id"] == cap_id
+        for tool in row["required_tools"]
+    }
+    assert "file_write" in declared_tools
+
+    # Idempotent: an unchanged re-seed performs no further write.
+    await seed_workers_from_directory(storage, workers_dir=tmp_path)
+    assert storage.update_calls == [(capability_id, extended_tools)]
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("dry_run", [False, True])
 async def test_external_manifest_cannot_assert_scalar_security_scan_pass(tmp_path, dry_run) -> None:

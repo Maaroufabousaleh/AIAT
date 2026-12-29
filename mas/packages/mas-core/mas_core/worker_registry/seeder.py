@@ -358,6 +358,17 @@ async def _upsert_capabilities(
     for cap_def in manifest.capabilities:
         existing = await storage.get_capability_by_name(cap_def.name)
         if existing:
+            # Reconcile declared tools in place (same capability ID):
+            # capability snapshots are point-in-time copies, while
+            # activation provisioning and dispatch read the current
+            # catalog row, so an added tool must reach future activations
+            # without minting a new capability identity.
+            existing_tools = existing.get("required_tools") or []
+            if set(existing_tools) != set(cap_def.required_tools):
+                await storage.update_capability(
+                    existing["id"],
+                    required_tools=list(cap_def.required_tools),
+                )
             cap_ids.append(existing["id"])
         else:
             created = await storage.create_capability(

@@ -8083,6 +8083,32 @@ class AgentStorage:
             )
         return dict(row) if row else None
 
+    async def update_capability(
+        self,
+        capability_id: UUID,
+        *,
+        required_tools: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Update mutable fields of a capability row, preserving its ID.
+
+        The capabilities table has no ``updated_at`` column and ``version``
+        is the manifest-declared capability version, not a row revision, so
+        reconciliation updates the declared fields in place without
+        fabricating a version bump.  ``required_tools=None`` leaves the
+        tools unchanged; an explicit empty list clears them.
+        """
+        if required_tools is None:
+            return await self.get_capability(capability_id)
+        async with self.engine.begin() as conn:
+            result = await conn.execute(
+                t.capabilities.update()
+                .where(t.capabilities.c.id == capability_id)
+                .values(required_tools=list(required_tools))
+            )
+            if result.rowcount == 0:
+                return None
+        return await self.get_capability(capability_id)
+
     async def list_capabilities(
         self,
         *,
