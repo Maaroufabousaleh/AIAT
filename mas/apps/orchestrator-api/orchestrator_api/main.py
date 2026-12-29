@@ -12391,6 +12391,43 @@ async def advance_steward_candidate_stage(
     return _candidate_response(candidate)
 
 
+# Conformance probes execute one real task end to end (health, readiness,
+# start, then event collection until the terminal event). Transports that
+# reach a model or a remote agent server cannot complete a single round
+# trip inside the generic 10s runner default: OpenCode already needed
+# 180s (6b82ab8c), and the same applies to every other transport whose
+# probe can involve a network/model call -- the in-process builtin agents
+# behind the ``process`` transport ``think()`` through the gateway with
+# the ``auto`` route, ``aiat_gateway``/``gateway`` dispatch a gateway chat
+# completion, ``native``/``langgraph``/``crewai`` run arbitrary certified
+# callables that may do the same, and ``http``/``mcp``/``oci``/``openhands``
+# execute remotely. Only the purely local ``wasmtime``/``wasm`` sandbox,
+# which has no network or model round trip, keeps the 10s default.
+_REMOTE_CONFORMANCE_TRANSPORTS = frozenset(
+    {
+        "aiat_gateway",
+        "crewai",
+        "gateway",
+        "http",
+        "langgraph",
+        "mcp",
+        "native",
+        "oci",
+        "opencode",
+        "openhands",
+        "openhands_agent_server",
+        "process",
+    }
+)
+
+
+def _conformance_timeout_seconds(transport: str) -> float:
+    """Per-transport conformance/probe timeout shared by certify and shadow sampling."""
+    if transport.lower() in _REMOTE_CONFORMANCE_TRANSPORTS:
+        return 180.0
+    return 10.0
+
+
 async def _build_governed_candidate_adapter(
     storage: AgentStorage,
     *,
@@ -12663,7 +12700,7 @@ async def certify_steward_candidate(
             await _build_governed_candidate_adapter(storage, worker=worker, candidate=candidate)
         )
         try:
-            conformance = await ConformanceRunner(timeout_seconds=180.0 if transport == "opencode" else 10.0).run(
+            conformance = await ConformanceRunner(timeout_seconds=_conformance_timeout_seconds(transport)).run(
                 adapter,
                 worker_id=str(worker_id),
                 include_cancellation=True,
@@ -13819,7 +13856,7 @@ async def record_rollout_shadow_sample(
         )
         try:
             conformance = await ConformanceRunner(
-                timeout_seconds=180.0 if transport == "opencode" else 10.0
+                timeout_seconds=_conformance_timeout_seconds(transport)
             ).run(
                 adapter,
                 worker_id=str(worker_id),

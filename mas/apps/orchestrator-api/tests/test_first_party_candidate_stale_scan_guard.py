@@ -657,6 +657,92 @@ async def test_unchanged_source_identity_can_be_certified_and_is_bound_in_eviden
     assert evidence["source_bound_security_scan_report_sha256"] == state["scan_report"]["report_sha256"]
 
 
+@pytest.mark.parametrize(
+    "transport,expected",
+    [
+        ("opencode", 180.0),
+        ("process", 180.0),
+        ("native", 180.0),
+        ("langgraph", 180.0),
+        ("crewai", 180.0),
+        ("aiat_gateway", 180.0),
+        ("gateway", 180.0),
+        ("http", 180.0),
+        ("mcp", 180.0),
+        ("oci", 180.0),
+        ("openhands", 180.0),
+        ("openhands_agent_server", 180.0),
+        ("PROCESS", 180.0),
+        ("wasmtime", 10.0),
+        ("wasm", 10.0),
+        ("unknown-transport", 10.0),
+    ],
+)
+def test_conformance_timeout_seconds_per_transport(transport, expected) -> None:
+    from orchestrator_api import main
+
+    assert main._conformance_timeout_seconds(transport) == expected
+
+
+@pytest.mark.anyio
+async def test_certification_grants_non_opencode_probe_the_extended_timeout(
+    client, monkeypatch
+) -> None:
+    """Certify wiring: a non-OpenCode candidate (oci fixture) must not be
+    handed the 10s runner default that a gateway ``think()`` round trip
+    deterministically exceeds."""
+    from orchestrator_api import main
+
+    state = _candidate_state()
+    _patch_source_scan_validation(monkeypatch)
+    storage = _storage_for(state)
+    monkeypatch.setattr(main, "_storage", lambda: storage)
+    monkeypatch.setattr(
+        main, "_steward_runtime", AsyncMock(return_value=state["steward"])
+    )
+    captured_timeouts: list[float] = []
+
+    class FakeAdapter:
+        capabilities = None
+
+        async def close(self):
+            return None
+
+    class FakeConformanceRunner:
+        def __init__(self, *, timeout_seconds=None):
+            captured_timeouts.append(timeout_seconds)
+
+        async def run(self, *_args, **_kwargs):
+            return {"passed": True, "tests": [{"name": "deterministic-contract"}]}
+
+    from mas_core import worker_contract
+    from mas_core.worker_registry import runtime_adapters
+
+    monkeypatch.setattr(runtime_adapters, "adapter_for_transport", lambda *_args, **_kwargs: FakeAdapter())
+    monkeypatch.setattr(worker_contract, "ConformanceRunner", FakeConformanceRunner)
+    monkeypatch.setattr(
+        main,
+        "_candidate_worker_shell_values",
+        AsyncMock(
+            return_value={
+                "id": uuid4(),
+                "worker_id": state["worker_id"],
+                "version": f"governed-{state['candidate_id']}",
+                "content_hash": "f" * 64,
+            }
+        ),
+    )
+
+    response = await client.post(
+        f"/capabilities/workers/{state['worker_id']}/steward/candidates/{state['candidate_id']}/certify",
+        headers={"X-API-Key": "test-operator-key"},
+        json={},
+    )
+
+    assert response.status_code == 200, response.text
+    assert captured_timeouts == [180.0]
+
+
 @pytest.mark.anyio
 async def test_approval_rejects_candidate_with_stale_embedded_scan_before_any_write(
     client, monkeypatch
