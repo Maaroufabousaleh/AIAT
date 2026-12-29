@@ -959,6 +959,86 @@ async def test_retry_non_failed_instance_returns_400(client):
     storage.update_flow_instance.assert_not_called()
 
 
+@pytest.mark.anyio
+async def test_retry_failed_instance_on_archived_project_restores_working_state(client):
+    """
+    Rejection archived the project (terminal) before the flow failed, so
+    retrying the FAILED instance must restore the project to its last
+    working state and settle the instance RUNNING at the approval gate.
+    """
+    failed_inst = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json={
+            "last_safe_node_id": "approval_gate",
+            "approval": "rejected",
+            "last_error": "Reached failed terminal node",
+        },
+        retry_count=0,
+    )
+    restored = _instance_row(
+        active_node_ids=["approval_gate"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "approval_gate", "approval": "rejected"},
+        retry_count=1,
+    )
+
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(side_effect=[failed_inst, restored])
+    storage.get_flow = AsyncMock(return_value=_flow_row())
+    storage.get_project = AsyncMock(return_value=_project_row(state="ARCHIVED"))
+    storage.get_project_history = AsyncMock(
+        return_value=[{"from_state": "FEASIBILITY_REPORT", "to_state": "ARCHIVED"}]
+    )
+    storage.transition_project = AsyncMock(
+        return_value=_project_row(state="FEASIBILITY_REPORT")
+    )
+    storage.activate_flow_nodes = AsyncMock(
+        return_value={"outcome": "applied", "instance": restored}
+    )
+    _patch(storage)
+
+    resp = await client.post(f"/flows/instances/{INST_ID}/retry")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "RUNNING"
+    assert body["active_node_ids"] == ["approval_gate"]
+    assert body["retry_count"] == 1
+
+    _, transition_kwargs = storage.transition_project.await_args
+    assert transition_kwargs["new_state"] == "FEASIBILITY_REPORT"
+    assert transition_kwargs["expected_state"] == "ARCHIVED"
+    assert transition_kwargs["event"] == "retry"
+    assert transition_kwargs["payload"]["instance_id"] == str(INST_ID)
+    assert transition_kwargs["payload"]["last_safe_node_id"] == "approval_gate"
+
+    activation = storage.activate_flow_nodes.await_args.kwargs
+    assert activation["instance_updates"]["status"] == "RUNNING"
+    assert activation["instance_updates"]["active_node_ids"] == ["approval_gate"]
+    assert activation["instance_updates"]["retry_count"] == 1
+
+
+@pytest.mark.anyio
+async def test_retry_running_instance_on_archived_project_still_returns_409(client):
+    """The terminal deferral is retry-of-FAILED/CANCELLED only: a RUNNING
+    instance on an ARCHIVED project keeps the PROJECT_TERMINAL rejection."""
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(
+        return_value=_instance_row(active_node_ids=["approval_gate"], status="RUNNING")
+    )
+    storage.get_flow = AsyncMock(return_value=_flow_row())
+    storage.get_project = AsyncMock(return_value=_project_row(state="ARCHIVED"))
+    storage.transition_project = AsyncMock()
+    storage.activate_flow_nodes = AsyncMock()
+    _patch(storage)
+
+    resp = await client.post(f"/flows/instances/{INST_ID}/retry")
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "PROJECT_TERMINAL"
+    storage.transition_project.assert_not_awaited()
+    storage.activate_flow_nodes.assert_not_awaited()
+
+
 # ── 8. Timeout → escalation to CEO ───────────────────────────────────────────
 
 

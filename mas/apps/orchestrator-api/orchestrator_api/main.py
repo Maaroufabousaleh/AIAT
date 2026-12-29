@@ -19255,6 +19255,68 @@ async def escalate_flow_instance(instance_id: UUID, req: dict[str, Any]) -> dict
     return _serialize(updated)
 
 
+async def _restore_terminal_project_for_flow_retry(
+    storage: AgentStorage,
+    instance: Mapping[str, Any],
+    last_safe_node_id: str | None,
+) -> None:
+    """Return a terminal project to its last working state for a flow retry.
+
+    ARCHIVED/COMPLETED have no outgoing edge in the workflow transition
+    table and FAILED only exposes RETRY -> RESTORE_LAST_SAFE_STATE, so the
+    controller cannot express this recovery.  Mirror it at the storage
+    boundary other flow events already use (flow_assigned/flow_switched):
+    one CAS-guarded ``transition_project`` to the project's last
+    dispatchable state — ``failed_from_state`` for a FAILED project, else
+    the newest dispatchable ``from_state`` in project history (the state
+    the project held before it was archived), else INIT (the controller's
+    own RESTORE_LAST_SAFE_STATE fallback).  The transition is recorded
+    with the RETRY event and a payload naming the retrying instance.
+    """
+
+    project_id = UUID(str(instance.get("project_id")))
+    project = await storage.get_project(project_id)
+    if project is None:
+        raise HTTPException(404, f"Project {project_id} not found")
+    current_state = str(project.get("state") or "").upper()
+
+    target_state: str | None = None
+    failed_from_state = str(project.get("failed_from_state") or "").upper()
+    if failed_from_state in DISPATCHABLE_PROJECT_STATES:
+        target_state = failed_from_state
+    if target_state is None:
+        history = await storage.get_project_history(project_id, limit=100)
+        for row in history or []:
+            candidate = str(row.get("from_state") or "").upper()
+            if candidate in DISPATCHABLE_PROJECT_STATES:
+                target_state = candidate
+                break
+    target_state = target_state or ProjectState.INIT.value
+
+    restored = await storage.transition_project(
+        project_id,
+        new_state=target_state,
+        event=WorkflowEvent.RETRY.value,
+        triggered_by="system:flow_retry",
+        payload={
+            "instance_id": str(instance["id"]),
+            "from_state": current_state,
+            "to_state": target_state,
+            "last_safe_node_id": last_safe_node_id,
+            "reason": "flow_instance_retry",
+        },
+        expected_state=current_state,
+    )
+    if restored is None:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "FLOW_INSTANCE_CHANGED",
+                "message": "The project changed before retry; reload and retry.",
+            },
+        )
+
+
 @app.post("/flows/instances/{instance_id}/retry")
 async def retry_flow_instance(instance_id: UUID) -> dict[str, Any]:
     """Retry a failed or cancelled flow instance."""
@@ -19265,10 +19327,25 @@ async def retry_flow_instance(instance_id: UUID) -> dict[str, Any]:
     instance = await storage.get_flow_instance(instance_id)
     if instance is None:
         raise HTTPException(404, f"Flow instance {instance_id} not found")
-    await _require_nonterminal_flow_project(storage, instance)
 
-    if instance["status"] not in ("FAILED", "CANCELLED"):
-        raise HTTPException(409, f"Instance is not in FAILED or CANCELLED state")
+    # A FAILED/CANCELLED instance settling back to RUNNING at its last
+    # safe node is recovery, not new work dispatch, so a terminal project
+    # must not block the retry itself.  Defer only the PROJECT_TERMINAL
+    # rejection for an eligible instance until the project is restored
+    # below; every other status keeps the guard (and its 409) unchanged.
+    terminal_project_exc: HTTPException | None = None
+    try:
+        await _require_nonterminal_flow_project(storage, instance)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if detail.get("code") != "PROJECT_TERMINAL" or str(
+            instance.get("status") or ""
+        ).upper() not in {"FAILED", "CANCELLED"}:
+            raise
+        terminal_project_exc = exc
+
+    if str(instance.get("status") or "").upper() not in ("FAILED", "CANCELLED"):
+        raise HTTPException(409, "Instance is not in FAILED or CANCELLED state")
 
     flow = await storage.get_flow(instance["flow_id"])
     if flow is None:
@@ -19277,6 +19354,13 @@ async def retry_flow_instance(instance_id: UUID) -> dict[str, Any]:
     definition = parse_flow_definition(flow["definition_json"])
     context_json = dict(instance.get("context_json") or {})
     last_safe_node_id = context_json.get("last_safe_node_id")
+
+    if terminal_project_exc is not None:
+        await _restore_terminal_project_for_flow_retry(
+            storage,
+            instance,
+            last_safe_node_id if isinstance(last_safe_node_id, str) else None,
+        )
 
     if isinstance(last_safe_node_id, str) and definition.get_node(last_safe_node_id) is not None:
         retry_count = int(instance.get("retry_count") or 0) + 1
