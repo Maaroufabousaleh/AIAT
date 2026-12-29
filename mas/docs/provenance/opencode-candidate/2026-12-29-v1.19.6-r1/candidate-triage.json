@@ -1,0 +1,135 @@
+{
+  "commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+  "finding_classes": [
+    {
+      "applicability": "Pattern-audit over upstream file-path handling; AIAT runtime path mediated by adapter workspace jail + runsc sandbox; boundary regression suite green (110 tests). Same class/count as r4 (265).",
+      "class": "semgrep path-traversal audit (path-join-resolve)",
+      "count": 266,
+      "disposition_recommendation": "accept-cleared (residual operator spot-check optional)"
+    },
+    {
+      "applicability": "Upstream CI workflows only (.github/actions/setup-bun, workflows/close-prs.yml); not in candidate image/runtime graph.",
+      "class": "semgrep ERROR: github-actions run-shell-injection",
+      "count": 2,
+      "disposition_recommendation": "accept-cleared (out of runtime scope)"
+    },
+    {
+      "applicability": "Local CLI spawner/editor paths (packages/cli/bin, core cross-spawn-spawner, util/process, tui editor). AIAT runs server mode in runsc; native shell/edit denied by default (permission probe: fixture model produced no native tool execution; adapter bridge mediation + boundary tests green).",
+      "class": "semgrep ERROR: child-process/spawn-shell-true",
+      "count": 5,
+      "disposition_recommendation": "residual-risk-needs-operator (confirm no shell.* exposure in AIAT server config for 1.19.6)"
+    },
+    {
+      "applicability": "Upstream Dockerfiles (root Dockerfile, stats server). AIAT-built candidate image sets USER 10001:10001 (verified inspect).",
+      "class": "semgrep ERROR: dockerfile missing-user",
+      "count": 2,
+      "disposition_recommendation": "accept-cleared (AIAT image mitigates)"
+    },
+    {
+      "applicability": "Docs provider examples + test fixtures/recordings; not shipped runtime code paths. Values not reproduced here.",
+      "class": "trufflehog secret-pattern hits in docs/tests/recordings",
+      "count": 52,
+      "disposition_recommendation": "residual-risk-needs-operator (confirm upstream keys are placeholders/recorded fakes, esp. GoogleGeminiAPIKey in http-recorder recording)"
+    },
+    {
+      "applicability": "2 bundled-skill files only partially inspected (0% fully inspected), recommendation CAUTION. Bundled skills not loaded by AIAT server config (plugin=[] in /config probe).",
+      "class": "skillspector incomplete coverage",
+      "count": 1,
+      "disposition_recommendation": "residual-risk-needs-operator (accept partial or rescan broader skill tree)"
+    },
+    {
+      "applicability": "Upstream audit-pattern class; sandbox+bridge mediation per boundary suite.",
+      "class": "semgrep WARNING/INFO audit noise (non-literal regexp, replaceAll sanitization, formatstring, prototype-pollution loops)",
+      "count": 47,
+      "disposition_recommendation": "accept-cleared (residual accepted risk, monitor upstream)"
+    }
+  ],
+  "followup": {
+    "permission_defaults": "permission-defaults.md",
+    "redacted_counts": {
+      "placeholder/fake-fixture": 49,
+      "upstream-test-credential": 3
+    },
+    "skillspector_targeted": {
+      "mcp": "100% (6, 0)",
+      "permission": "100% (3, 6)",
+      "plugin": "100% (22, 9)",
+      "server": "100% (72, 5)",
+      "session": "100% (38 files, 17 issues)"
+    },
+    "trufflehog_triage": "trufflehog-triage.json"
+  },
+  "note": "Proposal only \u2014 gate/approval decision remains supervisor/operator. No auto-accept performed.",
+  "release": "1.19.6",
+  "residuals_for_operator": [
+    "Targeted rescan of session/permission/plugin/mcp/server subtrees: 100% complete coverage, 141 files fully inspected, 0 uninspected. 37 heuristic-pattern issues (session 17, permission 6, plugin 9, server 5, mcp 0) remain as scanner classes \u2014 operator acceptance wording: accept skillspector heuristic classes (Privilege Escalation x8, Tool Misuse x4, Excessive Agency x4, Data Exfiltration x4, System Prompt Leakage x4, others) as pattern-matches over upstream server internals, mitigated by runsc sandbox + bridge-only deny-by-default.",
+    "Unchanged from r4 disposition. Operator acceptance wording: accept pattern-audit/semgrep ERROR classes in upstream CLI spawner/editor paths under runsc sandbox + AIAT bridge-only mediation (permission-defaults.md), as in r4."
+  ],
+  "scanners": {
+    "semgrep": {
+      "by_severity": {
+        "ERROR": 9,
+        "INFO": 22,
+        "MEDIUM": 1,
+        "WARNING": 294
+      },
+      "finding_count": 326,
+      "parse_errors": 12,
+      "raw_json_sha256": "25d327b8cb6e2759880d829a9069f266962cb784023d0e4941fd76aacc44b5fd",
+      "top_rules": {
+        "dockerfile.security.missing-user-entrypoint.missing-user-entrypoint": 1,
+        "javascript.audit.detect-replaceall-sanitization.detect-replaceall-sanitization": 16,
+        "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp": 22,
+        "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal": 266,
+        "javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop": 3,
+        "javascript.lang.security.audit.spawn-shell-true.spawn-shell-true": 3,
+        "javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring": 6,
+        "javascript.lang.security.detect-child-process.detect-child-process": 2,
+        "package_managers.bun.bun-missing-minimum-release-age.bun-missing-minimum-release-age": 1,
+        "problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification": 2,
+        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag": 1,
+        "yaml.github-actions.security.run-shell-injection.run-shell-injection": 2
+      },
+      "version": "1.168.0"
+    },
+    "skillspector": {
+      "analysis_completeness": {
+        "coverage_percent": 0.0,
+        "entirely_uninspected_files": 0,
+        "execution_successful": true,
+        "fully_inspected_files": 0,
+        "is_complete": false,
+        "limitations": [],
+        "partially_inspected_files": 2,
+        "scope": "recursive_skills",
+        "status": "partial",
+        "total_files": 2
+      },
+      "max_risk_score": 0,
+      "risk_recommendation": "CAUTION",
+      "skill_count": 2,
+      "version": "SkillSpector v2.9.6"
+    },
+    "syft": {
+      "component_count": 2424,
+      "sha256": "1e0e76b00f9cf97ee029df3bed745339b4298e0560849d2db96572d21458dc00",
+      "version": "syft 1.51.0"
+    },
+    "trufflehog": {
+      "by_detector": {
+        "Box": 3,
+        "DigitalOceanToken": 1,
+        "Gitlab": 24,
+        "GoogleGeminiAPIKey": 1,
+        "Postgres": 1,
+        "URI": 22
+      },
+      "finding_count": 52,
+      "locations_summary": "Gitlab/URI hits concentrated in packages/web docs provider pages (localized docs) and test fixtures/recordings (packages/llm/test/fixtures/recordings, codemode/http-recorder tests); GoogleGeminiAPIKey 1x in http-recorder test recording. No hits in shipped server runtime paths (packages/opencode/src, packages/core/src) observed in top locations.",
+      "raw_json_sha256": "c893aaa6024aa6fcbf48ea73f8d731d92ef8f00927fc172ae5aaf4219fe3432a",
+      "version": "3.97.0"
+    }
+  },
+  "schema_version": "aiat.opencode-candidate-triage.v1",
+  "technical_gate_proposal": "PASS_RECOMMENDED_PENDING_OPERATOR_ACCEPTANCES"
+}

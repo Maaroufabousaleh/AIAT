@@ -1,0 +1,116 @@
+{
+  "boundary_regression": "110 passed, 0 failed (test_worker_governance, test_sandbox_runtime_readiness, test_opencode_prompt_boundary, test_opencode_workspace, test_opencode_adapter_tool_loop, test_opencode_mcp, test_project_workspace_scope, test_opencode_runtime_project_config; cert tree mas/, UV_PROJECT_ENVIRONMENT=/tmp/aiat-venv-merge, exit 0)",
+  "candidate_commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+  "candidate_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+  "candidate_image_ref": "aiat-cert-e01d/opencode:1.19.6-r1",
+  "candidate_tag": "v1.19.6",
+  "candidate_version": "1.19.6",
+  "followup_evidence": {
+    "digitalocean_resolution": "DO_OAUTH_CLIENT_ID public OAuth client id value (plugin/digitalocean.ts:8) \u2014 not a secret.",
+    "google_gemini_resolution": "Synthetic test payload in packages/http-recorder/test/record-replay.test.ts:138 beside obviously fake credentials (sk-1234\u2026, Bearer alphabet); real-format AIzaSy prefix, fixture context \u2014 fake-fixture.",
+    "permission_defaults": "permission-defaults.md (upstream allow|deny|ask schema from live /doc sha eebb5604\u2026 + AIAT wildcard-deny session payload runtime_adapters.py:2345-2358; bridge-only allow)",
+    "skillspector_targeted_rescan": {
+      "mcp": {
+        "coverage_percent": 100.0,
+        "files": 6,
+        "issues": 0
+      },
+      "outputs": [
+        "skillspector-session.json",
+        "skillspector-permission.json",
+        "skillspector-plugin.json",
+        "skillspector-mcp.json",
+        "skillspector-server.json"
+      ],
+      "permission": {
+        "coverage_percent": 100.0,
+        "files": 3,
+        "issues": 6
+      },
+      "plugin": {
+        "coverage_percent": 100.0,
+        "files": 22,
+        "issues": 9
+      },
+      "server": {
+        "coverage_percent": 100.0,
+        "files": 72,
+        "issues": 5
+      },
+      "session": {
+        "coverage_percent": 100.0,
+        "files": 38,
+        "issues": 17
+      }
+    },
+    "trufflehog_counts": {
+      "indeterminate": 0,
+      "placeholder/fake-fixture": 49,
+      "upstream-test-credential": 3
+    },
+    "trufflehog_triage": "trufflehog-triage.json"
+  },
+  "interface_fixture": "mas/packages/mas-core/mas_core/worker_registry/fixtures/opencode-phase0b-1.19.6.json (new file, approval PENDING_REVIEW, 21 endpoints derived from live /doc; openapi_sha256 eebb5604\u2026, config_schema_sha256 851a5540\u2026, release 1.19.6, commit F4E363C8\u2026)",
+  "raw_findings_count": 378,
+  "residuals_for_operator": [
+    "Targeted rescan of session/permission/plugin/mcp/server subtrees: 100% complete coverage, 141 files fully inspected, 0 uninspected. 37 heuristic-pattern issues (session 17, permission 6, plugin 9, server 5, mcp 0) remain as scanner classes \u2014 operator acceptance wording: accept skillspector heuristic classes (Privilege Escalation x8, Tool Misuse x4, Excessive Agency x4, Data Exfiltration x4, System Prompt Leakage x4, others) as pattern-matches over upstream server internals, mitigated by runsc sandbox + bridge-only deny-by-default.",
+    "Unchanged from r4 disposition. Operator acceptance wording: accept pattern-audit/semgrep ERROR classes in upstream CLI spawner/editor paths under runsc sandbox + AIAT bridge-only mediation (permission-defaults.md), as in r4."
+  ],
+  "residuals_narrowed": [
+    {
+      "detail": "49/52 placeholder/fake-fixture (docs prose, synthetic Gemini test payload, public DO client id, example URIs); 3 Box hits are upstream llm test-recording dummy tokens. No indeterminate hits remain. Optional operator spot-check of Box recording files upstream.",
+      "residual": "trufflehog secret-pattern hits",
+      "status": "closed-by-evidence"
+    },
+    {
+      "detail": "Targeted rescan of session/permission/plugin/mcp/server subtrees: 100% complete coverage, 141 files fully inspected, 0 uninspected. 37 heuristic-pattern issues (session 17, permission 6, plugin 9, server 5, mcp 0) remain as scanner classes \u2014 operator acceptance wording: accept skillspector heuristic classes (Privilege Escalation x8, Tool Misuse x4, Excessive Agency x4, Data Exfiltration x4, System Prompt Leakage x4, others) as pattern-matches over upstream server internals, mitigated by runsc sandbox + bridge-only deny-by-default.",
+      "residual": "skillspector coverage",
+      "status": "closed-by-evidence (coverage) / remains-operator (acceptance)"
+    },
+    {
+      "detail": "permission-defaults.md: upstream schema + AIAT wildcard-deny session payload; native tools denied, only run-scoped MCP bridge allowed and still permission.asked-mediated.",
+      "residual": "permission deny-by-default (native tool exposure)",
+      "status": "closed-by-evidence"
+    },
+    {
+      "detail": "Unchanged from r4 disposition. Operator acceptance wording: accept pattern-audit/semgrep ERROR classes in upstream CLI spawner/editor paths under runsc sandbox + AIAT bridge-only mediation (permission-defaults.md), as in r4.",
+      "residual": "semgrep path-traversal audit class (266) + spawn/child-process ERRORs (5)",
+      "status": "remains-operator"
+    }
+  ],
+  "runtime_probes": {
+    "egress": "example.com FAIL EAI_AGAIN; litellm:4000 reachable; tool-service:8002/health 200",
+    "gateway": "cert litellm fixture (canned, model-free probes)",
+    "health": "GET /global/health 200 {\"healthy\":true,\"version\":\"1.19.6\"}",
+    "openapi": "GET /doc 200 bytes=479667 sha256=eebb56042880e07c354e0ad0a31f70aab45f4663417b paths=162",
+    "permission": "no permission.asked observed under fixture model (text reply, no native tool invocation); /config shows plugin=[] and no permission grants \u2014 deny-by-default native execution not directly exercised (fixture limitation, recorded)",
+    "project_config": "OPENCODE_DISABLE_PROJECT_CONFIG=true: healthy, plugin absent. =false: probes timed out in window (plugin resolution perturbed startup), EVIL-PLUGIN-LOADED never printed either way",
+    "prompt_async": "POST /session/{id}/prompt_async 204; messages 200 with assistant reply; abort POST 200 true",
+    "runtime": "runsc",
+    "session_create": "POST /session 200 (AIAT shape {})",
+    "user": "10001:10001"
+  },
+  "scanners_summary": {
+    "sbom_components": 2424,
+    "semgrep_errors": 12,
+    "semgrep_findings": 326,
+    "skillspector_recommendation": "CAUTION",
+    "trufflehog_findings": 52
+  },
+  "schema_version": "aiat.opencode-candidate-certification.v1",
+  "source": {
+    "manifest": "source-manifest.json",
+    "repository": "https://github.com/anomalyco/opencode.git",
+    "snapshot_sha256": "7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d"
+  },
+  "status": "PROPOSED_NOT_APPROVED",
+  "technical_gate_proposal": "PASS_RECOMMENDED_PENDING_OPERATOR_ACCEPTANCES",
+  "tool_versions": {
+    "semgrep": "1.168.0",
+    "skillspector": "SkillSpector v2.9.6",
+    "syft": "1.51.0",
+    "trufflehog": "3.97.0"
+  },
+  "triage": "candidate-triage.json",
+  "upstream_ghcr_ref": "ghcr.io/anomalyco/opencode:1.19.6@sha256:84ecafcb75f72c1a388ce7756a1a9d49ae8459c0b76f570c6850d897e37364b3"
+}

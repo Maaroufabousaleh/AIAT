@@ -1,0 +1,29 @@
+{
+  "archive_sha256": "",
+  "clone_retained": false,
+  "commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+  "commit_url": "https://github.com/anomalyco/opencode/commit/f4e363c8295fa90a03dddc451882fffe8fbce357",
+  "file_count": 6651,
+  "ghcr": {
+    "amd64_manifest_digest": "sha256:84ecafcb75f72c1a388ce7756a1a9d49ae8459c0b76f570c6850d897e37364b3",
+    "arm64_manifest_digest": "sha256:be38ebc82f8f0858dc703e76e582c1d32bbdf8534ebfd7d3b4aef55585433965",
+    "image": "ghcr.io/anomalyco/opencode:1.19.6",
+    "index_digest": "sha256:de0dcdfb45b47080f9c01770cdd1c7af514cc2fb3dcd6cc3253b792fadb92dfa",
+    "verified_via_registry_api": true
+  },
+  "immutable_provenance_ref": true,
+  "npm_tarball": {
+    "sha1": "b28ce9cbeb2cfd7da464033cec062f2b545cf0c9",
+    "sha256": "ef5c2a900b41cdcddcd0009a535c8a9f34e536f91240d0156be4e2d0b0287d13",
+    "sha512_integrity": "sha512-x0yTvlq3Cyhp3z1IhsNlktLa9M/FSbpMWiDlcGljKMTlBKdHM/um/03JedJa71N2yNlHkOvOPI0H4tbyXuuGwA==",
+    "url": "https://registry.npmjs.org/opencode-ai/-/opencode-ai-1.19.6.tgz",
+    "verified_against_registry_metadata": true
+  },
+  "release": "1.19.6",
+  "repository": "https://github.com/anomalyco/opencode.git",
+  "scan_tree_git_metadata_excluded": true,
+  "snapshot_encoding": "xz",
+  "snapshot_path": "source-snapshot.tar.xz",
+  "snapshot_sha256": "7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d",
+  "tag": "v1.19.6"
+}

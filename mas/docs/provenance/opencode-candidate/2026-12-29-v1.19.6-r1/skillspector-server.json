@@ -1,0 +1,1195 @@
+{
+  "skill": {
+    "name": "unknown",
+    "source": "/home/maaro/aiat-cert-e01d/.g7-scratch2/packages/opencode/src/server",
+    "scanned_at": "2026-12-29T23:03:31.441612+00:00"
+  },
+  "risk_assessment": {
+    "score": 89,
+    "severity": "CRITICAL",
+    "recommendation": "DO_NOT_INSTALL",
+    "max_issue_severity": "HIGH"
+  },
+  "components": [
+    {
+      "path": "auth.ts",
+      "type": "typescript",
+      "lines": 48,
+      "executable": true,
+      "size_bytes": 1617,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "event.ts",
+      "type": "typescript",
+      "lines": 10,
+      "executable": true,
+      "size_bytes": 372,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "global-lifecycle.ts",
+      "type": "typescript",
+      "lines": 28,
+      "executable": true,
+      "size_bytes": 925,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "init-projectors.ts",
+      "type": "typescript",
+      "lines": 3,
+      "executable": true,
+      "size_bytes": 64,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "mdns.ts",
+      "type": "typescript",
+      "lines": 47,
+      "executable": true,
+      "size_bytes": 901,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "projectors.ts",
+      "type": "typescript",
+      "lines": 1,
+      "executable": true,
+      "size_bytes": 36,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "proxy-util.ts",
+      "type": "typescript",
+      "lines": 48,
+      "executable": true,
+      "size_bytes": 1383,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/AGENTS.md",
+      "type": "markdown",
+      "lines": 39,
+      "executable": false,
+      "size_bytes": 2716,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/api.ts",
+      "type": "typescript",
+      "lines": 97,
+      "executable": true,
+      "size_bytes": 3440,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/errors.ts",
+      "type": "typescript",
+      "lines": 193,
+      "executable": true,
+      "size_bytes": 4720,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/config.ts",
+      "type": "typescript",
+      "lines": 65,
+      "executable": true,
+      "size_bytes": 2515,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/control-plane.ts",
+      "type": "typescript",
+      "lines": 35,
+      "executable": true,
+      "size_bytes": 1362,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/control.ts",
+      "type": "typescript",
+      "lines": 76,
+      "executable": true,
+      "size_bytes": 2636,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/event.ts",
+      "type": "typescript",
+      "lines": 29,
+      "executable": true,
+      "size_bytes": 1143,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/experimental.ts",
+      "type": "typescript",
+      "lines": 275,
+      "executable": true,
+      "size_bytes": 11139,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/file.ts",
+      "type": "typescript",
+      "lines": 185,
+      "executable": true,
+      "size_bytes": 6172,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/global.ts",
+      "type": "typescript",
+      "lines": 139,
+      "executable": true,
+      "size_bytes": 4819,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/instance.ts",
+      "type": "typescript",
+      "lines": 206,
+      "executable": true,
+      "size_bytes": 7539,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/mcp.ts",
+      "type": "typescript",
+      "lines": 156,
+      "executable": true,
+      "size_bytes": 6110,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/metadata.ts",
+      "type": "typescript",
+      "lines": 18,
+      "executable": true,
+      "size_bytes": 563,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/permission.ts",
+      "type": "typescript",
+      "lines": 61,
+      "executable": true,
+      "size_bytes": 2386,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/project-copy.ts",
+      "type": "typescript",
+      "lines": 32,
+      "executable": true,
+      "size_bytes": 1414,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/project.ts",
+      "type": "typescript",
+      "lines": 93,
+      "executable": true,
+      "size_bytes": 3806,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/provider.ts",
+      "type": "typescript",
+      "lines": 101,
+      "executable": true,
+      "size_bytes": 3989,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/pty.ts",
+      "type": "typescript",
+      "lines": 172,
+      "executable": true,
+      "size_bytes": 6698,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/query.ts",
+      "type": "typescript",
+      "lines": 12,
+      "executable": true,
+      "size_bytes": 417,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/question.ts",
+      "type": "typescript",
+      "lines": 74,
+      "executable": true,
+      "size_bytes": 2915,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/session.ts",
+      "type": "typescript",
+      "lines": 462,
+      "executable": true,
+      "size_bytes": 20340,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/sync.ts",
+      "type": "typescript",
+      "lines": 113,
+      "executable": true,
+      "size_bytes": 4249,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/tui.ts",
+      "type": "typescript",
+      "lines": 208,
+      "executable": true,
+      "size_bytes": 8580,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/groups/workspace.ts",
+      "type": "typescript",
+      "lines": 141,
+      "executable": true,
+      "size_bytes": 5748,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/config.ts",
+      "type": "typescript",
+      "lines": 34,
+      "executable": true,
+      "size_bytes": 1248,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/control-plane.ts",
+      "type": "typescript",
+      "lines": 37,
+      "executable": true,
+      "size_bytes": 1455,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/control.ts",
+      "type": "typescript",
+      "lines": 43,
+      "executable": true,
+      "size_bytes": 1486,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/event.ts",
+      "type": "typescript",
+      "lines": 99,
+      "executable": true,
+      "size_bytes": 3714,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/experimental.ts",
+      "type": "typescript",
+      "lines": 193,
+      "executable": true,
+      "size_bytes": 7514,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/file.ts",
+      "type": "typescript",
+      "lines": 139,
+      "executable": true,
+      "size_bytes": 5791,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/global.ts",
+      "type": "typescript",
+      "lines": 126,
+      "executable": true,
+      "size_bytes": 4597,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/instance.ts",
+      "type": "typescript",
+      "lines": 110,
+      "executable": true,
+      "size_bytes": 3568,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/mcp.ts",
+      "type": "typescript",
+      "lines": 111,
+      "executable": true,
+      "size_bytes": 4342,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/permission.ts",
+      "type": "typescript",
+      "lines": 41,
+      "executable": true,
+      "size_bytes": 1327,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/project-copy.ts",
+      "type": "typescript",
+      "lines": 83,
+      "executable": true,
+      "size_bytes": 2760,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/project.ts",
+      "type": "typescript",
+      "lines": 63,
+      "executable": true,
+      "size_bytes": 2254,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/provider.ts",
+      "type": "typescript",
+      "lines": 116,
+      "executable": true,
+      "size_bytes": 4700,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/pty.ts",
+      "type": "typescript",
+      "lines": 272,
+      "executable": true,
+      "size_bytes": 11518,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/question.ts",
+      "type": "typescript",
+      "lines": 54,
+      "executable": true,
+      "size_bytes": 1750,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/session-errors.ts",
+      "type": "typescript",
+      "lines": 21,
+      "executable": true,
+      "size_bytes": 713,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/session.ts",
+      "type": "typescript",
+      "lines": 442,
+      "executable": true,
+      "size_bytes": 17584,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/sync.ts",
+      "type": "typescript",
+      "lines": 89,
+      "executable": true,
+      "size_bytes": 3492,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/tui.ts",
+      "type": "typescript",
+      "lines": 131,
+      "executable": true,
+      "size_bytes": 5077,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/handlers/workspace.ts",
+      "type": "typescript",
+      "lines": 102,
+      "executable": true,
+      "size_bytes": 4000,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/lifecycle.ts",
+      "type": "typescript",
+      "lines": 54,
+      "executable": true,
+      "size_bytes": 2173,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/authorization.ts",
+      "type": "typescript",
+      "lines": 153,
+      "executable": true,
+      "size_bytes": 5533,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/compression.ts",
+      "type": "typescript",
+      "lines": 64,
+      "executable": true,
+      "size_bytes": 2859,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/cors-vary.ts",
+      "type": "typescript",
+      "lines": 29,
+      "executable": true,
+      "size_bytes": 1325,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/error.ts",
+      "type": "typescript",
+      "lines": 44,
+      "executable": true,
+      "size_bytes": 1817,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/fence.ts",
+      "type": "typescript",
+      "lines": 25,
+      "executable": true,
+      "size_bytes": 1072,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/instance-context.ts",
+      "type": "typescript",
+      "lines": 43,
+      "executable": true,
+      "size_bytes": 1450,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/proxy.ts",
+      "type": "typescript",
+      "lines": 131,
+      "executable": true,
+      "size_bytes": 5323,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/schema-error.ts",
+      "type": "typescript",
+      "lines": 41,
+      "executable": true,
+      "size_bytes": 1701,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/middleware/workspace-routing.ts",
+      "type": "typescript",
+      "lines": 250,
+      "executable": true,
+      "size_bytes": 10005,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/public.ts",
+      "type": "typescript",
+      "lines": 537,
+      "executable": true,
+      "size_bytes": 21082,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/server.ts",
+      "type": "typescript",
+      "lines": 323,
+      "executable": true,
+      "size_bytes": 12518,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "routes/instance/httpapi/websocket-tracker.ts",
+      "type": "typescript",
+      "lines": 60,
+      "executable": true,
+      "size_bytes": 1824,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "server.ts",
+      "type": "typescript",
+      "lines": 226,
+      "executable": true,
+      "size_bytes": 8143,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared/fence.ts",
+      "type": "typescript",
+      "lines": 60,
+      "executable": true,
+      "size_bytes": 1914,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared/pty-ticket.ts",
+      "type": "typescript",
+      "lines": 4,
+      "executable": true,
+      "size_bytes": 213,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared/public-ui.ts",
+      "type": "typescript",
+      "lines": 12,
+      "executable": true,
+      "size_bytes": 498,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared/tui-control.ts",
+      "type": "typescript",
+      "lines": 28,
+      "executable": true,
+      "size_bytes": 599,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared/ui.ts",
+      "type": "typescript",
+      "lines": 107,
+      "executable": true,
+      "size_bytes": 4325,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared/workspace-routing.ts",
+      "type": "typescript",
+      "lines": 45,
+      "executable": true,
+      "size_bytes": 1833,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "tui-event.ts",
+      "type": "typescript",
+      "lines": 1,
+      "executable": true,
+      "size_bytes": 57,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    }
+  ],
+  "structured_summaries": [],
+  "issues": [
+    {
+      "id": "PE3",
+      "finding_id": "finding-9815eb699e7443748a7249bb1c25af4b",
+      "category": "Privilege Escalation",
+      "pattern": "Credential Access",
+      "severity": "HIGH",
+      "confidence": 0.6,
+      "location": {
+        "file": "routes/instance/httpapi/handlers/pty.ts",
+        "start_line": 71,
+        "end_line": null
+      },
+      "finding": ".env\"",
+      "explanation": "Code accesses credential files (SSH keys, AWS credentials, etc.). This could indicate credential theft attempts.",
+      "remediation": "Remove references to credential paths. Use environment variables or secrets managers. For docs, use placeholder paths (e.g., /path/to/config). Never load .env or token files in production code paths.",
+      "code_snippet": "\n    const create = Effect.fn(\"PtyHttpApi.create\")(function* (ctx: { payload: typeof Pty.CreateInput.Type }) {\n      const cwd = ctx.payload.cwd || (yield* InstanceState.context).directory\n      const shell = yield* plugin.trigger(\"shell.env\", { cwd }, { env: {} as Record<string, string> })\n      return yield* pty(\n        Pty.Service.use((service) =>\n          service.create({",
+      "intent": null,
+      "tags": [
+        "Privilege Escalation"
+      ],
+      "evidence": {},
+      "match_fingerprint": "933e7e6dda63d615cb9ac0846682521855cd79c351e84f3fa87d934c18b752db",
+      "occurrences": [
+        {
+          "file": "routes/instance/httpapi/handlers/pty.ts",
+          "start_line": 71,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "PE3",
+      "finding_id": "finding-2eac946118524a7580494a34b3c42f67",
+      "category": "Privilege Escalation",
+      "pattern": "Credential Access",
+      "severity": "HIGH",
+      "confidence": 0.6,
+      "location": {
+        "file": "routes/instance/httpapi/handlers/pty.ts",
+        "start_line": 78,
+        "end_line": null
+      },
+      "finding": ".env ",
+      "explanation": "Code accesses credential files (SSH keys, AWS credentials, etc.). This could indicate credential theft attempts.",
+      "remediation": "Remove references to credential paths. Use environment variables or secrets managers. For docs, use placeholder paths (e.g., /path/to/config). Never load .env or token files in production code paths.",
+      "code_snippet": "            ...ctx.payload,\n            args: ctx.payload.args ? [...ctx.payload.args] : undefined,\n            cwd,\n            env: { ...ctx.payload.env, ...shell.env },\n          }),\n        ),\n      )",
+      "intent": null,
+      "tags": [
+        "Privilege Escalation"
+      ],
+      "evidence": {},
+      "match_fingerprint": "66ef81c27c03406fd9935e5fc86fc4126d7150c15b8d076fdc528d05cea7c7bf",
+      "occurrences": [
+        {
+          "file": "routes/instance/httpapi/handlers/pty.ts",
+          "start_line": 78,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "YR2",
+      "finding_id": "finding-07d38491cfaa4bf9ba370aaff4efdfb7",
+      "category": "YARA Match",
+      "pattern": "YARA rule 'python_webshell': Python webshell \u2014 exec/eval/os.popen on request input [webshells]",
+      "severity": "HIGH",
+      "confidence": 0.75,
+      "location": {
+        "file": "routes/instance/httpapi/middleware/authorization.ts",
+        "start_line": 80,
+        "end_line": null
+      },
+      "finding": "exec(request.",
+      "explanation": "YARA rule matched a known webshell pattern (PHP, Python, JSP, or ASPX webshell).",
+      "remediation": "Remove the webshell code immediately. Webshells provide unauthorized remote command execution. Audit the skill for additional backdoors or persistence mechanisms.",
+      "code_snippet": "    },\n    }),\n  )\n}\n\nfunction credentialFromRequest(request: HttpServerRequest.HttpServerRequest) {\n  return credentialFromURL(new URL(request.url, \"http://localhost\"), request)\n}\n\nfunction credentialFromURL(url: URL, request: HttpServerRequest.HttpServerRequest) {\n  const token = url.searchParams.get(AUTH_TOKEN_QUERY)\n  if (token) return decodeCredential(token)\n  const match = /^Basic\\s+(.+)$/i.exec(request.headers.authorization ?? \"\")\n  if (match) return decodeCredential(match[1])\n  return Effect.succeed(emptyCredential())\n}\n\nfunction validateRawCredential<A, E, R>(\n  effect: Effect.Effect<A, E, R>,\n  credential: ServerAuth.DecodedCredentials,\n  config: ServerAuth.Info,\n) {\n  if (!ServerAuth.required(config)) return effect\n  if (!ServerAuth.authorized(credential, config))\n    return Effect.succeed(\n      HttpServerResponse.empty({\n        status: UNAUTHORIZED,\n        headers: { \"www-authenticate\": WWW_AUTHENTICATE },\n      }),\n    )\n  return effect\n}\n\nexport const authorizationRout",
+      "intent": null,
+      "tags": [
+        "YARA Match"
+      ],
+      "evidence": {},
+      "match_fingerprint": "73a3568b21dfdefbcbb83284c913839a6fe7e3a753e67ed77546d0f53b67028f",
+      "occurrences": [
+        {
+          "file": "routes/instance/httpapi/middleware/authorization.ts",
+          "start_line": 80,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "P6",
+      "finding_id": "finding-4d8766d570344f38b5cf591ffbb820ac",
+      "category": "System Prompt Leakage",
+      "pattern": "Direct Prompt Extraction",
+      "severity": "HIGH",
+      "confidence": 0.85,
+      "location": {
+        "file": "shared/workspace-routing.ts",
+        "start_line": 15,
+        "end_line": null
+      },
+      "finding": "return rule",
+      "explanation": "Skill contains instructions that could directly expose system prompts, internal rules, or hidden instructions to users or external parties.",
+      "remediation": "Remove any instructions that reveal, print, or output system prompts or internal rules. System instructions should never be exposed to end users.",
+      "code_snippet": "  for (const rule of RULES) {\n    if (rule.method && rule.method !== method) continue\n    const match = rule.exact ? path === rule.path : path === rule.path || path.startsWith(rule.path + \"/\")\n    if (match) return rule.action === \"local\"\n  }\n  return false\n}",
+      "intent": null,
+      "tags": [
+        "System Prompt Leakage"
+      ],
+      "evidence": {},
+      "match_fingerprint": "457bb74dd0eb3f195d54fbf3bf07e26dc6f982b06ad90b9a248f56071c83b964",
+      "occurrences": [
+        {
+          "file": "shared/workspace-routing.ts",
+          "start_line": 15,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "OH3",
+      "finding_id": "finding-b5487cbcbebd41dc8569704fe8ee7510",
+      "category": "Output Handling",
+      "pattern": "Unbounded Output",
+      "severity": "MEDIUM",
+      "confidence": 0.6,
+      "location": {
+        "file": "routes/instance/httpapi/middleware/schema-error.ts",
+        "start_line": 7,
+        "end_line": null
+      },
+      "finding": "no truncation",
+      "explanation": "Output size or generation rate is not bounded. Unbounded output enables denial-of-service through resource exhaustion, log flooding, or context-window stuffing.",
+      "remediation": "Set explicit limits on output length, generation count, and rate. Use max_tokens and truncation to prevent unbounded output.",
+      "code_snippet": "import { InvalidRequestError } from \"../errors\"\n\n// Effect's Issue formatter recursively dumps the rejected `actual` value with\n// no truncation, so a 5KB invalid array produces a ~360KB string. Cap to keep\n// 4xx responses small and avoid mirroring entire request payloads (which may\n// contain secrets) into the response body and log file.\nconst REASON_LIMIT = 1024",
+      "intent": null,
+      "tags": [
+        "Output Handling"
+      ],
+      "evidence": {},
+      "match_fingerprint": "fc508b7c753a33ff599f384b995b6cc27178b797c83acba1ececf2be1ed0a034",
+      "occurrences": [
+        {
+          "file": "routes/instance/httpapi/middleware/schema-error.ts",
+          "start_line": 7,
+          "end_line": null
+        }
+      ]
+    }
+  ],
+  "suppressed_count": 0,
+  "suppressed": [],
+  "metadata": {
+    "has_executable_scripts": true,
+    "skillspector_version": "2.9.6",
+    "llm_requested": false,
+    "llm_available": false,
+    "meta_analysis_applied": false,
+    "inference_usage": [],
+    "filtering_mode": "heuristic"
+  },
+  "execution_successful": true,
+  "analysis_completeness": {
+    "total_components": 72,
+    "scanned_components": 72,
+    "coverage_percent": 100.0,
+    "is_complete": true,
+    "status": "complete",
+    "execution_successful": true,
+    "fully_inspected_files": 72,
+    "partially_inspected_files": 0,
+    "entirely_uninspected_files": 0,
+    "ledger_exceptions": [],
+    "scope_exclusions": [],
+    "analyzer_statuses": [
+      {
+        "analyzer_id": "artifact_integrity",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "behavioral_ast",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "no_applicable_files",
+        "message": "No files matched this analyzer's applicability contract."
+      },
+      {
+        "analyzer_id": "behavioral_taint_tracking",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "no_applicable_files",
+        "message": "No files matched this analyzer's applicability contract."
+      },
+      {
+        "analyzer_id": "mcp_least_privilege",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "manifest_absent",
+        "message": "No compatible manifest was present for this analyzer."
+      },
+      {
+        "analyzer_id": "mcp_rug_pull",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "mcp_tool_poisoning",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "manifest_absent",
+        "message": "No compatible manifest was present for this analyzer."
+      },
+      {
+        "analyzer_id": "meta_analyzer",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "semantic_developer_intent",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "semantic_quality_policy",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "semantic_security_discovery",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "static_patterns_agent_snooping",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_anti_refusal",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_data_exfiltration",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_deserialization",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_excessive_agency",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_harmful_content",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_memory_poisoning",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_output_handling",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_privilege_escalation",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_prompt_injection",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_rogue_agent",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_ssrf",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_supply_chain",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_system_prompt_leakage",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_tool_misuse",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_yara",
+        "status": "completed",
+        "planned_work": 72,
+        "completed": 72,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      }
+    ],
+    "references": [],
+    "limitations": [],
+    "findings_before_filtering": 5,
+    "findings_after_filtering": 5
+  }
+}

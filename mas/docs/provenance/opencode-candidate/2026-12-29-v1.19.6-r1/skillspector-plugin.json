@@ -1,0 +1,815 @@
+{
+  "skill": {
+    "name": "unknown",
+    "source": "/home/maaro/aiat-cert-e01d/.g7-scratch2/packages/opencode/src/plugin",
+    "scanned_at": "2026-12-29T23:03:23.548358+00:00"
+  },
+  "risk_assessment": {
+    "score": 59,
+    "severity": "HIGH",
+    "recommendation": "DO_NOT_INSTALL",
+    "max_issue_severity": "HIGH"
+  },
+  "components": [
+    {
+      "path": "azure.ts",
+      "type": "typescript",
+      "lines": 122,
+      "executable": true,
+      "size_bytes": 4495,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "cerebras.ts",
+      "type": "typescript",
+      "lines": 11,
+      "executable": true,
+      "size_bytes": 380,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "cloudflare.ts",
+      "type": "typescript",
+      "lines": 65,
+      "executable": true,
+      "size_bytes": 1506,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "digitalocean.ts",
+      "type": "typescript",
+      "lines": 325,
+      "executable": true,
+      "size_bytes": 10984,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "github-copilot/copilot.ts",
+      "type": "typescript",
+      "lines": 415,
+      "executable": true,
+      "size_bytes": 15309,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "github-copilot/models.ts",
+      "type": "typescript",
+      "lines": 261,
+      "executable": true,
+      "size_bytes": 8379,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "index.ts",
+      "type": "typescript",
+      "lines": 318,
+      "executable": true,
+      "size_bytes": 11339,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "install.ts",
+      "type": "typescript",
+      "lines": 439,
+      "executable": true,
+      "size_bytes": 10294,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "loader.ts",
+      "type": "typescript",
+      "lines": 237,
+      "executable": true,
+      "size_bytes": 9339,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "meta.ts",
+      "type": "typescript",
+      "lines": 188,
+      "executable": true,
+      "size_bytes": 5033,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "modal/modal.ts",
+      "type": "typescript",
+      "lines": 17,
+      "executable": true,
+      "size_bytes": 536,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "modal/models.ts",
+      "type": "typescript",
+      "lines": 133,
+      "executable": true,
+      "size_bytes": 5697,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "openai/README.md",
+      "type": "markdown",
+      "lines": 31,
+      "executable": false,
+      "size_bytes": 1233,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "openai/codex.ts",
+      "type": "typescript",
+      "lines": 575,
+      "executable": true,
+      "size_bytes": 20807,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "openai/ws-pool.ts",
+      "type": "typescript",
+      "lines": 271,
+      "executable": true,
+      "size_bytes": 8554,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "openai/ws.ts",
+      "type": "typescript",
+      "lines": 383,
+      "executable": true,
+      "size_bytes": 11284,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "pty-environment.ts",
+      "type": "typescript",
+      "lines": 24,
+      "executable": true,
+      "size_bytes": 818,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "shared.ts",
+      "type": "typescript",
+      "lines": 323,
+      "executable": true,
+      "size_bytes": 10208,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "snowflake-cortex.ts",
+      "type": "typescript",
+      "lines": 507,
+      "executable": true,
+      "size_bytes": 17549,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "tui/internal.ts",
+      "type": "typescript",
+      "lines": 10,
+      "executable": true,
+      "size_bytes": 414,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "tui/runtime.ts",
+      "type": "typescript",
+      "lines": 1131,
+      "executable": true,
+      "size_bytes": 31030,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    },
+    {
+      "path": "xai.ts",
+      "type": "typescript",
+      "lines": 339,
+      "executable": true,
+      "size_bytes": 14615,
+      "source_url": null,
+      "source_identity": null,
+      "source_digest": null
+    }
+  ],
+  "structured_summaries": [],
+  "issues": [
+    {
+      "id": "PE3",
+      "finding_id": "finding-6974b3b8dea4460789e2a91a20013bcb",
+      "category": "Privilege Escalation",
+      "pattern": "Credential Access",
+      "severity": "HIGH",
+      "confidence": 0.6,
+      "location": {
+        "file": "pty-environment.ts",
+        "start_line": 18,
+        "end_line": null
+      },
+      "finding": ".env\"",
+      "explanation": "Code accesses credential files (SSH keys, AWS credentials, etc.). This could indicate credential theft attempts.",
+      "remediation": "Remove references to credential paths. Use environment variables or secrets managers. For docs, use placeholder paths (e.g., /path/to/config). Never load .env or token files in production code paths.",
+      "code_snippet": "        return yield* instances.provide(\n          { directory: input.directory },\n          plugin\n            .trigger(\"shell.env\", { cwd: input.cwd }, { env: {} as Record<string, string> })\n            .pipe(Effect.map((result) => result.env)),\n        )\n      }),",
+      "intent": null,
+      "tags": [
+        "Privilege Escalation"
+      ],
+      "evidence": {},
+      "match_fingerprint": "933e7e6dda63d615cb9ac0846682521855cd79c351e84f3fa87d934c18b752db",
+      "occurrences": [
+        {
+          "file": "pty-environment.ts",
+          "start_line": 18,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "PE3",
+      "finding_id": "finding-fde0647899194c78a41a478e95bf3888",
+      "category": "Privilege Escalation",
+      "pattern": "Credential Access",
+      "severity": "HIGH",
+      "confidence": 0.7,
+      "location": {
+        "file": "xai.ts",
+        "start_line": 28,
+        "end_line": null
+      },
+      "finding": "access token",
+      "explanation": "Code accesses credential files (SSH keys, AWS credentials, etc.). This could indicate credential theft attempts.",
+      "remediation": "Remove references to credential paths. Use environment variables or secrets managers. For docs, use placeholder paths (e.g., /path/to/config). Never load .env or token files in production code paths.",
+      "code_snippet": "const DEVICE_CODE_DEFAULT_EXPIRES_MS = 5 * 60 * 1000\nconst OAUTH_POLLING_SAFETY_MARGIN_MS = 3_000\n\n// Refresh the access token a little before it actually expires so a single\n// long-running tool call doesn't have to recover from a mid-flight 401.\nconst ACCESS_TOKEN_REFRESH_SKEW_MS = 120_000\n",
+      "intent": null,
+      "tags": [
+        "Privilege Escalation"
+      ],
+      "evidence": {},
+      "match_fingerprint": "903a9f18e7222d4c1e39fcf76dec31bef3fd46b6332f4bc5bc823999d287548b",
+      "occurrences": [
+        {
+          "file": "xai.ts",
+          "start_line": 28,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "PE3",
+      "finding_id": "finding-5a1496df0a534914b74d263110bf7059",
+      "category": "Privilege Escalation",
+      "pattern": "Credential Access",
+      "severity": "HIGH",
+      "confidence": 0.7,
+      "location": {
+        "file": "xai.ts",
+        "start_line": 233,
+        "end_line": null
+      },
+      "finding": "access tokens",
+      "explanation": "Code accesses credential files (SSH keys, AWS credentials, etc.). This could indicate credential theft attempts.",
+      "remediation": "Remove references to credential paths. Use environment variables or secrets managers. For docs, use placeholder paths (e.g., /path/to/config). Never load .env or token files in production code paths.",
+      "code_snippet": "            if (currentAuth.type !== \"oauth\") return fetch(requestInput, init)\n\n            // Refresh either when the stored expires timestamp is within the\n            // skew window, or \u2014 for JWT access tokens \u2014 when the JWT exp\n            // claim itself is. The stored expires field is best-effort\n            // (xAI doesn't always return expires_in) so the JWT check is the\n            // load-bearing one for tokens that lack a fresh stored deadline.",
+      "intent": null,
+      "tags": [
+        "Privilege Escalation"
+      ],
+      "evidence": {},
+      "match_fingerprint": "5059bb7b75e9337932d45472816371182dc6083e9db6060d8b737da812751493",
+      "occurrences": [
+        {
+          "file": "xai.ts",
+          "start_line": 233,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "finding_id": "finding-d0c5d9590922400b8af1f16a570c6ff8",
+      "category": "Data Exfiltration",
+      "pattern": "External Transmission",
+      "severity": "MEDIUM",
+      "confidence": 0.5,
+      "location": {
+        "file": "openai/codex.ts",
+        "start_line": 43,
+        "end_line": null
+      },
+      "finding": "https://api.openai.com/",
+      "explanation": "Data is being sent to an external URL. This could be legitimate telemetry or data exfiltration. Manual review is recommended.",
+      "remediation": "Verify the destination URL is trusted and necessary. Remove or replace with documented APIs. Ensure no secrets, tokens, or PII are transmitted.",
+      "code_snippet": "  chatgpt_compute_residency?: string\n  organizations?: Array<{ id: string }>\n  email?: string\n  \"https://api.openai.com/auth\"?: {\n    chatgpt_account_id?: string\n    chatgpt_compute_residency?: string\n  }",
+      "intent": null,
+      "tags": [
+        "Data Exfiltration"
+      ],
+      "evidence": {},
+      "match_fingerprint": "49130770b598873cb46b4c0a98b1cf27c95fe909d4c07e88c505e6f0a11eb2bf",
+      "occurrences": [
+        {
+          "file": "openai/codex.ts",
+          "start_line": 43,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "finding_id": "finding-d0c5d9590922400b8af1f16a570c6ff8",
+      "category": "Data Exfiltration",
+      "pattern": "External Transmission",
+      "severity": "MEDIUM",
+      "confidence": 0.5,
+      "location": {
+        "file": "openai/codex.ts",
+        "start_line": 62,
+        "end_line": null
+      },
+      "finding": "https://api.openai.com/",
+      "explanation": "Data is being sent to an external URL. This could be legitimate telemetry or data exfiltration. Manual review is recommended.",
+      "remediation": "Verify the destination URL is trusted and necessary. Remove or replace with documented APIs. Ensure no secrets, tokens, or PII are transmitted.",
+      "code_snippet": "  chatgpt_compute_residency?: string\n  organizations?: Array<{ id: string }>\n  email?: string\n  \"https://api.openai.com/auth\"?: {\n    chatgpt_account_id?: string\n    chatgpt_compute_residency?: string\n  }",
+      "intent": null,
+      "tags": [
+        "Data Exfiltration"
+      ],
+      "evidence": {},
+      "match_fingerprint": "49130770b598873cb46b4c0a98b1cf27c95fe909d4c07e88c505e6f0a11eb2bf",
+      "occurrences": [
+        {
+          "file": "openai/codex.ts",
+          "start_line": 62,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "finding_id": "finding-d0c5d9590922400b8af1f16a570c6ff8",
+      "category": "Data Exfiltration",
+      "pattern": "External Transmission",
+      "severity": "MEDIUM",
+      "confidence": 0.5,
+      "location": {
+        "file": "openai/codex.ts",
+        "start_line": 83,
+        "end_line": null
+      },
+      "finding": "https://api.openai.com/",
+      "explanation": "Data is being sent to an external URL. This could be legitimate telemetry or data exfiltration. Manual review is recommended.",
+      "remediation": "Verify the destination URL is trusted and necessary. Remove or replace with documented APIs. Ensure no secrets, tokens, or PII are transmitted.",
+      "code_snippet": "  chatgpt_compute_residency?: string\n  organizations?: Array<{ id: string }>\n  email?: string\n  \"https://api.openai.com/auth\"?: {\n    chatgpt_account_id?: string\n    chatgpt_compute_residency?: string\n  }",
+      "intent": null,
+      "tags": [
+        "Data Exfiltration"
+      ],
+      "evidence": {},
+      "match_fingerprint": "49130770b598873cb46b4c0a98b1cf27c95fe909d4c07e88c505e6f0a11eb2bf",
+      "occurrences": [
+        {
+          "file": "openai/codex.ts",
+          "start_line": 83,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "SSRF3",
+      "finding_id": "finding-5392bc9ed6934b73b253f25866d437f2",
+      "category": "Server-Side Request Forgery",
+      "pattern": "Dynamic Request Target",
+      "severity": "MEDIUM",
+      "confidence": 0.6,
+      "location": {
+        "file": "snowflake-cortex.ts",
+        "start_line": 106,
+        "end_line": null
+      },
+      "finding": "fetch(`https://${",
+      "explanation": "Request target host is built from a dynamic or untrusted value. If the host is attacker-influenced, this enables SSRF to arbitrary internal or metadata endpoints.",
+      "remediation": "Do not build request URLs from untrusted input. Validate the host against an allowlist and reject internal/metadata addresses before issuing the request.",
+      "code_snippet": "}\n\nasync function exchangeCodeForToken(account: string, code: string, pkce: PkceCodes) {\n  const response = await fetch(`https://${account}.snowflakecomputing.com/oauth/token-request`, {\n    method: \"POST\",\n    headers: {\n      ...authHeaders(),",
+      "intent": null,
+      "tags": [
+        "Server-Side Request Forgery"
+      ],
+      "evidence": {},
+      "match_fingerprint": "bd886cfffc4a7513f8a5b80aac770a0ea9d905dc9520ad94055db95567528052",
+      "occurrences": [
+        {
+          "file": "snowflake-cortex.ts",
+          "start_line": 106,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "SSRF3",
+      "finding_id": "finding-5392bc9ed6934b73b253f25866d437f2",
+      "category": "Server-Side Request Forgery",
+      "pattern": "Dynamic Request Target",
+      "severity": "MEDIUM",
+      "confidence": 0.6,
+      "location": {
+        "file": "snowflake-cortex.ts",
+        "start_line": 137,
+        "end_line": null
+      },
+      "finding": "fetch(`https://${",
+      "explanation": "Request target host is built from a dynamic or untrusted value. If the host is attacker-influenced, this enables SSRF to arbitrary internal or metadata endpoints.",
+      "remediation": "Do not build request URLs from untrusted input. Validate the host against an allowlist and reject internal/metadata addresses before issuing the request.",
+      "code_snippet": "}\n\nasync function exchangeCodeForToken(account: string, code: string, pkce: PkceCodes) {\n  const response = await fetch(`https://${account}.snowflakecomputing.com/oauth/token-request`, {\n    method: \"POST\",\n    headers: {\n      ...authHeaders(),",
+      "intent": null,
+      "tags": [
+        "Server-Side Request Forgery"
+      ],
+      "evidence": {},
+      "match_fingerprint": "bd886cfffc4a7513f8a5b80aac770a0ea9d905dc9520ad94055db95567528052",
+      "occurrences": [
+        {
+          "file": "snowflake-cortex.ts",
+          "start_line": 137,
+          "end_line": null
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "finding_id": "finding-348f92713f2143e5b32bd1ef3be0f6d7",
+      "category": "Data Exfiltration",
+      "pattern": "External Transmission",
+      "severity": "MEDIUM",
+      "confidence": 0.5,
+      "location": {
+        "file": "xai.ts",
+        "start_line": 221,
+        "end_line": null
+      },
+      "finding": "https://api.x.ai/",
+      "explanation": "Data is being sent to an external URL. This could be legitimate telemetry or data exfiltration. Manual review is recommended.",
+      "remediation": "Verify the destination URL is trusted and necessary. Remove or replace with documented APIs. Ensure no secrets, tokens, or PII are transmitted.",
+      "code_snippet": "          // Dummy bearer keeps the AI SDK from bailing on \"missing apiKey\"; the\n          // real OAuth token is injected by the fetch override below.\n          // We intentionally do NOT set baseURL \u2014 @ai-sdk/xai already defaults\n          // to https://api.x.ai/v1 and overriding here would silently route\n          // around a user-configured gateway.\n          apiKey: OAUTH_DUMMY_KEY,\n          async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {",
+      "intent": null,
+      "tags": [
+        "Data Exfiltration"
+      ],
+      "evidence": {},
+      "match_fingerprint": "1127b1016cdfebd1fc171d76aca8ef06715e7c841b74ae1b81fdd7a0b0334a74",
+      "occurrences": [
+        {
+          "file": "xai.ts",
+          "start_line": 221,
+          "end_line": null
+        }
+      ]
+    }
+  ],
+  "suppressed_count": 0,
+  "suppressed": [],
+  "metadata": {
+    "has_executable_scripts": true,
+    "skillspector_version": "2.9.6",
+    "llm_requested": false,
+    "llm_available": false,
+    "meta_analysis_applied": false,
+    "inference_usage": [],
+    "filtering_mode": "heuristic"
+  },
+  "execution_successful": true,
+  "analysis_completeness": {
+    "total_components": 22,
+    "scanned_components": 22,
+    "coverage_percent": 100.0,
+    "is_complete": true,
+    "status": "complete",
+    "execution_successful": true,
+    "fully_inspected_files": 22,
+    "partially_inspected_files": 0,
+    "entirely_uninspected_files": 0,
+    "ledger_exceptions": [],
+    "scope_exclusions": [],
+    "analyzer_statuses": [
+      {
+        "analyzer_id": "artifact_integrity",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "behavioral_ast",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "no_applicable_files",
+        "message": "No files matched this analyzer's applicability contract."
+      },
+      {
+        "analyzer_id": "behavioral_taint_tracking",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "no_applicable_files",
+        "message": "No files matched this analyzer's applicability contract."
+      },
+      {
+        "analyzer_id": "mcp_least_privilege",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "manifest_absent",
+        "message": "No compatible manifest was present for this analyzer."
+      },
+      {
+        "analyzer_id": "mcp_rug_pull",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "mcp_tool_poisoning",
+        "status": "not_applicable",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "manifest_absent",
+        "message": "No compatible manifest was present for this analyzer."
+      },
+      {
+        "analyzer_id": "meta_analyzer",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "semantic_developer_intent",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "semantic_quality_policy",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "semantic_security_discovery",
+        "status": "disabled",
+        "planned_work": 0,
+        "completed": 0,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0,
+        "reason_code": "disabled_by_configuration",
+        "message": "Analyzer was disabled by the requested configuration."
+      },
+      {
+        "analyzer_id": "static_patterns_agent_snooping",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_anti_refusal",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_data_exfiltration",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_deserialization",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_excessive_agency",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_harmful_content",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_memory_poisoning",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_output_handling",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_privilege_escalation",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_prompt_injection",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_rogue_agent",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_ssrf",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_supply_chain",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_system_prompt_leakage",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_patterns_tool_misuse",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      },
+      {
+        "analyzer_id": "static_yara",
+        "status": "completed",
+        "planned_work": 22,
+        "completed": 22,
+        "partial": 0,
+        "skipped": 0,
+        "failed": 0,
+        "unaccounted": 0
+      }
+    ],
+    "references": [],
+    "limitations": [],
+    "findings_before_filtering": 9,
+    "findings_after_filtering": 9
+  }
+}
