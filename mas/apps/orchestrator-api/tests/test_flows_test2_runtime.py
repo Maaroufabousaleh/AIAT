@@ -638,6 +638,266 @@ async def test_retry_after_rejected_terminal_restores_approval_gate(client):
     assert resp.json()["retry_count"] == 1
 
 
+def _terminal_aware_activate(storage, *, project_state: dict[str, str]):
+    """Fake activate_flow_nodes mirroring the real storage terminal guard."""
+
+    async def _activate(instance_id, **kwargs):
+        if project_state["state"] in {"COMPLETED", "ARCHIVED", "FAILED"} and not kwargs.get(
+            "allow_terminal_project"
+        ):
+            return {"outcome": "project_terminal"}
+        updates = kwargs["instance_updates"]
+        return {
+            "outcome": "applied",
+            "instance": _instance_row(
+                active_node_ids=updates.get("active_node_ids") or [],
+                status=updates.get("status") or "RUNNING",
+                context_json=updates.get("context_json") or {},
+                retry_count=updates.get("retry_count", 0),
+            ),
+        }
+
+    storage.activate_flow_nodes = AsyncMock(side_effect=_activate)
+
+
+@pytest.mark.anyio
+async def test_rejected_sequence_through_approval_resolution_fails_switch(client):
+    """
+    UI sequence: reject at the approval gate (project transitions to
+    ARCHIVED), then complete the decision switch. The switch must still
+    settle the instance FAILED (routing to the failed end), and retry must
+    restore the approval gate.
+
+    The instance context fed to the switch step is the exact
+    ``instance_updates`` the approval-resolution handler persisted, not a
+    hand-set fixture.
+    """
+    initial = _instance_row(
+        active_node_ids=["approval_gate"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "analysis"},
+    )
+    storage = MagicMock()
+    _mock_bound_approval_resolution(storage, initial=initial, resolved=initial, execution_id=7)
+    persisted: dict = {}
+
+    async def _resolve_gate(*_args, **kwargs):
+        persisted.update(kwargs["instance_updates"])
+        return {
+            "outcome": "applied",
+            "instance": _instance_row(
+                active_node_ids=kwargs["instance_updates"]["active_node_ids"],
+                status=kwargs["instance_updates"]["status"],
+                context_json=dict(kwargs["instance_updates"]["context_json"]),
+            ),
+            "activated_node_ids": ["decision_switch"],
+        }
+
+    storage.resolve_flow_approval_gate = AsyncMock(side_effect=_resolve_gate)
+    _patch(storage)
+
+    resp = await client.post(
+        f"/flows/instances/{INST_ID}/node-action",
+        headers=OPERATOR_HEADERS,
+        json={"node_id": "approval_gate", "action": "complete", "decision": "rejected"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert persisted["context_json"]["approval"] == "rejected"
+    assert persisted["active_node_ids"] == ["decision_switch"]
+
+    # The decisions endpoint transitions the project to ARCHIVED on reject;
+    # the switch completion now runs against that terminal project.
+    project_state = {"state": "ARCHIVED"}
+    switch_instance = _instance_row(
+        active_node_ids=["decision_switch"],
+        status="RUNNING",
+        context_json=dict(persisted["context_json"]),
+    )
+    storage.get_project = AsyncMock(
+        return_value={"id": str(PROJECT_ID), "state": project_state["state"]}
+    )
+    failed_expected = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json={
+            **persisted["context_json"],
+            "last_error": "Reached failed terminal node",
+        },
+    )
+    storage.get_flow_instance = AsyncMock(side_effect=[switch_instance, failed_expected])
+    storage.list_flow_node_executions = AsyncMock(
+        return_value=[
+            {"id": 1, "instance_id": INST_ID, "node_id": "start", "node_type": "start", "status": "COMPLETED"},
+            {"id": 2, "instance_id": INST_ID, "node_id": "analysis", "node_type": "task", "status": "COMPLETED"},
+            {"id": 3, "instance_id": INST_ID, "node_id": "approval_gate", "node_type": "approval", "status": "COMPLETED",
+             "output_json": {"approval": "rejected", "last_approval_decision": "rejected"}},
+            {"id": 4, "instance_id": INST_ID, "node_id": "decision_switch", "node_type": "switch", "status": "RUNNING"},
+        ]
+    )
+    _terminal_aware_activate(storage, project_state=project_state)
+
+    resp = await client.post(
+        f"/flows/instances/{INST_ID}/node-action",
+        json={"node_id": "decision_switch", "action": "complete"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "FAILED"
+    _, kwargs = storage.activate_flow_nodes.await_args
+    assert kwargs.get("allow_terminal_project") is True
+    assert kwargs["instance_updates"]["status"] == "FAILED"
+    assert kwargs["instance_updates"]["active_node_ids"] == []
+    assert kwargs["instance_updates"]["context_json"]["approval"] == "rejected"
+    assert kwargs["instance_updates"]["context_json"]["last_safe_node_id"] == "approval_gate"
+    assert kwargs["activations"][0]["node_id"] == "failed_terminal"
+
+    # Retry restores the approval gate (project back to a working state).
+    failed_inst = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json=dict(kwargs["instance_updates"]["context_json"]),
+    )
+    restored = _instance_row(
+        active_node_ids=["approval_gate"],
+        status="RUNNING",
+        context_json=dict(kwargs["instance_updates"]["context_json"]),
+        retry_count=1,
+    )
+    storage.get_project = AsyncMock(
+        return_value={"id": str(PROJECT_ID), "state": "IN_PROGRESS"}
+    )
+    storage.get_flow_instance = AsyncMock(side_effect=[failed_inst, restored])
+    storage.activate_flow_nodes = AsyncMock(
+        return_value={"outcome": "applied", "instance": restored}
+    )
+
+    resp = await client.post(f"/flows/instances/{INST_ID}/retry")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["active_node_ids"] == ["approval_gate"]
+
+
+@pytest.mark.anyio
+async def test_switch_completion_recovers_decision_from_approval_execution(client):
+    """
+    If the switch_key is missing from instance context (legacy/dropped
+    context), switch completion falls back to the completed approval
+    execution's recorded decision instead of parking RUNNING.
+    """
+    initial = _instance_row(
+        active_node_ids=["decision_switch"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "approval_gate"},
+    )
+    failed_expected = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json={
+            "last_safe_node_id": "approval_gate",
+            "approval": "rejected",
+            "last_error": "Reached failed terminal node",
+        },
+    )
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(side_effect=[initial, failed_expected])
+    storage.get_flow = AsyncMock(return_value=_flow_row())
+    storage.list_flow_node_executions = AsyncMock(
+        return_value=[
+            {"id": 3, "instance_id": INST_ID, "node_id": "approval_gate", "node_type": "approval", "status": "COMPLETED",
+             "output_json": {"approval": "rejected", "last_approval_decision": "rejected"}},
+            {"id": 4, "instance_id": INST_ID, "node_id": "decision_switch", "node_type": "switch", "status": "RUNNING"},
+        ]
+    )
+    _patch(storage)
+    _terminal_aware_activate(storage, project_state={"state": "IN_PROGRESS"})
+
+    resp = await client.post(
+        f"/flows/instances/{INST_ID}/node-action",
+        json={"node_id": "decision_switch", "action": "complete"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "FAILED"
+    _, kwargs = storage.activate_flow_nodes.await_args
+    assert kwargs["instance_updates"]["context_json"]["approval"] == "rejected"
+
+
+@pytest.mark.anyio
+async def test_switch_completion_without_any_decision_fails_not_parks(client):
+    """
+    Completing a switch with no matching case anywhere is a routing
+    failure: the instance lands FAILED (retryable), never RUNNING with
+    no active nodes.
+    """
+    initial = _instance_row(
+        active_node_ids=["decision_switch"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "approval_gate"},
+    )
+    failed_expected = _instance_row(
+        active_node_ids=[],
+        status="FAILED",
+        context_json={
+            "last_safe_node_id": "approval_gate",
+            "last_error": "Switch completed with no matching case",
+        },
+    )
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(side_effect=[initial, failed_expected])
+    storage.get_flow = AsyncMock(return_value=_flow_row())
+    storage.list_flow_node_executions = AsyncMock(
+        return_value=[
+            {"id": 3, "instance_id": INST_ID, "node_id": "approval_gate", "node_type": "approval", "status": "COMPLETED",
+             "output_json": {}},
+            {"id": 4, "instance_id": INST_ID, "node_id": "decision_switch", "node_type": "switch", "status": "RUNNING"},
+        ]
+    )
+    _patch(storage)
+    _terminal_aware_activate(storage, project_state={"state": "IN_PROGRESS"})
+
+    resp = await client.post(
+        f"/flows/instances/{INST_ID}/node-action",
+        json={"node_id": "decision_switch", "action": "complete"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "FAILED"
+    _, kwargs = storage.activate_flow_nodes.await_args
+    assert kwargs["instance_updates"]["status"] == "FAILED"
+    assert kwargs["instance_updates"]["active_node_ids"] == []
+    assert kwargs["instance_updates"]["context_json"]["last_error"]
+    assert kwargs["instance_updates"]["context_json"]["last_safe_node_id"] == "approval_gate"
+
+
+@pytest.mark.anyio
+async def test_switch_to_working_branch_still_blocked_on_terminal_project(client):
+    """
+    The terminal-project exemption is settlement-only: a switch routing to
+    a working branch keeps the PROJECT_TERMINAL guard.
+    """
+    initial = _instance_row(
+        active_node_ids=["decision_switch"],
+        status="RUNNING",
+        context_json={"last_safe_node_id": "approval_gate", "approval": "approved"},
+    )
+    storage = MagicMock()
+    storage.get_flow_instance = AsyncMock(return_value=initial)
+    storage.get_flow = AsyncMock(return_value=_flow_row())
+    storage.get_project = AsyncMock(
+        return_value={"id": str(PROJECT_ID), "state": "ARCHIVED"}
+    )
+    storage.list_flow_node_executions = AsyncMock(
+        return_value=[
+            {"id": 4, "instance_id": INST_ID, "node_id": "decision_switch", "node_type": "switch", "status": "RUNNING"},
+        ]
+    )
+    _patch(storage)
+    _terminal_aware_activate(storage, project_state={"state": "ARCHIVED"})
+
+    resp = await client.post(
+        f"/flows/instances/{INST_ID}/node-action",
+        json={"node_id": "decision_switch", "action": "complete"},
+    )
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "PROJECT_TERMINAL"
+
+
 # ── 7. Retry from FAILED → last safe state ────────────────────────────────────
 
 

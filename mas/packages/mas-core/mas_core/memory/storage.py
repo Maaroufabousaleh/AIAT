@@ -102,6 +102,7 @@ async def _lock_project_for_work(
     conn: Any,
     project_id: UUID,
     *,
+    allow_terminal: bool = False,
     dispatchable: bool = False,
 ) -> dict[str, Any]:
     """Lock the project row before admitting new project-bound work."""
@@ -115,7 +116,7 @@ async def _lock_project_for_work(
         return {"outcome": "project_not_found"}
     project = dict(project_row)
     state = str(project.get("state") or "").strip().upper()
-    if state in TERMINAL_PROJECT_STATES:
+    if state in TERMINAL_PROJECT_STATES and not allow_terminal:
         return {"outcome": "project_terminal", "project": project}
     if dispatchable and state not in DISPATCHABLE_PROJECT_STATES:
         return {"outcome": "project_not_dispatchable", "project": project}
@@ -2407,6 +2408,7 @@ class AgentStorage:
         execution_updates: list[dict[str, Any]] | None = None,
         project_event: dict[str, Any] | None = None,
         supersede_existing: bool = False,
+        allow_terminal_project: bool = False,
         supersede_reason: str = "Superseded by explicit flow retry",
     ) -> dict[str, Any]:
         """Atomically transition a flow and its node execution records.
@@ -2487,6 +2489,7 @@ class AgentStorage:
                 conn,
                 instance_hint["project_id"],
                 dispatchable=activates_work,
+                allow_terminal=allow_terminal_project,
             )
             if project_result["outcome"] != "allowed":
                 return {"outcome": project_result["outcome"]}

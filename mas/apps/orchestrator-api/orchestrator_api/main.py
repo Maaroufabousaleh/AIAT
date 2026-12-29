@@ -17867,6 +17867,7 @@ async def _transition_flow_instance(
     activations: list[dict[str, Any]] | None = None,
     execution_updates: list[dict[str, Any]] | None = None,
     project_event: dict[str, Any] | None = None,
+    allow_terminal_project: bool = False,
 ) -> dict[str, Any]:
     """CAS a flow status and its node executions in one storage transaction."""
 
@@ -17874,6 +17875,13 @@ async def _transition_flow_instance(
     if not inspect.iscoroutinefunction(transition):
         raise HTTPException(503, "Flow status transitions require durable compare-and-set storage")
     instance_id = UUID(str(instance["id"]))
+    transition_kwargs: dict[str, Any] = {}
+    if allow_terminal_project:
+        # Settlement-only exemption (e.g. a decision switch routing to a
+        # failed terminal after its rejection archived the project). Only
+        # forwarded when set so storage doubles without the parameter keep
+        # their fail-closed default.
+        transition_kwargs["allow_terminal_project"] = True
     result = await transition(
         instance_id,
         expected_statuses=expected_statuses,
@@ -17883,6 +17891,7 @@ async def _transition_flow_instance(
         activations=activations or [],
         execution_updates=execution_updates,
         project_event=project_event,
+        **transition_kwargs,
     )
     outcome = result.get("outcome")
     if outcome == "not_found":
@@ -18185,7 +18194,19 @@ async def _apply_flow_node_action(
     if instance is None:
         raise HTTPException(404, f"Flow instance {instance_id} not found")
 
-    await _require_nonterminal_flow_project(storage, instance)
+    # A rejected approval archives its project (terminal) before the
+    # operator completes the downstream decision switch, so the switch
+    # settlement below must not die at this guard. Defer only a
+    # PROJECT_TERMINAL rejection of a "complete" action until the node is
+    # resolved; every other action/node keeps the guard unchanged.
+    terminal_project_exc: HTTPException | None = None
+    try:
+        await _require_nonterminal_flow_project(storage, instance)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if req.action != "complete" or detail.get("code") != "PROJECT_TERMINAL":
+            raise
+        terminal_project_exc = exc
 
     flow = await storage.get_flow(instance["flow_id"])
     if flow is None:
@@ -18195,6 +18216,11 @@ async def _apply_flow_node_action(
     node = definition.get_node(req.node_id)
     if node is None:
         raise HTTPException(404, f"Node {req.node_id} not found in flow")
+    if terminal_project_exc is not None and not (
+        node.type == FlowNodeType.SWITCH and req.action == "complete"
+    ):
+        raise terminal_project_exc
+    allow_terminal_settlement = terminal_project_exc is not None
 
     active_node_ids = list(instance.get("active_node_ids") or [])
     current_context = dict(instance.get("context_json") or {})
@@ -18557,6 +18583,19 @@ async def _apply_flow_node_action(
         }
         historically_completed.add(req.node_id)  # include the node we just completed
 
+        # The switch key is normally persisted into instance context at
+        # approval resolution. If it is absent (legacy instance whose
+        # context lost the decision), recover it from the latest completed
+        # approval execution output instead of routing nowhere.
+        if node.type == FlowNodeType.SWITCH:
+            switch_key = str(node.config.get("switch_key") or "")
+            if switch_key and updated_context.get(switch_key) is None:
+                for past_execution in reversed(all_executions):
+                    past_output = past_execution.get("output_json")
+                    if isinstance(past_output, dict) and past_output.get(switch_key) is not None:
+                        updated_context[switch_key] = past_output[switch_key]
+                        break
+
         # Pass the just-completed node so get_next_nodes can walk outgoing edges,
         # and pass the full historical set so join nodes can check all branches.
         next_result = get_next_nodes(
@@ -18576,7 +18615,34 @@ async def _apply_flow_node_action(
                 "completed_at": now,
             }
         )
-        if not new_nodes and not next_result.is_blocked:
+        if (
+            node.type == FlowNodeType.SWITCH
+            and not new_nodes
+            and next_result.is_blocked
+            and not already_active
+        ):
+            # The operator completed the switch but no case matched and no
+            # decision is recoverable: routing failed terminally. Parking
+            # with no active nodes would strand the instance RUNNING.
+            updated_context["last_error"] = "Switch completed with no matching case"
+            if prior_last_safe_node_id is None:
+                updated_context.pop("last_safe_node_id", None)
+            else:
+                updated_context["last_safe_node_id"] = prior_last_safe_node_id
+            await _transition_flow_instance(
+                storage,
+                instance,
+                expected_statuses={"RUNNING", "WAITING_APPROVAL"},
+                instance_updates={
+                    "status": "FAILED",
+                    "active_node_ids": [],
+                    "completed_at": now,
+                    "context_json": updated_context,
+                },
+                execution_updates=execution_updates,
+                allow_terminal_project=allow_terminal_settlement,
+            )
+        elif not new_nodes and not next_result.is_blocked:
             # Check if an end node was just completed
             end_nodes = definition.get_end_nodes()
             if any(n.id == req.node_id for n in end_nodes):
@@ -18712,6 +18778,7 @@ async def _apply_flow_node_action(
                     },
                     activations=terminal_activations,
                     execution_updates=execution_updates,
+                    allow_terminal_project=allow_terminal_settlement,
                 )
             else:
                 merged_active = list(already_active | set(new_nodes))
