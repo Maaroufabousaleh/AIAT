@@ -1243,6 +1243,10 @@ executive-form, and confirmation controls (`f4ae7eb`).
 
 ## 1. How to use this documentation
 
+**External dependency reference.** The [OpenSandbox and MCP workspace proposal](Docs/current/OPEN_SANDBOX_MCP.md) is implemented separately from AIAT and AdvisorAI. No service build, deployment or certification belongs to this roadmap. Optional client evaluation follows the [worker-host contract](Docs/current/FEATURE_WORKER_HOST_EXECUTION.md) and P2 Workstream 3. Existing delivery order and release gates stand.
+
+Consult the [existing infrastructure review](Docs/current/FEATURE_WORKER_HOST_EXECUTION.md#existing-infrastructure-and-migration-decision) before adding launchers. Reuse upstream desktop and browser tooling first. Keep current routes until equivalence and rollback are demonstrated. OpenMausBot remains a viewer design reference.
+
 | Need | Read |
 | --- | --- |
 | Compact index of implemented capabilities, evidence, remaining work, and next documents | [AIAT Implementation Index](Docs/current/AIAT_IMPLEMENTATION_INDEX.md) |
@@ -2869,6 +2873,23 @@ remain open.
    retained `17f6547`/`def4fe9` certificates; [ ] add deployed external
    callback/delivery, provider outage recovery, production hold authority,
    durable audit, erasure, and restore rollback evidence.
+
+### Additive operator-UX target — Live Operations Center (2026-12-08)
+
+**Status: Target; implementation and certification not started by this decision.**
+Extend the existing dashboard with company-wide live work tracking and an
+optional animated office, backed by an AIAT-owned read-only activity projection.
+Reuse existing hierarchy, project, stream, run, approval, trace and usage
+surfaces; cover both governance agents and specialist workers. Evaluate
+Paperclip Office's rendering seam and Don't Be Michael's UX without importing
+their execution, permissions or control planes. Deliver the accessible work
+tracker and evidence links before office animation, then bounded replay and
+performance verification. Track under P1 operator UX without reordering P0
+release-integrity gates or changing existing alpha/release evidence.
+
+- [Feature contract](Docs/current/FEATURE_DASHBOARD_AND_OPERATOR_UX.md#live-operations-center--target)
+- [Implementation sequence](Docs/current/plans/P1_DEFAULT_PRODUCT_COMPLETION_PLAN.md#live-operations-center--planned-increment)
+- [OSS candidate decision](mas/docs/AIAT_OSS_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md#visualization-only-candidate-addendum--2026-12-08)
 
 ## 7. Available choices outside the minimal roadmap
 
