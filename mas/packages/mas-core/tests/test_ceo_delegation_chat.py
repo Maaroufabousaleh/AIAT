@@ -537,3 +537,173 @@ async def test_human_directive_text_only_turn_is_single_round():
     assert calls == []
     assert len(published) == 1
     assert published[0].payload["response"] == "The capital of France is Paris."
+
+
+def _delegate_args(**extra: Any) -> dict[str, Any]:
+    args: dict[str, Any] = {
+        "delegation_id": "delegate-bind",
+        "steps": [
+            {
+                "step_id": "s1",
+                "team_id": "dept_production",
+                "task_type": "delegate.execute",
+                "prompt": "Research mulching options",
+            }
+        ],
+    }
+    args.update(extra)
+    return args
+
+
+@pytest.mark.anyio
+async def test_human_directive_delegate_binds_uuid_from_prose_when_arg_omitted():
+    """Operator-direct envelope, UUID only in the operator's prose: the LLM
+    omits project_id, so the turn injects the prose UUID and the final text
+    (not raw tool summaries) becomes the RESPONSE."""
+
+    def responder(index: int) -> ChatResponse:
+        if index == 0:
+            return _tool_response("call-1", "department.delegate", _delegate_args())
+        return _text_response("Delegation delegate-bind is queued for dept_production.")
+
+    gateway = _SequenceGateway(responder)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {"delegation_id": kwargs["delegation_id"], "state": "QUEUED"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope(
+            "Please have the production department research mulching options "
+            f"on project {PROJECT_ID} and report back.",
+            project_id="operator-direct",
+        )
+    )
+
+    assert len(calls) == 1
+    assert calls[0][0] == "department.delegate"
+    assert calls[0][1]["project_id"] == PROJECT_ID
+    assert published[0].payload["response"] == (
+        "Delegation delegate-bind is queued for dept_production."
+    )
+    assert "result:" not in published[0].payload["response"]
+
+
+@pytest.mark.anyio
+async def test_human_directive_delegate_sentinel_arg_is_replaced_by_prose_uuid():
+    """The LLM copies the "operator-direct" sentinel from context into the
+    delegate args; the turn must overwrite it with the prose UUID instead of
+    letting the tool POST /projects/operator-direct/delegations."""
+
+    def responder(index: int) -> ChatResponse:
+        if index == 0:
+            return _tool_response(
+                "call-1",
+                "department.delegate",
+                _delegate_args(project_id="operator-direct"),
+            )
+        return _text_response("Delegation delegate-bind is queued for dept_production.")
+
+    gateway = _SequenceGateway(responder)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {"delegation_id": kwargs["delegation_id"], "state": "QUEUED"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope(
+            "Please have the production department research mulching options "
+            f"on project {PROJECT_ID} and report back.",
+            project_id="operator-direct",
+        )
+    )
+
+    assert len(calls) == 1
+    assert calls[0][1]["project_id"] == PROJECT_ID
+    assert published[0].payload["response"] == (
+        "Delegation delegate-bind is queued for dept_production."
+    )
+
+
+@pytest.mark.anyio
+async def test_human_directive_delegate_binds_project_from_prior_status_args():
+    """No UUID in the prose and an operator-direct envelope: round 1 the LLM
+    names the project in project.status args, round 2 it omits project_id on
+    department.delegate — the status-args UUID (the LLM's own choice) binds."""
+
+    def responder(index: int) -> ChatResponse:
+        if index == 0:
+            return _tool_response("call-1", "project.status", {"project_id": PROJECT_ID})
+        if index == 1:
+            return _tool_response("call-2", "department.delegate", _delegate_args())
+        return _text_response("I queued the follow-up research with dept_production.")
+
+    gateway = _SequenceGateway(responder)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        if tool_name == "project.status":
+            return {"id": kwargs["project_id"], "name": "Mulching Research", "state": "ACTIVE"}
+        return {"delegation_id": kwargs["delegation_id"], "state": "QUEUED"}
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope(
+            "Please check the mulching effort and have the production "
+            "department keep researching mulching options.",
+            project_id="operator-direct",
+        )
+    )
+
+    assert [name for name, _ in calls] == ["project.status", "department.delegate"]
+    assert calls[1][1]["project_id"] == PROJECT_ID
+    assert published[0].payload["response"] == (
+        "I queued the follow-up research with dept_production."
+    )
+
+
+@pytest.mark.anyio
+async def test_human_directive_delegate_without_any_project_asks_clarifying_question():
+    """No UUID anywhere and the LLM keeps delegating without a project: at
+    the round cap the RESPONSE is the clarifying question — never the raw
+    project_id_required summary or a 422 dump — and no sentinel is injected."""
+
+    gateway = _SequenceGateway(
+        lambda index: _tool_response(
+            f"call-{index}", "department.delegate", _delegate_args()
+        )
+    )
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute_tool(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        calls.append((tool_name, kwargs))
+        return {
+            "error": "project_id_required",
+            "error_code": "project_id_required",
+            "detail": "project_id is required and must be a UUID",
+        }
+
+    agent, published = _chat_agent(gateway, fake_execute_tool)
+    await agent._handle_human_directive(
+        _directive_envelope(
+            "Please have the production department research composting "
+            "options and report back.",
+            project_id="operator-direct",
+        )
+    )
+
+    assert len(gateway.calls) == 3
+    assert [name for name, _ in calls] == ["department.delegate"] * 3
+    assert all(kwargs.get("project_id") != "operator-direct" for _, kwargs in calls)
+    assert all("project_id" not in kwargs for _, kwargs in calls)
+    response = published[0].payload["response"]
+    assert response == (
+        "Which project should I delegate this to? Please name the project or its ID."
+    )
+    assert "422" not in response
+    assert "project_id_required" not in response

@@ -176,6 +176,9 @@ def _review_response_envelope(
 
 _GIT_OPERATIONS = {"init", "clone", "status", "sync", "commit", "push", "remove"}
 _GIT_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
+_UUID_SHAPED_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
 _GIT_REMOTE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,62}$")
 _GIT_SCP_RE = re.compile(r"^git@(?P<host>[A-Za-z0-9.-]+):(?P<path>[^\s]+)$")
 
@@ -1187,6 +1190,12 @@ class DepartmentDelegateTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> Any:
         project_id = kwargs.get("project_id", "")
+        if not isinstance(project_id, str) or _UUID_SHAPED_RE.fullmatch(project_id) is None:
+            return {
+                "error": "project_id_required",
+                "error_code": "project_id_required",
+                "detail": "project_id is required and must be a UUID",
+            }
         context = kwargs.get("_aiat_context")
         body = {
             "delegation_id": kwargs.get("delegation_id") or str(uuid4()),

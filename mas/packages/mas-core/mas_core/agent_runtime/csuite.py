@@ -55,6 +55,18 @@ logger = logging.getLogger(__name__)
 # stall the operator response or multiply LLM cost unboundedly.
 _MAX_HUMAN_DIRECTIVE_TOOL_ROUNDS = 3
 
+_UUID_TEXT_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+
+# Tool calls whose project binding the human-directive turn may supply when
+# the LLM omitted it or copied the "operator-direct" envelope sentinel.
+_PROJECT_ID_TOOLS = {"department.delegate", "department.delegate_status", "project.status"}
+
+_PROJECT_ID_REQUIRED_RESPONSE = (
+    "Which project should I delegate this to? Please name the project or its ID."
+)
+
 
 class CSuiteAgent(AdminAgent):
     """C-Suite advisory agent with review and domain specialization.
@@ -646,6 +658,7 @@ class CSuiteAgent(AdminAgent):
                     messages=messages,
                     project_id=project_id,
                     tools=tools,
+                    instruction=instruction,
                 )
             except BudgetExhausted:
                 logger.info(
@@ -690,6 +703,7 @@ class CSuiteAgent(AdminAgent):
         messages: list[dict[str, Any]],
         project_id: str,
         tools: list[ToolDefinition],
+        instruction: str | None = None,
     ) -> str:
         """Run a bounded multi-round LLM turn for operator chat.
 
@@ -719,6 +733,21 @@ class CSuiteAgent(AdminAgent):
         terminal_tools = {"human.notify", "human.await_decision"}
         action_tools = {tool.function.name for tool in tools}
         parts: list[str] = []
+        # Project candidates for delegate/status calls that arrive without a
+        # usable project_id (missing, or the LLM copied the "operator-direct"
+        # envelope sentinel into the args): the first UUID in the operator's
+        # own words, then a valid envelope binding, then the project the LLM
+        # itself named in an earlier project.status call this turn. Results
+        # of project.list are never used — that would be guessing.
+        instruction_text = (
+            instruction
+            if instruction is not None
+            else CSuiteAgent._directive_instruction_text(messages)
+        )
+        text_project_id = CSuiteAgent._extract_uuid(instruction_text)
+        envelope_project_id = project_id if CSuiteAgent._is_uuid_value(project_id) else None
+        status_project_id: str | None = None
+        last_tool_result: Any = None
         try:
             for round_index in range(_MAX_HUMAN_DIRECTIVE_TOOL_ROUNDS):
                 # This operator path is deliberately separate from think(),
@@ -827,9 +856,23 @@ class CSuiteAgent(AdminAgent):
                         )
                         continue
 
-                    if project_id and project_id != "operator-direct" and "project_id" not in args:
-                        args["project_id"] = project_id
+                    if tool_name == "project.status" and CSuiteAgent._is_uuid_value(
+                        args.get("project_id")
+                    ):
+                        status_project_id = str(args["project_id"])
+                    if tool_name in _PROJECT_ID_TOOLS:
+                        candidate = args.get("project_id")
+                        if candidate is None or (
+                            isinstance(candidate, str)
+                            and candidate.strip() in {"", "operator-direct"}
+                        ):
+                            injected = (
+                                text_project_id or envelope_project_id or status_project_id
+                            )
+                            if injected:
+                                args["project_id"] = injected
                     result = await self.execute_tool(tool_name, args)
+                    last_tool_result = result
                     parts.append(f"{tool_name} result: {self._compact_tool_result(result)}")
                     content = self._format_tool_result(result)
                     messages.append(
@@ -848,6 +891,8 @@ class CSuiteAgent(AdminAgent):
                 await self._llm.stop()
                 self._llm_started = False
 
+        if CSuiteAgent._is_project_id_required_result(last_tool_result):
+            return _PROJECT_ID_REQUIRED_RESPONSE
         return CSuiteAgent._clean_human_directive_text(
             "\n".join(part for part in parts if part)
         )
@@ -1070,14 +1115,41 @@ class CSuiteAgent(AdminAgent):
 
     @staticmethod
     def _extract_uuid(text: str, *, skip: str | None = None) -> str | None:
-        for match in re.finditer(
-            r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
-            text,
-        ):
+        if not isinstance(text, str):
+            return None
+        for match in _UUID_TEXT_RE.finditer(text):
             value = match.group(0)
             if value != skip:
                 return value
         return None
+
+    @staticmethod
+    def _is_uuid_value(value: Any) -> bool:
+        return isinstance(value, str) and _UUID_TEXT_RE.fullmatch(value) is not None
+
+    @staticmethod
+    def _is_project_id_required_result(result: Any) -> bool:
+        if not isinstance(result, dict):
+            return False
+        return (
+            result.get("error_code") == "project_id_required"
+            or result.get("error") == "project_id_required"
+        )
+
+    @staticmethod
+    def _directive_instruction_text(messages: list[dict[str, Any]]) -> str:
+        """Recover the operator's original words from the assembled prompt."""
+        for message in messages:
+            if message.get("role") != "user":
+                continue
+            content = message.get("content")
+            if not isinstance(content, str):
+                continue
+            marker = "## Human Directive\n"
+            if marker in content:
+                return content.split(marker, 1)[1].split("\n\n## Context", 1)[0]
+            return content
+        return ""
 
     @staticmethod
     def _extract_named_value(text: str) -> str | None:
