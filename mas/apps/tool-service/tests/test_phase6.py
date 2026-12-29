@@ -1118,3 +1118,81 @@ class TestHTTPIntegration:
         assert data["success"] is True
         assert data["duration_ms"] is not None
         assert data["duration_ms"] >= 0
+# Captured at import time, before the autouse conftest fixture replaces
+# WebSearchTool.execute with its registry-level fake.
+from tool_service.tools.web import WebSearchTool as _WebSearchTool  # noqa: E402
+
+_REAL_WEB_SEARCH_EXECUTE = _WebSearchTool.execute
+
+
+def _stub_ddg(monkeypatch, payload: dict):
+    """Replace the httpx client in web.py with a DDG payload stub."""
+    import tool_service.tools.web as web_mod
+
+    monkeypatch.setattr(web_mod.WebSearchTool, "execute", _REAL_WEB_SEARCH_EXECUTE)
+
+    class _Resp:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return payload
+
+    class _Client:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *args: object) -> bool:
+            return False
+
+        async def get(self, url: str, params: dict | None = None):
+            return _Resp()
+
+    monkeypatch.setattr(web_mod.httpx, "AsyncClient", _Client)
+    return web_mod.WebSearchTool()
+
+
+@pytest.mark.asyncio
+async def test_web_search_empty_ddg_result_is_flagged_not_silent(monkeypatch):
+    """DDG Instant Answer returns HTTP 200 with empty RelatedTopics for
+    most natural-language queries; the tool must say so explicitly instead
+    of a silent empty success the model cannot distinguish from no hits."""
+    tool = _stub_ddg(monkeypatch, {"RelatedTopics": []})
+
+    result = await tool.execute(query="mulching vegetable garden dry climate")
+
+    assert result["count"] == 0
+    assert result["results"] == []
+    assert result["no_results"] is True
+    assert "web_fetch" in result["warning"]
+
+
+@pytest.mark.asyncio
+async def test_web_search_nonempty_ddg_result_shape_unchanged(monkeypatch):
+    tool = _stub_ddg(
+        monkeypatch,
+        {
+            "RelatedTopics": [
+                {
+                    "Text": "Mulch - A layer of material applied to soil",
+                    "FirstURL": "https://example.org/mulch",
+                }
+            ]
+        },
+    )
+
+    result = await tool.execute(query="mulch", max_results=5)
+
+    assert result["count"] == 1
+    assert result["results"] == [
+        {
+            "title": "Mulch",
+            "url": "https://example.org/mulch",
+            "snippet": "Mulch - A layer of material applied to soil",
+        }
+    ]
+    assert "no_results" not in result
+    assert "warning" not in result

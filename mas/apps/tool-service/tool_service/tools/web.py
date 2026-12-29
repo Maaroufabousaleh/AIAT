@@ -110,11 +110,26 @@ class WebSearchTool(BaseTool):
                             }
                         )
 
-                return {
+                payload: dict[str, Any] = {
                     "query": query,
                     "results": results,
                     "count": len(results),
                 }
+                if not results:
+                    # The DuckDuckGo Instant Answer API holds no entry for
+                    # most natural-language queries and answers HTTP 200 with
+                    # an empty RelatedTopics list. That is not a search
+                    # error, but a silent empty success just makes the
+                    # calling model burn its loop on reworded retries.
+                    # Surface the emptiness explicitly so it can adapt
+                    # (shorter terms, or web_fetch of a known URL).
+                    payload["no_results"] = True
+                    payload["warning"] = (
+                        "No results: DuckDuckGo Instant Answer returned an empty "
+                        "result set for this query. Try shorter or reworded "
+                        "query terms, or fetch a known URL with web_fetch."
+                    )
+                return payload
         except httpx.HTTPError as e:
             logger.error("web_search_error", extra={"query": query, "error": str(e)}, exc_info=True)
             raise RuntimeError(f"Web search failed: {e}") from e

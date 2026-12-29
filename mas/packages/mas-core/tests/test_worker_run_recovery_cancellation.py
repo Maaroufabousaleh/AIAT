@@ -1554,3 +1554,96 @@ async def test_controller_preserves_artifacts_when_terminal_commit_outcome_is_am
 
     writer.assert_awaited_once()
     cleanup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_controller_empty_success_without_artifacts_fails_output_empty() -> None:
+    """Terminal success requires evidence: a successful result with blank
+    output and no artifacts settles FAILED/OUTPUT_EMPTY (retryable), even
+    when the adapter itself reported success (run e85329fd regression)."""
+    run_id = uuid4()
+    worker_id = uuid4()
+    storage = _ClaimedExecutionStorage(run_id, owner="executor-current", attempt_count=5)
+
+    async def worker(request, _adapter):
+        return WorkerResult(
+            run_id=request.run_id,
+            worker_id=request.worker_id,
+            success=True,
+            output="   ",
+        )
+
+    adapter = NativeWorkerAdapter(worker, worker_id="fenced-worker")
+    request = WorkerRunRequest(
+        run_id=run_id,
+        idempotency_key="empty-output-gate",
+        worker_id="fenced-worker",
+        task_type="research.collect",
+    )
+
+    outcome = await WorkerRunController(storage=storage).execute(
+        request,
+        adapter,
+        worker_registry_id=worker_id,
+    )
+
+    assert outcome.state == "FAILED"
+    assert storage.run["state"] == "FAILED"
+    assert outcome.result is not None
+    assert outcome.result.success is False
+    assert outcome.result.error is not None
+    assert outcome.result.error.code == "OUTPUT_EMPTY"
+    assert outcome.result.error.retryable is True
+    assert storage.run["error_json"]["code"] == "OUTPUT_EMPTY"
+    assert not storage.atomic_success_calls
+    assert len(storage.atomic_failure_calls) == 1
+    await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_controller_empty_text_with_artifact_stays_succeeded() -> None:
+    """Empty reply text is preserved as SUCCEEDED when the run produced a
+    verifiable artifact (the controller attaches mediated file_write
+    artifacts before this gate, so artifact evidence counts)."""
+    run_id = uuid4()
+    worker_id = uuid4()
+    storage = _ClaimedExecutionStorage(run_id, owner="executor-current", attempt_count=5)
+    artifact = WorkerArtifact(
+        kind=ArtifactKind.FILE,
+        name="report.md",
+        uri="report.md",
+        sha256="d" * 64,
+        size_bytes=5,
+    )
+
+    async def worker(request, _adapter):
+        return WorkerResult(
+            run_id=request.run_id,
+            worker_id=request.worker_id,
+            success=True,
+            output="",
+            artifacts=[artifact],
+        )
+
+    adapter = NativeWorkerAdapter(worker, worker_id="fenced-worker")
+    request = WorkerRunRequest(
+        run_id=run_id,
+        idempotency_key="empty-text-with-artifact",
+        worker_id="fenced-worker",
+        task_type="coding.write",
+    )
+
+    outcome = await WorkerRunController(storage=storage).execute(
+        request,
+        adapter,
+        worker_registry_id=worker_id,
+    )
+
+    assert outcome.state == "SUCCEEDED"
+    assert storage.run["state"] == "SUCCEEDED"
+    assert outcome.result is not None
+    assert outcome.result.success is True
+    assert outcome.result.error is None
+    assert len(storage.atomic_success_calls) == 1
+    assert not storage.atomic_failure_calls
+    await adapter.close()

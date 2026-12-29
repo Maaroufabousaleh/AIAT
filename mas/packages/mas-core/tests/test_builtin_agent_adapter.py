@@ -537,3 +537,121 @@ async def test_builtin_agent_failure_sites_keep_snapshot_attribution_through_con
     assert outcome.result.usage.provider == PROVIDER
     assert outcome.result.usage.exact_model_id == EXACT_MODEL
     assert outcome.result.usage.total_tokens == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply_messages",
+    [
+        [],  # loop never produced an assistant reply
+        [{"role": "assistant", "content": None}, {"role": "tool", "content": "{}"}],
+        [{"role": "assistant", "content": "  \n "}],  # whitespace-only final text
+    ],
+)
+async def test_builtin_agent_empty_output_fails_output_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    reply_messages: list[dict[str, Any]],
+) -> None:
+    """A think loop exhausted on tool calls with no final text must not
+    report an empty SUCCEEDED (regression: run e85329fd persisted
+    SUCCEEDED with output="" after 19 empty web_search results)."""
+
+    async def empty_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+        return reply_messages
+
+    monkeypatch.setattr(WorkerAgent, "think", empty_think)
+    monkeypatch.delenv("TOOL_SERVICE_URL", raising=False)
+
+    request = _request(tool_grants=[])
+    adapter = adapter_for_transport(
+        "process",
+        worker_id="research-worker",
+        config={"entrypoint": "WorkerAgent"},
+        context=AdapterContext(),
+    )
+    try:
+        await adapter.start(request)
+        events = await _collect(adapter, request, mediate=False)
+    finally:
+        await adapter.close()
+
+    assert [e for e in events if e.event_type == EventType.RESULT] == []
+    error_events = [e for e in events if e.event_type == EventType.ERROR]
+    assert len(error_events) == 1
+    event = error_events[0]
+    assert event.error is not None
+    assert event.error.code == "OUTPUT_EMPTY"
+    assert event.error.retryable is True
+    assert event.usage.provider == PROVIDER
+    assert event.usage.exact_model_id == EXACT_MODEL
+
+
+@pytest.mark.asyncio
+async def test_builtin_agent_empty_output_fails_through_controller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The persisted run state is FAILED (not SUCCEEDED) for empty output,
+    with snapshot attribution intact on the failure."""
+
+    async def empty_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+        return []
+
+    monkeypatch.setattr(WorkerAgent, "think", empty_think)
+    monkeypatch.delenv("TOOL_SERVICE_URL", raising=False)
+
+    outcome = await _execute_builtin(_request(tool_grants=[]))
+
+    assert outcome.state == "FAILED"
+    assert outcome.result is not None
+    assert outcome.result.success is False
+    assert outcome.result.error is not None
+    assert outcome.result.error.code == "OUTPUT_EMPTY"
+    assert outcome.result.error.retryable is True
+    assert outcome.result.usage.provider == PROVIDER
+    assert outcome.result.usage.exact_model_id == EXACT_MODEL
+
+
+@pytest.mark.asyncio
+async def test_builtin_agent_empty_text_with_file_write_stays_succeeded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Coding-style runs whose evidence is a mediated file_write keep
+    their success even when the final assistant text is empty."""
+
+    async def dispatcher(tool_request: Any) -> WorkerToolResponse:
+        return WorkerToolResponse(
+            request_id=tool_request.request_id,
+            run_id=tool_request.run_id,
+            tool_name=tool_request.tool_name,
+            success=True,
+            result={"success": True, "path": "report.md", "bytes_written": 5},
+        )
+
+    monkeypatch.setenv("TOOL_SERVICE_URL", "http://tool-service.invalid")
+
+    async def writing_think(self: Any, messages: Any = None, tools: Any = None, **kwargs: Any) -> Any:
+        result = await self.execute_tool(
+            "file_write", {"path": "report.md", "content": "hello"}
+        )
+        assert result["bytes_written"] == 5
+        return [{"role": "assistant", "content": ""}]
+
+    monkeypatch.setattr(WorkerAgent, "think", writing_think)
+
+    request = _request(tool_grants=["file_write"])
+    adapter = adapter_for_transport(
+        "process",
+        worker_id="research-worker",
+        config={"entrypoint": "WorkerAgent"},
+        context=AdapterContext(tool_dispatcher=dispatcher),
+    )
+    try:
+        await adapter.start(request)
+        events = await _collect(adapter, request, mediate=True)
+    finally:
+        await adapter.close()
+
+    result_events = [e for e in events if e.event_type == EventType.RESULT]
+    assert len(result_events) == 1
+    assert result_events[0].result is not None
+    assert result_events[0].result.success is True

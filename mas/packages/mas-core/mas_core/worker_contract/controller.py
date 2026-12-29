@@ -33,6 +33,7 @@ from .models import (
     EventType,
     WorkerArtifact,
     WorkerCancellation,
+    WorkerError,
     WorkerEvent,
     WorkerPause,
     WorkerReadiness,
@@ -370,6 +371,39 @@ class WorkerRunController:
         if not additional:
             return result
         return result.model_copy(update={"artifacts": [*result.artifacts, *additional]})
+
+    @staticmethod
+    def _apply_empty_output_gate(result: WorkerResult) -> WorkerResult:
+        """Fail a successful result that produced nothing.
+
+        Terminal state is derived solely from ``result.success`` below, so
+        an adapter that ends its loop with empty text (e.g. every tool call
+        exhausted without a final assistant reply) would otherwise persist
+        SUCCEEDED with zero output. This gate runs after tool artifacts are
+        attached, so any adapter- or mediation-produced artifact exempts
+        the result: coding-style runs whose evidence is a file rather than
+        reply text stay SUCCEEDED. Usage attribution is preserved so the
+        failure passes snapshot validation like other attributed failures.
+        """
+        if not result.success or result.artifacts:
+            return result
+        output = result.output
+        empty = output is None or (
+            isinstance(output, str) and not output.strip()
+        ) or (isinstance(output, (list, tuple, set, frozenset, dict)) and not output)
+        if not empty:
+            return result
+        return result.model_copy(
+            update={
+                "success": False,
+                "error": WorkerError(
+                    code="OUTPUT_EMPTY",
+                    message="worker completed with empty output and no artifacts",
+                    retryable=True,
+                    category="output",
+                ),
+            }
+        )
 
     async def create_run(
         self,
@@ -1563,6 +1597,7 @@ class WorkerRunController:
             if result is None:
                 raise WorkerRunError("MISSING_RESULT", "worker stream ended without a normalized result")
             result = self._attach_tool_artifacts(request, result)
+            result = self._apply_empty_output_gate(result)
             await self._validate_result_model_attribution(
                 request,
                 result,

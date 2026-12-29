@@ -3200,6 +3200,13 @@ def _builtin_agent_adapter(
         dispatcher = getattr(context, "tool_dispatcher", None) if context is not None else None
         tool_executor = None
         tool_call_counter = [0]
+        # A successful mediated file_write is provisional artifact evidence:
+        # the controller re-verifies integrity and promotes it into
+        # result.artifacts, and its OUTPUT_EMPTY gate backstops any write
+        # that does not survive promotion. Tracking it here only keeps this
+        # adapter from failing a coding run whose evidence is the written
+        # file rather than final reply text.
+        artifact_tool_succeeded = [False]
         if tool_url or dispatcher is not None:
 
             async def _mediated_tool_execute(tool_name: str, tool_kwargs: dict[str, Any]) -> Any:
@@ -3231,6 +3238,8 @@ def _builtin_agent_adapter(
                         "error_code": "TOOL_RESPONSE_TIMEOUT",
                     }
                 if response.success:
+                    if tool_name == "file_write":
+                        artifact_tool_succeeded[0] = True
                     return response.result
                 error = response.error
                 return {
@@ -3401,6 +3410,24 @@ def _builtin_agent_adapter(
         except Exception as exc:
             _log_failure(exc)
             return _attributed_failure(exc)
+        # An exhausted think loop can end with no assistant text at all
+        # (every iteration spent on tool calls that returned nothing
+        # usable). That is not a completed task: report a retryable
+        # OUTPUT_EMPTY failure instead of an empty success. A mediated
+        # file_write exempts the run provisionally (see above); the
+        # controller's gate makes the final call once artifacts attach.
+        if not output.strip() and not artifact_tool_succeeded[0]:
+            return {
+                "success": False,
+                "output": output,
+                "usage": usage,
+                "error": {
+                    "code": "OUTPUT_EMPTY",
+                    "message": "worker completed with empty output and no artifacts",
+                    "retryable": True,
+                    "category": "output",
+                },
+            }
         return {
             "success": True,
             "output": output,
