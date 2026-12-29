@@ -610,6 +610,71 @@ class TestLiteLLMBackend:
         assert resp.message.tool_calls[1].function.name == "human__notify"
 
     @pytest.mark.asyncio
+    async def test_litellm_backend_restores_dotted_tool_call_names_from_provider(self):
+        # The provider fixture answers a gateway-safe advertised name with the
+        # canonical dotted name; restore must pass it through unchanged so
+        # name-based tool routing sees the original dotted name.
+        reg = _make_registry()
+        config = _make_config(
+            backend="litellm",
+            gateway_url="http://litellm:4000",
+            api_key="litellm-key",
+        )
+        client = LLMGatewayClient(config, registry=reg)
+        captured: dict[str, Any] = {}
+        tools = [
+            ToolDefinition(
+                function=ToolFunction(
+                    name="document.create_draft",
+                    description="Create a draft.",
+                    parameters={"type": "object", "properties": {}},
+                )
+            )
+        ]
+
+        async def mock_post(_self, url, **kwargs):
+            captured["json"] = kwargs["json"]
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.json.return_value = {
+                "id": "chatcmpl-tool",
+                "model": "test-pickle",
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "document.create_draft",
+                                        "arguments": '{"doc_type":"FEASIBILITY_REPORT"}',
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+            }
+            return resp
+
+        with patch.object(httpx.AsyncClient, "post", new=mock_post):
+            async with client:
+                resp = await client.chat_completion(
+                    [{"role": "user", "content": "draft it"}],
+                    model="test-pickle",
+                    tools=tools,
+                )
+
+        assert captured["json"]["tools"][0]["function"]["name"] == "document__create_draft"
+        assert resp.tool_calls[0].function.name == "document.create_draft"
+        assert resp.message.tool_calls[0].function.name == "document.create_draft"
+
+    @pytest.mark.asyncio
     async def test_litellm_backend_fallback_starts_with_configured_default_model(self):
         reg = _make_registry()
         config = _make_config(

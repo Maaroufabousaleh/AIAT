@@ -322,6 +322,53 @@ test("directive without create tool advertised aggregates directly without docum
   assert.deepEqual(args, { project_id: PROJECT_ID, verdict: "APPROVED", actor_id: "ceo" });
 });
 
+test("directive accepts gateway-safe tool names over the full runtime catalog", () => {
+  // The LLM gateway wires dotted names OpenAI-safe (document.create_draft ->
+  // document__create_draft) and the runtime catalog advertises >64 tools.
+  const filler = Array.from({ length: 120 }, (_, index) => ({
+    type: "function",
+    function: { name: `filler_tool_${index}`, parameters: { type: "object" } },
+  }));
+  const wireTools = [
+    ...filler,
+    { type: "function", function: { name: "document__create_draft", parameters: { type: "object" } } },
+    { type: "function", function: { name: "review__aggregate", parameters: { type: "object" } } },
+  ];
+  const first = directiveCall(selectFixtureResponse(directiveRequest([], wireTools)));
+  assert.equal(first.call.function.name, "document.create_draft");
+
+  // History carrying the un-restored safe form still advances to aggregate.
+  const safeCreate = { ...first.call, function: { ...first.call.function, name: "document__create_draft" } };
+  const createdReply = { role: "tool", tool_call_id: safeCreate.id, content: JSON.stringify({ status: "created", document: { id: "doc-1" } }) };
+  const second = directiveCall(selectFixtureResponse(directiveRequest([
+    { role: "assistant", content: null, tool_calls: [safeCreate] },
+    createdReply,
+  ], wireTools)));
+  assert.equal(second.call.function.name, "review.aggregate");
+  assert.equal(second.args.document_id, "doc-1");
+
+  const safeAggregate = { ...second.call, function: { ...second.call.function, name: "review__aggregate" } };
+  const done = selectFixtureResponse(directiveRequest([
+    { role: "assistant", content: null, tool_calls: [safeCreate] },
+    createdReply,
+    { role: "assistant", content: null, tool_calls: [safeAggregate] },
+    { role: "tool", tool_call_id: safeAggregate.id, content: JSON.stringify({ ok: true }) },
+  ], wireTools));
+  assert.deepEqual(done, { kind: "text_reply" });
+});
+
+test("directive accepts namespaced tool names and text-part user content", () => {
+  const prefixedTools = [
+    { type: "function", function: { name: "default_api:document.create_draft", parameters: { type: "object" } } },
+    { type: "function", function: { name: "default_api:review.aggregate", parameters: { type: "object" } } },
+  ];
+  const payload = directiveRequest([], prefixedTools);
+  payload.messages[1] = { role: "user", content: [{ type: "text", text: payload.messages[1].content }] };
+  const { call, args } = directiveCall(selectFixtureResponse(payload));
+  assert.equal(call.function.name, "document.create_draft");
+  assert.equal(args.project_id, PROJECT_ID);
+});
+
 test("plain requests keep canned text even when workflow tools are advertised", () => {
   const selected = selectFixtureResponse({
     model: "fixture-model",

@@ -82,9 +82,40 @@ function advertisedToolNames(tools) {
     .map((tool) => tool.function.name);
 }
 
+/**
+ * Canonical directive tool name for any wire form. The LLM gateway sends
+ * OpenAI-safe names (`document.create_draft` -> `document__create_draft`)
+ * and restores them on the response path; other gateways may namespace
+ * (`default_api:document.create_draft`). Accept those wire forms, but only
+ * for the two directive tools. Emission stays in the dotted canonical form,
+ * which the gateway restore leaves unchanged and name-based routing expects.
+ */
+function canonicalDirectiveToolName(name) {
+  if (typeof name !== "string") return null;
+  const unprefixed = name.startsWith("default_api:") ? name.slice("default_api:".length) : name;
+  const dotted = unprefixed.replace(/__/g, ".");
+  return dotted === DIRECTIVE_CREATE_TOOL || dotted === DIRECTIVE_AGGREGATE_TOOL ? dotted : null;
+}
+
+/**
+ * Directive tools advertised in any wire form. Deliberately not bounded by
+ * maxTools: the runtime catalog advertises >100 tools, and only the two
+ * directive names are extracted here.
+ */
+function advertisedDirectiveToolNames(tools) {
+  if (!Array.isArray(tools)) return [];
+  const names = new Set();
+  for (const tool of tools) {
+    if (tool?.type !== "function") continue;
+    const canonical = canonicalDirectiveToolName(tool?.function?.name);
+    if (canonical) names.add(canonical);
+  }
+  return [...names];
+}
+
 function parseDirectiveCall(call) {
-  const name = call?.function?.name;
-  if (name !== DIRECTIVE_CREATE_TOOL && name !== DIRECTIVE_AGGREGATE_TOOL) return null;
+  const name = canonicalDirectiveToolName(call?.function?.name);
+  if (!name) return null;
   if (typeof call?.id !== "string" || call.id.length > 128) return null;
   let args = {};
   if (typeof call?.function?.arguments === "string") {
@@ -283,6 +314,7 @@ export function normalizeRequest(payload) {
     toolReplies,
     duplicateToolReplyId,
     toolNames: advertisedToolNames(payload.tools),
+    directiveToolNames: advertisedDirectiveToolNames(payload.tools),
     directive: directiveInfo(inputMessages),
     directiveCalls,
     directiveDocumentId,
@@ -366,7 +398,7 @@ export function selectFixtureResponse(payload) {
       if (emitted.includes(DIRECTIVE_AGGREGATE_TOOL)) return { kind: "text_reply" };
       if (
         !emitted.includes(DIRECTIVE_CREATE_TOOL) &&
-        normalized.toolNames.includes(DIRECTIVE_CREATE_TOOL)
+        normalized.directiveToolNames.includes(DIRECTIVE_CREATE_TOOL)
       ) {
         return {
           kind: "directive_tool_call",
@@ -380,7 +412,7 @@ export function selectFixtureResponse(payload) {
           },
         };
       }
-      if (normalized.toolNames.includes(DIRECTIVE_AGGREGATE_TOOL)) {
+      if (normalized.directiveToolNames.includes(DIRECTIVE_AGGREGATE_TOOL)) {
         return {
           kind: "directive_tool_call",
           id: "aiat-fixture-directive-aggregate-v1",
