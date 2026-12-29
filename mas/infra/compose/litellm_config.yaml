@@ -19,11 +19,15 @@ model_list:
       api_base: http://omniroute:20129/v1
       api_key: os.environ/OMNIROUTE_API_KEY
 
+  # Bypass OmniRoute's virtual auto/coding combo (31 targets; hung on
+  # theoldllm/GPT_5_4 with 120s timeouts). Probed 2026-12-29 from the
+  # litellm container: OpenRouter free nemotron-3.5-lightning returned
+  # 200 in 1.45s and advertises tools+tool_choice; the gemma-4 *:free
+  # models returned 429 upstream rate-limited at probe time.
   - model_name: omniroute-coding
     litellm_params:
-      model: openai/auto/coding
-      api_base: http://omniroute:20129/v1
-      api_key: os.environ/OMNIROUTE_API_KEY
+      model: openrouter/nvidia/nemotron-3.5-lightning:free
+      api_key: os.environ/OPENROUTER_API_KEY
 
   - model_name: omniroute-smart
     litellm_params:
@@ -59,6 +63,29 @@ model_list:
       model: openai/auto/coding
       api_base: http://omniroute:20129/v1
       api_key: os.environ/OMNIROUTE_API_KEY
+
+  # Orchestrator fallback-chain names (ModelSelector registry; see
+  # mas_core.llm_gateway.client.chat_completion_with_fallback). Without
+  # these model_list entries LiteLLM rejects them with
+  # "Invalid model name passed in model=openrouter/...". The cohere
+  # north-mini-code:free id is retired on OpenRouter (absent from
+  # /api/v1/models, 2026-12-29), so it maps to the probed-fast
+  # nemotron-3.5-lightning:free; both gemma-4 *:free ids are still
+  # listed by OpenRouter and map to themselves.
+  - model_name: openrouter/cohere/north-mini-code:free
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-lightning:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: openrouter/google/gemma-4-26b-a4b-it:free
+    litellm_params:
+      model: openrouter/google/gemma-4-26b-a4b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: openrouter/google/gemma-4-31b-it:free
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
 
 router_settings:
   fallbacks:
