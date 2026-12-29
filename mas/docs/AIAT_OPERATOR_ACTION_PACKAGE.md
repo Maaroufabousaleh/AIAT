@@ -303,6 +303,27 @@ standard profile; B/D resilience fixes verified live on cert; A
 artifact chain pending quota. Scenario evidence does **not** transfer
 to the live deployment or to `96ef34e9`.
 
+### Amendment 2026-12-29 — Slice A PASS, Tier-1/Tier-2, Playwright cert, live `b410ea06`
+
+| # | Gate / evidence | Commit | Environment | Result | Transfers to |
+|---|---|---|---|---|---|
+| 8 | Scenario A rerun (claim-on-inline `fc20739f`) | `63745d48` | Cert stack, OpenRouter free (probe-gated) | **PASS** — artifacts `csv_to_json.py` sha `bd4da913…` + tests, pytest passed, `attempt_count=1`, 0 grant denials | That run only |
+| 9 | Research Tier-1 (activation + fixture flow) | `cb763fc7` fixes | Cert stack, fixture litellm | Activation ACTIVATED; flow COMPLETED; evidence PARTIAL (0 tool effects, no doc at fixture tier) | Plumbing only |
+| 10 | Research Tier-2 (live evidence) | `352e3a08` | Cert stack, tool-service-only egress overlay, OpenRouter | **PASS** — RESEARCH_BRIEF DRAFT doc, preview/download sha-match, citations 5/5 matched 0 invented, SSRF blocked, worker egress negative | That run + commit only |
+| 11 | Playwright full suite | `b410ea06` | Cert stack (dashboard `:ac1f437f`) | **265 passed / 0 failed / 2 skipped** (267; skips intentional) | That commit/environment only |
+| 12 | Live deploys `5354690d`→`352e3a08`→`b410ea06` | `b410ea06` | Live `127.0.0.1:14000`, DB `0050` | PASS — backups+drills+rollback tags each window; login/health/diagnostics ok; prepare-only smokes INIT (projects 24→25→26) | Live deployment only |
+
+Operator follow-ups (data, not code): persist `REDIS_INIT_PASSWORD`
+and `AIAT_DEV_DASHBOARD_PORT=14000` in deploy `.env` (deploy windows
+currently source/export them in-shell); when activating
+coding/research workers live, apply cert-proven data sequence
+(capability `file_write` row, assignment ceilings incl
+`file_write`/`blob.upload`/`project.write`, registry re-provisioning).
+Provider notes: Gemini tool loop incompatible via litellm
+(thought-signature); Mistral key 402 no-subscription; NVIDIA
+llama-3.1/3.3 EOL (qwen4 works). `NO-RELEASE` stands (§6 + ledger
+addendum 2026-12-29).
+
 ---
 
 ## 8. Claims NOT verified from sources (explicit)

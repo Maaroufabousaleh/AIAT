@@ -2060,3 +2060,95 @@ Live now runs `5354690d` code (24 projects: 21 baseline + INIT +
 chain still unverified live (Gemini free-tier daily quota, retry recipe
 retained), Scenario B needs research worker/egress (absent in Level-A),
 and native-Linux/Kata/scanner/KMS-DR gates remain open per above.
+
+## Addendum 2026-12-29 — claim/Tier-1/Tier-2 wave, Playwright cert, live deploys to `b410ea06`
+
+Branch `agent/fix-review-p1`: `5354690d` → `352e3a08` (Tier-1/2) →
+`b410ea06` (flow/dashboard fixes). All commits pushed; secret-boundary
+checks run per wave. Live deploys supervised (verified backup +
+disposable-PG restore drill + rollback tags before every change):
+
+1. `5354690d` → `352e3a08` (backup `20261229-000702-pre-352e3a08`,
+   drill PASS; rollback tags `rollback-pre-352e3a08`). Orch/tool/
+   router/team-runners rebuilt; DB `0049` → `0050_worker_tool_effect_request_ref`
+   (alembic via orchestrator exec — no migrate service in prod compose;
+   columns `request_json`/`side_effect` verified). Post: login 200,
+   diagnostics all ok incl `object_store`, projects 24→25 (prepare-only
+   smoke `150c326e…` INIT; it later transitioned INIT→FAILED during the
+   next deploy window by system activity, not deploy writes — inert).
+   Seeder aligned live `research_worker` row to canonical identity
+   (`source_repo` AIAT repo, `version_pin 1.0+5b2fc22f…`), still INACTIVE.
+2. `352e3a08` → `b410ea06` (backup `20261229010913-pre-b410ea06`, drill
+   PASS; tags `rollback-pre-b410ea06`). Orch/dashboard/tool/router/
+   team-runners rebuilt, DB stays `0050`. Post: login 200, status
+   RUNNING, diagnostics ok, projects 25→26 (prepare-only smoke
+   `d65d0269…` INIT). Env gaps found (operator follow-up, §operator pkg):
+   `REDIS_INIT_PASSWORD` absent from deploy `.env` files (sourced from
+   running redis container in-shell) and `AIAT_DEV_DASHBOARD_PORT=14000`
+   must be exported explicitly — persist both in deploy `.env`.
+
+Cert evidence at `352e3a08` (disposable cert stack, fixture restored):
+
+- **Scenario A PASS** (OpenRouter free, probe-gated): run `cd6d3aa9…`
+  SUCCEEDED, `attempt_count=1` during run (claim-on-inline proof),
+  6 `worker_tool_effects` COMPLETED, artifacts `csv_to_json.py` 339B
+  sha256 `bd4da913…` + `test_csv_to_json.py` 432B sha256 `9b4095a9…`,
+  pytest passed in agent output, 0 grant denials.
+- **Research Tier-1 PASS (plumbing) / PARTIAL (evidence):** activation
+  ACTIVATED (scan→certify→approve→rollout→evaluation→activate, sandbox
+  `trusted_builtin`); fixture flow COMPLETED (research+report runs
+  SUCCEEDED) but 0 tool effects / no document at fixture tier (canned
+  replies emit no tool calls — honestly labelled).
+- **Research Tier-2 PASS** (rerun #10, OpenRouter): project `6f558cd3…`
+  instance COMPLETED; research SUCCEEDED with real-content fetches;
+  report `file_write` COMPLETED; artifact sha256 `f1dcccd1…` 3905B →
+  `RESEARCH_BRIEF` DRAFT doc `c129ab62…`, preview/download HTTP 200
+  bytes+sha == `blob_sha256`; citations 5/5 matched to this run's
+  successful fetches, 0 invented; SSRF negatives blocked verbatim;
+  egress only on tool-service (dept_production/worker-host name
+  resolution FAIL). Provider record: Gemini collides with
+  thought-signature tool loop via litellm (turn-2 400); Mistral 402
+  no-subscription; NVIDIA llama-3.1/3.3 EOL 410 (qwen4 worked, thin
+  output); OpenRouter free RPM≈2 burst-429 handled as clean attributed
+  provider FAILED with bounded project retries.
+
+Defects found by cert waves and fixed in shipped code (each test-pinned):
+certify `NameError: raw_worker_config` → HTTP 500 (`cb763fc7`);
+builtin sandbox exemption lost on canonical repo + seeder `runtime_tier`
+persistence (`cb763fc7`); claim-on-inline for OpenCode grants
+(`fc20739f`); flow-dispatch claim by declared tools (`6ca601a5`);
+dispatch grants = explicit ∪ declared (`649b2922`, fail-closed ceiling);
+builtin tools via mediated `request_tool` not bare client (`f47dca5a`);
+usage attribution on provider-error paths incl controller ERROR-event
+usage preservation (`20ca0e30`, `3893f42599`); AMBIGUOUS read-only
+effects no longer poison commit + effect request-ref/`side_effect`
+persistence, migration `0050` (`8acb2e51`); `coding_worker` declares
+`file_write` for report artifact path (`1cf8440e`); RESEARCH_BRIEF
+registration on research-flow completion, basename-`.md` artifacts
+(`f9c60c9d`, `352e3a08`); reconciliation checker canonical-AIAT
+first-party recognition (`15cf2512`).
+
+**Playwright full cert @`b410ea06`: 265 passed / 0 failed / 2 skipped**
+(267 tests, cert stack; skips are intentional `live-dlq` +
+`system-overview-recovery`). Progression 257/8/2 @`352e3a08` → fixes:
+integrations bindings auto-select load (`ac1f437f`, real UI bug);
+fixture directive tool sequence (`56591eed`) + gateway-safe names /
+114-tool catalog (`7e7d50e1`); switch rejected-case FAILED terminal
+(`d702db51`); terminal-project guard deferral for switch settlement
+with decision recovery (`fd75ad1e`); FAILED-instance retry CAS project
+restore (`445b137f`); exact `Retry` locators (`b410ea06`, spec-only).
+
+Pre-existing failures (verified identical at baseline `5354690d`, NOT
+caused by this wave): `test_first_party_candidate_governance_cas`
+(6 cases) in mas-core suite. Worktree-only api-contract count drift
+(phantom gitignored `logs/` route) remains a dirty-worktree artifact;
+clean-tree contract check holds.
+
+`NO-RELEASE` unchanged. Still open (cannot close from this host):
+native-Linux evidence, Kata `vm_isolated` proof, scanner sign-off
+(OpenCode v1.18.21 r4 rows blocked), provider KMS/clean-host DR,
+WS7 retire gate, bare-model corpus semantics. Operator data steps when
+activating workers live (cert-proven sequence): capability row +
+assignment ceilings (incl `file_write`/`blob.upload`) + registry
+re-provisioning; factory-deletion gate untouched (do not delete).
+Live now runs `b410ea06` code (26 projects).
