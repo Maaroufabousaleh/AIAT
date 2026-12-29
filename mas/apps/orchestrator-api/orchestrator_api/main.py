@@ -12450,6 +12450,7 @@ async def _build_governed_candidate_adapter(
     from mas_core.worker_registry.runtime_adapters import (
         OpenCodeAdapter,
         OpenCodeInterfaceVerification,
+        _BUILTIN_AGENT_ENTRYPOINTS,
         adapter_for_transport,
     )
 
@@ -12527,22 +12528,49 @@ async def _build_governed_candidate_adapter(
         )
         adapter.capabilities = capabilities
     resolved_model_profile = None
-    if transport == "opencode":
+    # Builtin process workers run the in-process agent loop, whose LLM model
+    # is taken from the request's resolved profile (see
+    # ``_builtin_agent_adapter``), exactly as normal dispatch resolves it.
+    # The process execution-config snapshot allowlist carries no
+    # ``default_model``, so without this pin the certification probe falls
+    # back to the gateway ``auto`` route instead of the worker's approved
+    # profile model. Mirrors the OpenCode derivation below; workers with no
+    # profile keep the existing unpinned behaviour.
+    is_builtin_process_worker = (
+        transport == "process"
+        and not config.get("command")
+        and str(config.get("entrypoint") or "") in _BUILTIN_AGENT_ENTRYPOINTS
+    )
+    if transport == "opencode" or is_builtin_process_worker:
         profile_id = str(worker.get("model_profile_id") or "")
-        profile_row = await storage.get_model_profile(profile_id) if profile_id else None
-        if profile_row is None:
-            raise ValueError("OpenCode certification requires a persisted Model Profile")
-        approved_versions = _model_profile_from_row(profile_row).approved_versions()
-        if len(approved_versions) != 1:
-            raise ValueError("OpenCode certification requires exactly one effective approved model version")
-        from mas_core.worker_contract import ModelProfileReference
+        if transport == "opencode" or profile_id:
+            profile_row = await storage.get_model_profile(profile_id) if profile_id else None
+            if profile_row is None:
+                raise ValueError(
+                    "OpenCode certification requires a persisted Model Profile"
+                    if transport == "opencode"
+                    else "Builtin certification requires a persisted Model Profile"
+                )
+            approved_versions = _model_profile_from_row(profile_row).approved_versions()
+            if len(approved_versions) != 1:
+                raise ValueError(
+                    "OpenCode certification requires exactly one effective approved model version"
+                    if transport == "opencode"
+                    else "Builtin certification requires exactly one effective approved model version"
+                )
+            from mas_core.worker_contract import ModelProfileReference
 
-        resolved_version = approved_versions[0]
-        resolved_model_profile = ModelProfileReference(
-            profile_id=profile_id,
-            version=resolved_version.version,
-            exact_model_id=resolved_version.exact_model_id,
-        )
+            resolved_version = approved_versions[0]
+            resolved_model_profile = ModelProfileReference(
+                profile_id=profile_id,
+                version=resolved_version.version,
+                exact_model_id=resolved_version.exact_model_id,
+                **(
+                    {"provider_id": resolved_version.provider_id}
+                    if is_builtin_process_worker
+                    else {}
+                ),
+            )
     return adapter, resolved_model_profile, execution_config_snapshot, transport
 
 
