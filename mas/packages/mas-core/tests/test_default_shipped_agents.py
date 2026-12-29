@@ -151,7 +151,10 @@ def test_research_worker_manifest_is_trusted_builtin_with_seeded_model_profile()
 
     manifest = _load_manifests()["research_worker"]
     assert manifest.runtime_tier == "builtin"
-    assert manifest.metadata.source_repo == "local"
+    assert manifest.metadata.source_repo == "https://github.com/Maaroufabousaleh/AIAT"
+    assert manifest.metadata.version_pin == "1.0+5b2fc22f0db48a0c1d9a47562785a961982d733f"
+    assert manifest.source_provenance["source_provider"] == "github"
+    assert manifest.source_provenance["security_scan_status"] == "pending"
     assert manifest.sandbox.profile == "trusted"
     assert manifest.runtime.transport == "process"
     assert manifest.integration.adapter_entrypoint == "WorkerAgent"

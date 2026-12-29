@@ -3,8 +3,9 @@ metadata:
   name: Research Worker
   version: "1.0"
   description: First-party research worker running the generic WorkerAgent loop; web/document effects are mediated by the tool service (web_search/web_fetch). No untrusted-code execution, browser, or Scrapling claims.
-  source_repo: local
-  source_revision: working-tree
+  source_repo: https://github.com/Maaroufabousaleh/AIAT
+  source_revision: 5b2fc22f0db48a0c1d9a47562785a961982d733f
+  version_pin: "1.0+5b2fc22f0db48a0c1d9a47562785a961982d733f"
   tags: [worker, dept_production]
   update_policy: manual
   evaluation_status: approved
@@ -22,7 +23,9 @@ certification_status: pending
 permission_grants: [web.search, web.fetch, document.read, blob.upload]
 tool_grants: [web_search, web_fetch, document.get_latest, blob.upload]
 source_provenance:
-  source_provider: aiat
+  source_provider: github
+  commit_sha: 5b2fc22f0db48a0c1d9a47562785a961982d733f
+  exact_release: "1.0+5b2fc22f0db48a0c1d9a47562785a961982d733f"
   transport_type: process
   security_scan_status: pending
 capabilities:
