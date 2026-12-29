@@ -35,8 +35,8 @@ from mas_core.sandbox_policy import (
 from mas_core.worker_contract import (
     AdapterContext,
     BaseWorkerAdapter,
-    CancelReceipt,
     CancellationMode,
+    CancelReceipt,
     CheckpointMode,
     EventType,
     MemoryMode,
@@ -2527,23 +2527,50 @@ class OpenCodeAdapter(HTTPAdapter):
         self._accepted_by_key[request.idempotency_key] = result
         return result
 
-    @staticmethod
-    def _prompt_text(request: WorkerRunRequest) -> str:
+    # Argument hints mirror the declared execute() kwargs of the governed
+    # tool-service tools (tool_service/tools/opencode_workspace.py); names
+    # without a hint fall back to "use the tool's declared arguments".
+    _TOOL_ARGUMENT_HINTS = {
+        "opencode.workspace_read": 'arguments: {"path": "<relative path>"}',
+        "opencode.workspace_write": 'arguments: {"path": "<relative path>", "content": "<file content>"}',
+        "opencode.workspace_pytest": 'arguments: {"path": "<relative Python test file>"}',
+    }
+
+    @classmethod
+    def _tool_catalog_text(cls, tool_grants: list[str]) -> str:
+        granted = list(dict.fromkeys(name.strip() for name in tool_grants if name and name.strip()))
+        if not granted:
+            return ""
+        lines = [
+            "AIAT governed tools: to use a tool, call the MCP tool `aiat_tool` with "
+            "`tool_name` set EXACTLY to one of these granted names; do not invent "
+            "tool names.",
+        ]
+        for name in granted:
+            hint = cls._TOOL_ARGUMENT_HINTS.get(name, "use the tool's declared arguments")
+            lines.append(f"- `{name}` — {hint}")
+        return "\n".join(lines)
+
+    @classmethod
+    def _prompt_text(cls, request: WorkerRunRequest) -> str:
         raw = request.task_input.get("prompt") or request.task_input.get("task")
         if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-        blocked = {"model", "model_id", "provider", "credentials", "api_key", "token", "secret", "password", "workspace_path"}
+            text = raw.strip()
+        else:
+            blocked = {"model", "model_id", "provider", "credentials", "api_key", "token", "secret", "password", "workspace_path"}
 
-        def safe(value: Any, key: str = "") -> Any:
-            if key.lower() in blocked or any(marker in key.lower() for marker in ("password", "secret", "token", "credential", "api_key")):
-                return "[REDACTED]"
-            if isinstance(value, dict):
-                return {str(child_key): safe(child_value, str(child_key)) for child_key, child_value in value.items() if str(child_key).lower() not in blocked}
-            if isinstance(value, list):
-                return [safe(item, key) for item in value]
-            return value
+            def safe(value: Any, key: str = "") -> Any:
+                if key.lower() in blocked or any(marker in key.lower() for marker in ("password", "secret", "token", "credential", "api_key")):
+                    return "[REDACTED]"
+                if isinstance(value, dict):
+                    return {str(child_key): safe(child_value, str(child_key)) for child_key, child_value in value.items() if str(child_key).lower() not in blocked}
+                if isinstance(value, list):
+                    return [safe(item, key) for item in value]
+                return value
 
-        return json.dumps(safe(request.task_input), sort_keys=True)
+            text = json.dumps(safe(request.task_input), sort_keys=True)
+        catalog = cls._tool_catalog_text(request.tool_grants)
+        return f"{text}\n\n{catalog}" if catalog else text
 
     async def _submit(self, request: WorkerRunRequest, session_id: str) -> bool:
         if request.run_id in self._cancel_requested or request.run_id in self._cancelled:

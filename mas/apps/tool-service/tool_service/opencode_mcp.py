@@ -82,7 +82,24 @@ def create_opencode_mcp_app(parent: FastAPI):
         """Execute one explicitly granted AIAT tool through the policy gateway."""
         grant = _grant_context.get()
         if grant is None or tool_name not in grant.tool_names:
-            return {"success": False, "error_code": "FORBIDDEN", "error": "AIAT tool grant denied"}
+            granted_names = sorted(grant.tool_names) if grant is not None else []
+            logger.warning(
+                "opencode_mcp_tool_grant_denied",
+                extra={
+                    "tool_name": tool_name,
+                    "granted_tool_names": granted_names,
+                },
+            )
+            return {
+                "success": False,
+                "error_code": "FORBIDDEN",
+                "error": (
+                    "AIAT tool grant denied: "
+                    f"tool_name {tool_name!r} is not granted; "
+                    f"granted tool names: {', '.join(granted_names) or '(none)'}"
+                ),
+                "granted_tool_names": granted_names,
+            }
         if not grant.claim_owner or grant.attempt_count < 1:
             return _error_response(
                 tool_name,

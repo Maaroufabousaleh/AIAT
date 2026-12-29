@@ -438,10 +438,14 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
             )
         if request.method == "POST" and path == f"/session/{session_id}/prompt_async":
             local_provider_dispatches += 1
-            assert json.loads(request.content)["model"] == {
+            prompt_body = json.loads(request.content)
+            assert prompt_body["model"] == {
                 "providerID": "local",
                 "modelID": "fixture-model",
             }
+            submitted_text = prompt_body["parts"][0]["text"]
+            for granted_name in ("opencode.workspace_read", "opencode.workspace_write"):
+                assert granted_name in submitted_text
             assert mcp_grant is not None
             async with _mcp_client(bridge, mcp_grant) as client:
                 for request_id, (file_path, content) in enumerate(contents.items(), start=1):
@@ -569,3 +573,30 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
         for name, content in contents.items()
     }
     assert not adapter._active_tasks
+
+
+def _prompt_request(tool_grants: list[str]) -> WorkerRunRequest:
+    return WorkerRunRequest(
+        run_id=uuid4(),
+        idempotency_key=f"prompt-catalog:{uuid4()}",
+        worker_id=str(uuid4()),
+        project_id=uuid4(),
+        task_type="coding",
+        task_input={"prompt": "Do the governed workspace work."},
+        tool_grants=tool_grants,
+    )
+
+
+def test_prompt_lists_each_granted_tool_name() -> None:
+    grants = ["opencode.workspace_read", "opencode.workspace_write", "opencode.workspace_pytest"]
+    text = OpenCodeAdapter._prompt_text(_prompt_request(grants))
+    for name in grants:
+        assert name in text
+    assert "aiat_tool" in text
+
+
+def test_prompt_has_no_catalog_section_when_no_grants() -> None:
+    text = OpenCodeAdapter._prompt_text(_prompt_request([]))
+    assert text == "Do the governed workspace work."
+    assert "aiat_tool" not in text
+    assert "governed tools" not in text

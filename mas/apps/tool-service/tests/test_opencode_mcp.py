@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -268,6 +269,38 @@ async def test_new_signed_mcp_tool_call_is_journaled_before_dispatch() -> None:
             "attempt_count": 1,
             "state": "COMPLETED",
         }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_ungranted_tool_name_is_forbidden_and_lists_granted_names(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    parent, registry, ledger, _run_id, token = _parent()
+    assert ledger is not None
+
+    with caplog.at_level(logging.WARNING, logger="tool_service.opencode_mcp"):
+        async with _open_mcp_client(parent, token) as client:
+            result = await _call_tool(
+                client,
+                request_id=91,
+                tool_name="create_file",
+                arguments={"path": "src/main.py", "content": "x = 1\n"},
+            )
+
+    assert result["success"] is False
+    assert result["error_code"] == "FORBIDDEN"
+    for granted_name in ("repository.read", "opencode.workspace_read"):
+        assert granted_name in result["error"]
+    assert result["granted_tool_names"] == ["opencode.workspace_read", "repository.read"]
+    assert registry.requests == []
+    assert ledger.rows == {}
+    denial_records = [r for r in caplog.records if r.getMessage() == "opencode_mcp_tool_grant_denied"]
+    assert len(denial_records) == 1
+    assert denial_records[0].tool_name == "create_file"  # type: ignore[attr-defined]
+    assert denial_records[0].granted_tool_names == [  # type: ignore[attr-defined]
+        "opencode.workspace_read",
+        "repository.read",
     ]
 
 
