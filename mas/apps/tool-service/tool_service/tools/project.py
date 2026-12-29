@@ -999,15 +999,18 @@ class ReviewAggregateTool(BaseTool):
     async def execute(self, **kwargs: Any) -> Any:
         project_id = kwargs.get("project_id", "")
         context = kwargs.get("_aiat_context")
+        aggregate_context: dict[str, Any] = {
+            "session_id": kwargs.get("session_id"),
+            "aggregate_verdict": kwargs.get("verdict", "APPROVED"),
+        }
+        if kwargs.get("document_id"):
+            aggregate_context["document_id"] = kwargs["document_id"]
         return await orch_post(
             f"/projects/{project_id}/transition",
             {
                 "event": "all_reviews_in",
                 "actor_id": kwargs.get("actor_id", "coo"),
-                "context": {
-                    "session_id": kwargs.get("session_id"),
-                    "aggregate_verdict": kwargs.get("verdict", "APPROVED"),
-                },
+                "context": aggregate_context,
             },
             context=context,
             principal="operator",

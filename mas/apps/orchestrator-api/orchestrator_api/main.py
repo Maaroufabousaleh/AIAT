@@ -6294,6 +6294,61 @@ async def _execute_project_transition(
                 exc_info=True,
             )
 
+    # Feasibility backstop: the CEO analysis is the only source of a
+    # FEASIBILITY_REPORT document, and a turn that aggregates without first
+    # creating one would otherwise leave GET /projects/{id}/feasibility
+    # permanently 404.  Post-commit and fail-soft: the transition has already
+    # committed, so a backstop error is logged, never raised.  Scoped
+    # strictly to FEASIBILITY_CHECK --all_reviews_in--> FEASIBILITY_REPORT.
+    # Idempotent: a CEO-supplied document is marked APPROVED in place, an
+    # existing latest report is reused, and only a fully missing report is
+    # created (metadata row only — storage.create_document has no content
+    # parameter; the CEO/recovery paths supply the blob via the tools).
+    try:
+        prior_state = ProjectState(result.prior_state)
+    except (ValueError, TypeError):
+        prior_state = None
+    if prior_state == ProjectState.FEASIBILITY_CHECK and event == WorkflowEvent.ALL_REVIEWS_IN:
+        try:
+            context = req.context if isinstance(req.context, dict) else {}
+            document = None
+            supplied_id = context.get("document_id")
+            if supplied_id:
+                try:
+                    candidate = await storage.get_document(UUID(str(supplied_id)))
+                except (ValueError, TypeError):
+                    candidate = None
+                if (
+                    candidate is not None
+                    and str(candidate.get("project_id")) == str(project_id)
+                    and candidate.get("doc_type") == "FEASIBILITY_REPORT"
+                ):
+                    document = candidate
+            if document is None:
+                document = await storage.get_latest_document(
+                    project_id, "FEASIBILITY_REPORT"
+                )
+            if document is None:
+                document = await storage.create_document(
+                    project_id=project_id,
+                    doc_type="FEASIBILITY_REPORT",
+                    created_by=actor_id,
+                )
+            if document is not None and document.get("status") != "APPROVED":
+                await storage.update_document_status(
+                    UUID(str(document["id"])),
+                    status="APPROVED",
+                )
+        except Exception:
+            logger.warning(
+                "feasibility_report_backstop_failed",
+                extra={
+                    "project_id": str(project_id),
+                    "event": event.value,
+                },
+                exc_info=True,
+            )
+
     # Surface the two built-in human checkpoints through the same approval-gate
     # API used by flow instances.  This is deliberately after the atomic state
     # transition so a pending gate can never point at a state the project did

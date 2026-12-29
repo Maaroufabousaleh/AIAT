@@ -877,6 +877,151 @@ def _completion_transition_controller():
     return controller
 
 
+def _feasibility_transition_controller(*, replay=False):
+    from mas_core.workflow import WorkflowEvent, WorkflowTransitionResult
+    from mas_core.workflow.controller import InvalidTransitionError
+    from mas_core.workflow.states import ProjectState
+
+    result = WorkflowTransitionResult(
+        project_id=str(PROJECT_ID),
+        prior_state=ProjectState.FEASIBILITY_CHECK,
+        event=WorkflowEvent.ALL_REVIEWS_IN,
+        next_state=ProjectState.FEASIBILITY_REPORT,
+        actor_id="operator",
+        context={},
+    )
+    controller = MagicMock()
+    if replay:
+        controller.transition = AsyncMock(
+            side_effect=[
+                result,
+                InvalidTransitionError(
+                    ProjectState.FEASIBILITY_REPORT, WorkflowEvent.ALL_REVIEWS_IN
+                ),
+            ]
+        )
+    else:
+        controller.transition = AsyncMock(return_value=result)
+    return controller
+
+
+def _feasibility_storage(project, docs):
+    """Stateful document storage: ``docs`` is the mutable document list."""
+    storage = _make_storage(project=project)
+
+    async def get_latest_document(project_id, doc_type):
+        matches = [d for d in docs if d["doc_type"] == doc_type]
+        return matches[-1] if matches else None
+
+    async def create_document(*, project_id, doc_type, created_by, **kwargs):
+        document = {
+            "id": uuid4(),
+            "project_id": project_id,
+            "doc_type": doc_type,
+            "status": "DRAFT",
+            "created_by": created_by,
+        }
+        docs.append(document)
+        return document
+
+    async def get_document(document_id):
+        return next((d for d in docs if str(d["id"]) == str(document_id)), None)
+
+    async def update_document_status(document_id, *, status):
+        document = await get_document(document_id)
+        if document is not None:
+            document["status"] = status
+
+    storage.get_latest_document = AsyncMock(side_effect=get_latest_document)
+    storage.create_document = AsyncMock(side_effect=create_document)
+    storage.get_document = AsyncMock(side_effect=get_document)
+    storage.update_document_status = AsyncMock(side_effect=update_document_status)
+    return storage
+
+
+@pytest.mark.anyio
+async def test_feasibility_aggregate_creates_one_approved_report_and_replay_conflicts(client):
+    docs: list[dict] = []
+    storage = _feasibility_storage(_fake_project("FEASIBILITY_CHECK"), docs)
+    _patch_state(storage, _feasibility_transition_controller(replay=True))
+
+    response = await client.post(
+        f"/projects/{PROJECT_ID}/transition",
+        json={
+            "event": "all_reviews_in",
+            "actor_id": "ignored-body-actor",
+            "context": {"aggregate_verdict": "APPROVED"},
+        },
+        headers=OPERATOR_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["next_state"] == "FEASIBILITY_REPORT"
+    assert len(docs) == 1
+    assert docs[0]["doc_type"] == "FEASIBILITY_REPORT"
+    assert docs[0]["status"] == "APPROVED"
+
+    feasibility = await client.get(f"/projects/{PROJECT_ID}/feasibility")
+    assert feasibility.status_code == 200
+    assert feasibility.json()["doc_type"] == "FEASIBILITY_REPORT"
+
+    replay = await client.post(
+        f"/projects/{PROJECT_ID}/transition",
+        json={"event": "all_reviews_in", "actor_id": "ignored-body-actor", "context": {}},
+        headers=OPERATOR_HEADERS,
+    )
+    assert replay.status_code == 409
+    assert len(docs) == 1
+
+
+@pytest.mark.anyio
+async def test_feasibility_backstop_marks_supplied_document_approved_without_duplicate(client):
+    supplied_id = uuid4()
+    docs = [
+        {
+            "id": supplied_id,
+            "project_id": PROJECT_ID,
+            "doc_type": "FEASIBILITY_REPORT",
+            "status": "DRAFT",
+            "created_by": "exec_ceo",
+        }
+    ]
+    storage = _feasibility_storage(_fake_project("FEASIBILITY_CHECK"), docs)
+    _patch_state(storage, _feasibility_transition_controller())
+
+    response = await client.post(
+        f"/projects/{PROJECT_ID}/transition",
+        json={
+            "event": "all_reviews_in",
+            "actor_id": "ignored-body-actor",
+            "context": {"document_id": str(supplied_id), "aggregate_verdict": "APPROVED"},
+        },
+        headers=OPERATOR_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert len(docs) == 1
+    assert docs[0]["status"] == "APPROVED"
+    storage.create_document.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_feasibility_backstop_failure_does_not_fail_transition(client):
+    storage = _feasibility_storage(_fake_project("FEASIBILITY_CHECK"), [])
+    storage.get_latest_document = AsyncMock(side_effect=RuntimeError("storage down"))
+    storage.create_document = AsyncMock(side_effect=RuntimeError("storage down"))
+    _patch_state(storage, _feasibility_transition_controller())
+
+    response = await client.post(
+        f"/projects/{PROJECT_ID}/transition",
+        json={"event": "all_reviews_in", "actor_id": "ignored-body-actor", "context": {}},
+        headers=OPERATOR_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["next_state"] == "FEASIBILITY_REPORT"
+
+
 def _completion_evidence_storage(project, *, audit_events=()):
     storage = _make_storage(project=project)
     storage.get_flow_instance_by_project = AsyncMock(return_value=None)

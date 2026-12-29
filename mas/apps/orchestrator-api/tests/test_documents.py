@@ -241,6 +241,68 @@ async def test_get_feasibility_not_found(client):
 
 
 @pytest.mark.anyio
+async def test_get_feasibility_found_after_aggregate_backstop_creates_report(client):
+    """FEASIBILITY_CHECK --all_reviews_in--> creates the report the endpoint serves."""
+    from mas_core.workflow import WorkflowEvent, WorkflowTransitionResult
+    from mas_core.workflow.states import ProjectState
+
+    docs: list[dict] = []
+
+    async def get_latest_document(project_id, doc_type):
+        matches = [d for d in docs if d["doc_type"] == doc_type]
+        return matches[-1] if matches else None
+
+    async def create_document(*, project_id, doc_type, created_by, **kwargs):
+        document = {
+            "id": uuid.uuid4(),
+            "project_id": project_id,
+            "doc_type": doc_type,
+            "status": "DRAFT",
+            "created_by": created_by,
+            "created_at": NOW_ISO,
+        }
+        docs.append(document)
+        return document
+
+    async def update_document_status(document_id, *, status):
+        for document in docs:
+            if str(document["id"]) == str(document_id):
+                document["status"] = status
+
+    storage = _make_storage(project={"id": PROJECT_ID, "state": "FEASIBILITY_CHECK"})
+    storage.get_latest_document = AsyncMock(side_effect=get_latest_document)
+    storage.create_document = AsyncMock(side_effect=create_document)
+    storage.get_document = AsyncMock(return_value=None)
+    storage.update_document_status = AsyncMock(side_effect=update_document_status)
+
+    controller = MagicMock()
+    controller.transition = AsyncMock(
+        return_value=WorkflowTransitionResult(
+            project_id=str(PROJECT_ID),
+            prior_state=ProjectState.FEASIBILITY_CHECK,
+            event=WorkflowEvent.ALL_REVIEWS_IN,
+            next_state=ProjectState.FEASIBILITY_REPORT,
+            actor_id="operator",
+            context={},
+        )
+    )
+    _patch_state(storage, controller)
+
+    resp = await client.post(
+        f"/projects/{PROJECT_ID}/transition",
+        json={"event": "all_reviews_in", "actor_id": "exec_ceo", "context": {}},
+        headers={"X-API-Key": "test-operator-key"},
+    )
+    assert resp.status_code == 200
+    assert len(docs) == 1
+    assert docs[0]["status"] == "APPROVED"
+
+    resp = await client.get(f"/projects/{PROJECT_ID}/feasibility")
+    assert resp.status_code == 200
+    assert resp.json()["doc_type"] == "FEASIBILITY_REPORT"
+
+
+@pytest.mark.anyio
 async def test_get_feasibility_no_storage_returns_503(client):
     """GET /projects/{id}/feasibility returns 503 when storage unavailable."""
     _patch_state(None)

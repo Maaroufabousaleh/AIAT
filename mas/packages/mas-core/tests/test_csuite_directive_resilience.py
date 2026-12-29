@@ -135,3 +135,52 @@ async def test_directive_domain_error_swallowed():
     agent._directive_think = AsyncMock(side_effect=ValueError("bad payload"))  # type: ignore[method-assign]
 
     await agent._handle_directive(_make_envelope())  # ACK path: no raise
+
+
+@pytest.mark.asyncio
+async def test_feasibility_recovery_creates_missing_report():
+    agent = _make_agent()
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_execute_tool(tool_name, tool_kwargs):
+        calls.append((tool_name, tool_kwargs))
+        if tool_name == "project.status":
+            return {"state": "FEASIBILITY_CHECK", "name": "Proj"}
+        if tool_name == "document.get_latest":
+            return {"error": "not found"}
+        if tool_name == "document.create_draft":
+            return {"document": {"id": "doc-1"}}
+        return {}
+
+    agent.execute_tool = fake_execute_tool  # type: ignore[method-assign]
+    envelope = _make_envelope()
+    envelope.payload["verdict"] = "APPROVED"
+
+    await agent._recover_directive_progress(envelope, "START_FEASIBILITY")
+
+    creates = [kwargs for name, kwargs in calls if name == "document.create_draft"]
+    assert len(creates) == 1
+    assert creates[0]["doc_type"] == "FEASIBILITY_REPORT"
+    assert creates[0]["project_id"] == "proj-feas"
+    assert "Verdict: APPROVED" in creates[0]["content"]
+    assert "assess" in creates[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_feasibility_recovery_noop_when_report_exists():
+    agent = _make_agent()
+    calls: list[str] = []
+
+    async def fake_execute_tool(tool_name, tool_kwargs):
+        calls.append(tool_name)
+        if tool_name == "project.status":
+            return {"state": "FEASIBILITY_CHECK", "name": "Proj"}
+        if tool_name == "document.get_latest":
+            return {"id": "doc-9", "doc_type": "FEASIBILITY_REPORT"}
+        return {}
+
+    agent.execute_tool = fake_execute_tool  # type: ignore[method-assign]
+
+    await agent._recover_directive_progress(_make_envelope(), "START_FEASIBILITY")
+
+    assert "document.create_draft" not in calls
