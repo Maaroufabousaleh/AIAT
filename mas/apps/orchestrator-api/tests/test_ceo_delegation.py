@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
 
@@ -284,3 +284,97 @@ async def test_delegation_read_projection(monkeypatch):
     assert plans[0]["delegation_id"] == "plan-1"
     assert plans[0]["state"] == "SUCCEEDED"
     assert plans[0]["steps"][0]["run_id"] == str(run["id"])
+
+
+def test_chat_delegation_predicate_routes_deterministic_only():
+    import orchestrator_api.main as main
+
+    # Deterministic command (team token + project UUID): API-owned, so the
+    # orchestrator handler runs it and exec-CEO skips the envelope.
+    assert main._ceo_operator_intent_is_api_owned(
+        f"Delegate to dept_production {PROJECT_ID}: Research pricing"
+    ) is True
+    assert main._ceo_operator_intent_is_api_owned(
+        f"delegate the launch brief to office_cfo for project {PROJECT_ID}"
+    ) is True
+    # Conversational delegation (no team token / no UUID): not API-owned;
+    # falls through to the exec-CEO LLM turn with department.delegate.
+    assert main._ceo_operator_intent_is_api_owned(
+        "Please delegate the pricing research to the production department"
+    ) is False
+    assert main._ceo_operator_intent_is_api_owned(
+        "delegate the pricing research to dept_production"
+    ) is False
+    assert main._ceo_operator_intent_is_api_owned(
+        f"delegate the pricing research for project {PROJECT_ID}"
+    ) is False
+
+
+@pytest.mark.anyio
+async def test_ceo_chat_delegate_creates_one_delegation_idempotently(monkeypatch):
+    import orchestrator_api.main as main
+
+    runs_by_key: dict[str, dict] = {}
+    dispatched: list = []
+
+    async def fake_dispatch(req):
+        dispatched.append(req)
+        # Mirror _dispatch_worker_run idempotency: same key, same run.
+        if req.idempotency_key not in runs_by_key:
+            runs_by_key[req.idempotency_key] = {
+                "run_id": str(uuid4()), "state": "QUEUED",
+            }
+        return runs_by_key[req.idempotency_key]
+
+    monkeypatch.setattr(main, "_storage", lambda: _storage())
+    monkeypatch.setattr(main, "_dispatch_worker_run", fake_dispatch)
+
+    instruction = f"Delegate to dept_production {PROJECT_ID}: Research pricing"
+    action = await main._handle_ceo_operator_intent(
+        instruction,
+        principal="operator",
+        project_create_idempotency_key="chat-msg-1",
+    )
+    retry = await main._handle_ceo_operator_intent(
+        instruction,
+        principal="operator",
+        project_create_idempotency_key="chat-msg-1",
+    )
+
+    expected_id = str(uuid5(NAMESPACE_URL, "aiat:ceo-chat-delegation:chat-msg-1"))
+    assert action["type"] == "department_delegation"
+    assert action["status"] == "delegated"
+    assert action["delegation_id"] == expected_id
+    assert retry["delegation_id"] == expected_id
+    assert f"Delegated to dept_production on project {PROJECT_ID}" in action["response"]
+    # Exactly one logical delegation/worker run despite the retry.
+    assert list(runs_by_key) == [f"delegation:{expected_id}:s1"]
+    req = dispatched[0]
+    assert req.project_id == PROJECT_ID
+    assert req.task_input["prompt"] == "Research pricing"
+    ext = req.runtime_extensions["delegation"]
+    assert ext["requested_by_principal"] == "operator"
+    assert ext["chat_correlation_id"] == "chat-msg-1"
+    assert ext["team_id"] == "dept_production"
+
+
+@pytest.mark.anyio
+async def test_ceo_chat_delegate_rejection_reports_without_dispatch(monkeypatch):
+    import orchestrator_api.main as main
+
+    async def fail_dispatch(req):  # must never be reached
+        raise AssertionError("dispatch attempted for a rejected delegation")
+
+    monkeypatch.setattr(
+        main, "_storage", lambda: _storage(project_state="COMPLETED"),
+    )
+    monkeypatch.setattr(main, "_dispatch_worker_run", fail_dispatch)
+
+    action = await main._handle_ceo_delegation_intent(
+        f"Delegate to dept_production {PROJECT_ID}: Research pricing",
+        principal="operator",
+        chat_correlation_id="chat-msg-2",
+    )
+
+    assert action["status"] == "not_delegated"
+    assert "Nothing was dispatched" in action["response"]

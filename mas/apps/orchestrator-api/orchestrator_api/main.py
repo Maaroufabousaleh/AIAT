@@ -17039,6 +17039,18 @@ async def create_project_delegation(
     reservation/settlement is the existing worker-run ledger.
     """
     principal = _require_delegation_principal(request, write=True)
+    return await _create_project_delegation(project_id, req, principal=principal)
+
+
+async def _create_project_delegation(
+    project_id: UUID, req: DelegationRequest, *, principal: str
+) -> dict[str, Any]:
+    """Create a delegation plan for an already-gated principal.
+
+    Shared by the HTTP endpoint (ceo/operator principal gate) and the
+    API-owned CEO chat handler (operator principal), so both paths resolve
+    workers and dispatch through exactly this governed creation logic.
+    """
     from mas_core.policy.rules import C_SUITE_TEAMS, DEPT_TEAMS
 
     delegable_teams = set(DEPT_TEAMS) | set(C_SUITE_TEAMS)
@@ -20774,6 +20786,7 @@ _CEO_EVIDENCE_REFERENCE_FIELDS: tuple[tuple[str, str], ...] = (
     ("evaluation", "evaluation"),
     ("credential", "credential"),
     ("dead_letter", "dead_letter"),
+    ("delegation", "delegation"),
     ("artifact", "artifact"),
     ("integration", "integration"),
     ("model", "model"),
@@ -22903,6 +22916,116 @@ async def _handle_ceo_readiness_intent(instruction: str) -> dict[str, Any] | Non
     return None
 
 
+_CEO_DELEGATION_COMMAND_RE = re.compile(r"\bdelegat(?:e|es|ing|ed)\b")
+_CEO_DELEGATION_TEAM_RE = re.compile(r"\b(dept_[a-z_]+|office_[a-z_]+)\b")
+
+
+def _parse_ceo_delegation_command(instruction: str) -> tuple[str, str, str] | None:
+    """Parse a deterministic CEO chat delegation command.
+
+    Returns ``(team_id, project_id, prompt)`` only when the message names a
+    department team token (``dept_*``/``office_*``) and a project UUID —
+    the same shape the exec-CEO deterministic parser accepts. Anything
+    less explicit is conversational and belongs to the CEO LLM turn, which
+    advertises ``department.delegate``.
+    """
+    if _CEO_DELEGATION_COMMAND_RE.search(instruction.lower()) is None:
+        return None
+    team_match = _CEO_DELEGATION_TEAM_RE.search(instruction.lower())
+    project_id = _extract_uuid_from_text(instruction)
+    if team_match is None or project_id is None:
+        return None
+    remainder = instruction[team_match.end() :].replace(project_id, " ")
+    prompt = remainder.strip(" :.-") or instruction.replace(project_id, " ").strip()
+    return team_match.group(1), project_id, prompt[:20_000]
+
+
+async def _handle_ceo_delegation_intent(
+    instruction: str,
+    *,
+    principal: str,
+    chat_correlation_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Handle a deterministic delegate command in the orchestrator.
+
+    Mirrors the project-transition precedent: a chat action the API owns is
+    executed here (operator principal, governed delegation internals) and
+    answered as a RESPONSE, while exec-CEO skips the envelope because
+    ``execution_owner=orchestrator-api``. The delegation ID is derived from
+    the chat correlation ID, so command-record retries/recovery re-dispatch
+    under the same ``delegation:{id}:s1`` worker-run idempotency key and
+    cannot create a second delegation.
+    """
+    parsed = _parse_ceo_delegation_command(instruction)
+    if parsed is None:
+        return None
+    if principal != "operator":
+        raise HTTPException(403, "CEO delegation requires an operator credential")
+    team_id, project_id, prompt = parsed
+    delegation_id = (
+        str(uuid5(NAMESPACE_URL, f"aiat:ceo-chat-delegation:{chat_correlation_id}"))
+        if chat_correlation_id
+        else str(uuid4())
+    )
+    req = DelegationRequest(
+        delegation_id=delegation_id,
+        reason=instruction[:4000],
+        chat_correlation_id=chat_correlation_id,
+        steps=[
+            DelegationStepRequest(
+                step_id="s1",
+                team_id=team_id,
+                task_type="delegate.execute",
+                prompt=prompt,
+            )
+        ],
+    )
+    try:
+        result = await _create_project_delegation(
+            UUID(project_id), req, principal=principal
+        )
+    except HTTPException as exc:
+        return {
+            "type": "department_delegation",
+            "status": "not_delegated",
+            "delegation_id": delegation_id,
+            "delegation": {"id": delegation_id},
+            "project_id": project_id,
+            "team_id": team_id,
+            "response": (
+                f"I could not delegate to {team_id} on project {project_id}: "
+                f"{exc.detail} Nothing was dispatched."
+            ),
+            "trace": ["parsed_delegation_intent", "delegation_rejected"],
+        }
+    steps = result.get("steps") or []
+    summary = "; ".join(
+        f"{step.get('step_id')} ({step.get('team_id')}): {step.get('state')}"
+        for step in steps
+        if isinstance(step, dict)
+    )
+    return {
+        "type": "department_delegation",
+        "status": "delegated",
+        "delegation_id": delegation_id,
+        "delegation": {"id": delegation_id},
+        "project_id": project_id,
+        "team_id": team_id,
+        "mode": result.get("mode"),
+        "steps": steps,
+        "response": (
+            f"Delegated to {team_id} on project {project_id}: delegation "
+            f"{delegation_id} ({result.get('mode')}) started"
+            + (f": {summary}." if summary else ".")
+        ),
+        "trace": [
+            "parsed_delegation_intent",
+            "resolved_department_worker",
+            "dispatched_delegation",
+        ],
+    }
+
+
 def _ceo_operator_intent_is_api_owned(
     instruction: str,
     context_worker_id: UUID | None = None,
@@ -22920,6 +23043,15 @@ def _ceo_operator_intent_is_api_owned(
         return True
     if simple_confirmation:
         return True
+    if _CEO_DELEGATION_COMMAND_RE.search(lowered):
+        # Deterministic delegate commands are API-owned and handled in
+        # _handle_ceo_delegation_intent (mirroring project transitions);
+        # conversational delegation without a team token + project UUID
+        # falls through to exec-CEO, whose LLM turn advertises
+        # department.delegate. Broad dept/company tokens below must not
+        # swallow the conversational form into an owner with no delegate
+        # branch (the original catch-22).
+        return _parse_ceo_delegation_command(instruction) is not None
     if context_worker_id is not None and any(
         token in lowered
         for token in (
@@ -23097,6 +23229,16 @@ async def _handle_ceo_operator_intent(
     )
     if confirmation is not None:
         return confirmation
+    # Deterministic delegation first, like project transitions: execute in
+    # the orchestrator (operator principal) via the governed delegation
+    # internals instead of letting dept/company/worker handlers steal it.
+    delegation = await _handle_ceo_delegation_intent(
+        instruction,
+        principal=principal,
+        chat_correlation_id=project_create_idempotency_key,
+    )
+    if delegation is not None:
+        return delegation
     handlers = (
         # Project security-recovery and decision phrases are scoped by an
         # exact project target. Run them before broad metadata handlers such
@@ -23133,6 +23275,8 @@ async def _handle_ceo_operator_intent(
 
 def _ceo_progress_detail(instruction: str) -> str:
     lowered = instruction.lower()
+    if _CEO_DELEGATION_COMMAND_RE.search(lowered):
+        return "I’m delegating the governed department work and queuing the assigned worker."
     if "hire" in lowered:
         return "I’m validating the candidate source, department routing, and hiring gates."
     if any(token in lowered for token in ("worker", "workers", "candidate", "hiring board")):

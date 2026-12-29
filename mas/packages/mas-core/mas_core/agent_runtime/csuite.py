@@ -963,12 +963,15 @@ class CSuiteAgent(AdminAgent):
                 return f"I could not {action} the flow node: {result.get('error')}"
             return f"Flow node {action} request completed: {CSuiteAgent._compact_tool_result(result)}"
 
-        if "delegate" in lowered:
+        if re.search(r"\bdelegat(?:e|es|ing|ed)\b", lowered):
             team_match = re.search(r"\b(dept_[a-z_]+|office_[a-z_]+)\b", lowered)
-            if not team_match:
-                return "I need a department team (for example dept_production) to delegate to."
-            if not project_id:
-                return "I need a project UUID to delegate department work."
+            if not team_match or not project_id:
+                # Conversational delegation without a parseable team token
+                # and/or project UUID: fall through to the LLM turn, which
+                # advertises department.delegate (see _handle_human_directive)
+                # so the model can resolve the team/project from context or
+                # ask one clarifying question instead of a terminal response.
+                return None
             team_id = team_match.group(1)
             prompt = text[team_match.end():].strip(" :.-") or text
             result = await self.execute_tool(

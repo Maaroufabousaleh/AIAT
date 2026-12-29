@@ -84,3 +84,29 @@ async def test_delegation_result_publishes_ceo_response():
     assert reply.msg_type == MessageType.RESPONSE
     assert "Delegation plan-1 finished (SUCCEEDED)" in reply.payload["response"]
     assert "SUCCEEDED" in reply.payload["response"]
+
+
+@pytest.mark.parametrize(
+    "instruction",
+    [
+        # No team token and no project UUID: conversational delegation.
+        "Please delegate the pricing research to the production department",
+        # Team token but no project UUID.
+        "delegate the pricing research to dept_production",
+        # Project UUID but no team token.
+        f"delegate the pricing research for project {PROJECT_ID}",
+        # Gerund form without tokens.
+        "I'm delegating the pricing research to the production team",
+    ],
+)
+@pytest.mark.anyio
+async def test_conversational_delegate_falls_through_to_llm_turn(instruction):
+    """Delegate-ish text the deterministic parser cannot resolve must not
+    get a terminal hard response; returning None lets the LLM turn (which
+    advertises department.delegate) resolve the team/project or ask."""
+    fake = FakeCeo()
+
+    text = await CSuiteAgent._handle_human_directive_command(fake, instruction)
+
+    assert text is None
+    assert fake.calls == []
