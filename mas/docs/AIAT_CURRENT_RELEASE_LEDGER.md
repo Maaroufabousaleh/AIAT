@@ -1964,3 +1964,64 @@ commits, and no live full-stack certification has been run against them.
 Deployment-relevant leftovers for the next supervised window: recompose
 orchestrator/tool-service/dashboard/team images and recreate; migration head
 already `0049` live.
+
+## Development wave — 2026-12-28 (main merge, cert scenarios, defect fixes)
+
+`agent/fix-review-p1` advanced `e01df24e` → `1e66b387` (pushed; live
+deployment remains `96ef34e9` / migration `0049`, **not** redeployed):
+
+- **Main integration** (`d77eb51d`): merged `origin/main@816e1ed1`
+  (PR #60 docs/opensandbox + dependabot history). 7 conflicts resolved
+  semantically (HEAD kept for streams comment, redis-acl-init digest
+  pin, three dashboard specs, provenance-ingress test; union for SDK
+  operation count 285). Targeted tests 30 passed on merged tree.
+  Includes pending-confirmation fix `690a0b89` (unrelated parallel
+  actions no longer clear Confirm/Cancel; states spec extended).
+- **API-contract drift repair** (`3355bd84`): committed BFF/stream
+  artifacts had baked in a phantom gitignored `/api/logs/[container]`
+  route from a dirty-tree scan (128/156); regenerated from clean tree
+  (127/155, stream dashboard 2→1); clean-tree umbrella exit 0.
+- **Level-A `exec_ceo`** (`703e6702`): team-runner service added to the
+  disposable profile (mirrors live `team-exec-ceo`); feasibility
+  dispatch is certifiable on the standard stack. 52 profile tests.
+- **Level-A compose gaps** (`c705aedb`): tool-service `MINIO_*` env and
+  exec_ceo `AGENT_TOKEN_SECRET` upstreamed from cert overlay
+  (PDR `create_draft` + review publication failures). 54 tests.
+- **OpenCode grant catalog** (`7c66292d`): live model invented tool
+  names and was (correctly) denied — granted names were never in the
+  prompt (product defect). Prompt now appends governed catalog from
+  `request.tool_grants`; denials log/return granted names. 29 tests.
+- **Team-runner resilience** (`1e66b387`): text-only directive turns
+  warn + one corrective `tool_choice="required"` retry, then
+  `unrecoverable_error` → FAILED (retryable) instead of silent park;
+  infra errors re-raised (NACK/redelivery) instead of acked-swallowed;
+  ordered shutdown (handlers drained before client close). 18+26 tests.
+
+**Disposable-stack certification** @ `d77eb51d`/`1e66b387` (project
+`aiat-cert-e01d`, DB `0049`): dashboard-operator auth env gap in cert
+overlay fixed (`AIAT_OPERATOR_API_KEY`); targeted E2E (user-journeys,
+hiring-board, ceo-chat, handoff-integration) + smoke 30/30 pass;
+`ceo-chat-states` 11/11; combined parallel ceo-chat+user-journeys 7/7;
+secret-boundary PASS; evidence-policy `--live` PASS. Network-boundary
+live check FAIL is cert-topology-bound (no pgbouncer/internal logical
+network in Level-A cert profile), recorded not waived.
+
+**Real-world scenarios A–E** (first attempt @ `703e6702`, 17 live
+completions; rerun slices @ `1e66b387`): A PARTIAL — coding artifact
+chain unproven live, blocked by Gemini free-tier **daily** quota
+(20 req/day, 429) after catalog fix (0 denials, catalog present);
+rerun recipe retained in cert `CERT_ENV.md`. B BLOCKED — no
+research/browser worker or egress in Level-A profile; stall defect
+fixed and fixture rerun PASS (FAILED in 5s). C PASS activation
+(15/15, `coding_worker` ACTIVE). D BLOCKED→PASS — queued directive
+survives `exec_ceo` restart, terminal transition, no duplicate
+history/outbox. E PASS live (3/3 → `FEASIBILITY_REPORT`, no
+cross-project contamination). CEO *worker* activation remains
+by-design gated (steward scan source-identity; `ceo.yaml` local/null
+pin) and is not on the feasibility path (exec_ceo team-runner).
+
+`NO-RELEASE` unchanged. No scenario evidence transfers to the live
+deployment. Next supervised window target is `1e66b387` (no migration;
+see `AIAT_OPERATOR_ACTION_PACKAGE.md` §1). Open operator items:
+Gemini quota for Slice-A rerun, factory-deletion gate, CEO activation
+decision, Groq/Cerebras billing (not required — Gemini path works).
