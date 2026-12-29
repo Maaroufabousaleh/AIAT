@@ -1168,6 +1168,120 @@ class DepartmentTaskTool(BaseTool):
         return await orch_post("/tasks", body)
 
 
+_DELEGATION_STEP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_DELEGATION_PROMPT_ALIASES = ("prompt", "task", "objective", "description", "instructions")
+_DELEGATION_STEP_KEYS = {
+    "step_id",
+    "team_id",
+    "task_type",
+    "budget_usd",
+    "depends_on",
+    "expected_output",
+    *_DELEGATION_PROMPT_ALIASES,
+}
+_DELEGATION_EXPECTED_OUTPUT_KEYS = ("doc_type", "artifact_glob")
+
+
+def _delegation_text(value: Any) -> str | None:
+    if isinstance(value, str):
+        return value or None
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return str(value)
+    return None
+
+
+def _normalize_delegation_steps(raw_steps: Any, kwargs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Coerce free-form LLM steps into the orchestrator's strict step shape.
+
+    Unknown keys are dropped (never forwarded to the orchestrator's
+    ``extra=forbid`` schema); missing ``step_id``/``task_type`` default to
+    the deterministic chat branch's ``s<n>``/``delegate.execute`` precedent.
+    ``team_id`` is passed through untouched — an unknown team is rejected
+    honestly by the orchestrator rather than guessed here.
+    """
+    if isinstance(raw_steps, str):
+        try:
+            raw_steps = json.loads(raw_steps)
+        except (TypeError, ValueError):
+            raw_steps = None
+    if isinstance(raw_steps, dict):
+        raw_steps = [raw_steps]
+    if not isinstance(raw_steps, list) or not raw_steps:
+        # No usable steps wrapper: synthesise one step from top-level fields
+        # when the caller supplied them there instead of under ``steps``.
+        top_level = {
+            key: kwargs[key]
+            for key in (
+                "step_id",
+                "team_id",
+                "task_type",
+                "budget_usd",
+                "depends_on",
+                "expected_output",
+                *_DELEGATION_PROMPT_ALIASES,
+            )
+            if key in kwargs
+        }
+        raw_steps = [top_level] if top_level else []
+
+    steps: list[dict[str, Any]] = []
+    for index, entry in enumerate(raw_steps):
+        if isinstance(entry, str):
+            entry = {"prompt": entry}
+        if not isinstance(entry, dict):
+            continue
+        dropped = sorted(set(entry) - _DELEGATION_STEP_KEYS)
+        if dropped:
+            logger.info(
+                "department_delegate dropped unknown step keys: %s",
+                ", ".join(dropped),
+            )
+        step: dict[str, Any] = {}
+        step_id = _delegation_text(entry.get("step_id"))
+        step["step_id"] = (
+            step_id if step_id and _DELEGATION_STEP_ID_RE.fullmatch(step_id) else f"s{index + 1}"
+        )
+        team_id = _delegation_text(entry.get("team_id"))
+        if team_id:
+            step["team_id"] = team_id
+        step["task_type"] = _delegation_text(entry.get("task_type")) or "delegate.execute"
+        for alias in _DELEGATION_PROMPT_ALIASES:
+            prompt = _delegation_text(entry.get(alias))
+            if prompt:
+                step["prompt"] = prompt
+                break
+        budget = entry.get("budget_usd")
+        if isinstance(budget, bool):
+            budget = None
+        elif isinstance(budget, str):
+            with suppress(ValueError):
+                budget = float(budget)
+            if not isinstance(budget, float):
+                budget = None
+        if isinstance(budget, (int, float)) and budget > 0:
+            step["budget_usd"] = float(budget)
+        depends_on = entry.get("depends_on")
+        if isinstance(depends_on, str):
+            depends_on = [depends_on]
+        if isinstance(depends_on, list):
+            step["depends_on"] = [
+                text for text in (_delegation_text(v) for v in depends_on) if text
+            ][:16]
+        expected = entry.get("expected_output")
+        if isinstance(expected, dict):
+            filtered = {
+                key: text
+                for key in _DELEGATION_EXPECTED_OUTPUT_KEYS
+                if (text := _delegation_text(expected.get(key)))
+            }
+            if filtered:
+                step["expected_output"] = filtered
+        steps.append(step)
+    return steps
+
+
 class DepartmentDelegateTool(BaseTool):
     """Governed CEO delegation: intent only, server resolves execution.
 
@@ -1181,7 +1295,9 @@ class DepartmentDelegateTool(BaseTool):
         "Delegate governed department work on a project. Steps name a "
         "department team, task_type, and prompt; the control plane resolves "
         "the assigned worker, enforces company ceilings and budgets, and "
-        "mints the model snapshot server-side."
+        "mints the model snapshot server-side. "
+        'Example steps: [{"step_id": "s1", "team_id": "dept_production", '
+        '"task_type": "delegate.execute", "prompt": "Research ..."}].'
     )
     allowed_roles = [AgentRole.ORCHESTRATOR, AgentRole.EXECUTIVE]
     blocked_roles = [AgentRole.WORKER, AgentRole.SUB_AGENT, AgentRole.ADMIN, AgentRole.C_SUITE]
@@ -1198,17 +1314,31 @@ class DepartmentDelegateTool(BaseTool):
             }
         context = kwargs.get("_aiat_context")
         body = {
-            "delegation_id": kwargs.get("delegation_id") or str(uuid4()),
-            "reason": kwargs.get("reason"),
-            "chat_correlation_id": kwargs.get("chat_correlation_id"),
-            "steps": kwargs.get("steps") or [],
+            "delegation_id": _delegation_text(kwargs.get("delegation_id")) or str(uuid4()),
+            "reason": _delegation_text(kwargs.get("reason")),
+            "chat_correlation_id": _delegation_text(kwargs.get("chat_correlation_id")),
+            "steps": _normalize_delegation_steps(kwargs.get("steps"), kwargs),
         }
-        return await orch_post(
-            f"/projects/{project_id}/delegations",
-            body,
-            context=context,
-            principal="ceo",
-        )
+        try:
+            return await orch_post(
+                f"/projects/{project_id}/delegations",
+                body,
+                context=context,
+                principal="ceo",
+            )
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code if exc.response is not None else 0
+            if not 400 <= status < 500:
+                raise
+            # Surface the orchestrator's validation detail (raise_for_status
+            # discards the body) so the calling LLM's next round can
+            # self-correct instead of seeing an opaque client error.
+            return {
+                "error": f"orchestrator delegations request failed (HTTP {status})",
+                "error_code": "TOOL_ERROR",
+                "status_code": status,
+                "detail": (exc.response.text or "")[:500],
+            }
 
 
 class DepartmentDelegateStatusTool(BaseTool):

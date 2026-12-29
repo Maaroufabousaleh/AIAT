@@ -129,7 +129,7 @@ _register(
     _entry(
         name="department.delegate",
         group=ToolGroup.WORKFLOW,
-        description="Delegate governed department work on a project (CEO/COO only; server resolves worker, ceiling, budget, snapshot).",
+        description='Delegate governed department work on a project (CEO/COO only; server resolves worker, ceiling, budget, snapshot). Example steps: [{"step_id": "s1", "team_id": "dept_production", "task_type": "delegate.execute", "prompt": "Research ..."}].',
         allowed_roles=_EXEC,
         blocked_roles=[AgentRole.WORKER, AgentRole.SUB_AGENT, AgentRole.ADMIN, AgentRole.C_SUITE],
         cache_ttl=0,
