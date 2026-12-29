@@ -16,6 +16,28 @@ def test_compose_does_not_mount_the_docker_socket() -> None:
     assert socket_mounts == []
 
 
+def test_orchestrator_and_tool_service_share_minio_credentials() -> None:
+    # Writer (tool-service) and reader (orchestrator-api) must interpolate
+    # identical MinIO credentials; a divergent MINIO_SECRET_KEY (e.g. falling
+    # back to a raw .env value) makes every object read fail signature checks.
+    compose_path = Path(__file__).resolve().parents[3] / "infra" / "compose" / "docker-compose.yml"
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+
+    expected = {
+        "MINIO_ENDPOINT": "http://minio:9000",
+        "MINIO_ACCESS_KEY": "mas_agent",
+        "MINIO_SECRET_KEY": "${MINIO_ROOT_PASSWORD}",
+        "MINIO_BUCKET": "mas-agents",
+    }
+    envs = {
+        name: compose["services"][name]["environment"]
+        for name in ("orchestrator-api", "tool-service")
+    }
+    for key, value in expected.items():
+        assert envs["orchestrator-api"][key] == value
+        assert envs["tool-service"][key] == value
+
+
 def test_worker_network_has_only_required_service_gateways() -> None:
     compose_path = Path(__file__).resolve().parents[3] / "infra" / "compose" / "docker-compose.yml"
     compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))

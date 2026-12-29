@@ -650,6 +650,10 @@ services:
       OPENCODE_SERVER_USERNAME: "${OPENCODE_SERVER_USERNAME:-aiat-opencode-runtime}"
       OPENCODE_SERVER_PASSWORD: "${OPENCODE_SERVER_PASSWORD:?OPENCODE_SERVER_PASSWORD must be configured}"
       WORKER_MIRROR_DIR: "/data/worker-mirrors"
+      MINIO_ENDPOINT: "http://minio:9000"
+      MINIO_ACCESS_KEY: "mas_agent"
+      MINIO_SECRET_KEY: "${MINIO_ROOT_PASSWORD}"
+      MINIO_BUCKET: "mas-agents"
     volumes:
       - worker_mirrors:/data/worker-mirrors
       - opencode_workspace:/workspace
