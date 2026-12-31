@@ -1,7 +1,7 @@
 {
   "generator": "scripts/bff_spec_gen.py",
-  "operation_count": 155,
-  "route_count": 127,
+  "operation_count": 156,
+  "route_count": 128,
   "routes": [
     {
       "methods": [
@@ -883,6 +883,16 @@
       ],
       "path": "/api/projects/[id]/decisions",
       "source": "apps/mas-dashboard/app/api/projects/[id]/decisions/route.ts"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/api/projects/[id]/delegations",
+      "source": "apps/mas-dashboard/app/api/projects/[id]/delegations/route.ts"
     },
     {
       "methods": [

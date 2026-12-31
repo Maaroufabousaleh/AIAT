@@ -283,6 +283,7 @@ export type CreateDocumentRequest = {
   blob_sha256?: (string | null);
   created_by?: string;
   doc_type: string;
+  status?: (string | null);
 };
 
 export type CreateDocumentRevisionRequest = {
@@ -350,6 +351,28 @@ export type DecisionRequest = {
   [key: string]: unknown;
 } | null);
   gate_id?: (string | null);
+};
+
+export type DelegationExpectedOutput = {
+  artifact_glob?: (string | null);
+  doc_type?: (string | null);
+};
+
+export type DelegationRequest = {
+  chat_correlation_id?: (string | null);
+  delegation_id: string;
+  reason?: (string | null);
+  steps: Array<DelegationStepRequest>;
+};
+
+export type DelegationStepRequest = {
+  budget_usd?: (number | null);
+  depends_on?: Array<string>;
+  expected_output?: (DelegationExpectedOutput | null);
+  prompt: string;
+  step_id: string;
+  task_type: string;
+  team_id: string;
 };
 
 export type DoclingCertificationRequest = {
@@ -441,6 +464,19 @@ export type ExecutivePrivilegedActionOption = {
   label: string;
   requires_approval: boolean;
   risk: string;
+};
+
+export type ExternalProvenanceUpdateRequest = {
+  adapter_version?: (string | null);
+  commit_sha?: (string | null);
+  dependency_lock_hash?: (string | null);
+  exact_release: string;
+  oci_image_digest?: (string | null);
+  package_version?: (string | null);
+  protocol_api_version?: (string | null);
+  runtime_fingerprint?: (string | null);
+  source_provider?: (string | null);
+  source_repo?: (string | null);
 };
 
 export type FlowDiffRequest = {
@@ -1793,6 +1829,20 @@ export type OrchestratorApiOperations = {
       "200": Array<{
   [key: string]: unknown;
 }>;
+      "422": HTTPValidationError;
+    };
+  };
+  "update_worker_external_provenance_capabilities_workers__worker_id__steward_provenance_post": {
+    method: "POST";
+    path: "/capabilities/workers/{worker_id}/steward/provenance";
+    parameters: {
+      "path:worker_id": string;
+    };
+    requestBody: ExternalProvenanceUpdateRequest;
+    responses: {
+      "200": {
+  [key: string]: unknown;
+};
       "422": HTTPValidationError;
     };
   };
@@ -3946,6 +3996,47 @@ export type OrchestratorApiOperations = {
       "path:project_id": string;
     };
     requestBody: DecisionRequest;
+    responses: {
+      "200": {
+  [key: string]: unknown;
+};
+      "422": HTTPValidationError;
+    };
+  };
+  "list_project_delegations_projects__project_id__delegations_get": {
+    method: "GET";
+    path: "/projects/{project_id}/delegations";
+    parameters: {
+      "path:project_id": string;
+    };
+    responses: {
+      "200": Array<{
+  [key: string]: unknown;
+}>;
+      "422": HTTPValidationError;
+    };
+  };
+  "create_project_delegation_projects__project_id__delegations_post": {
+    method: "POST";
+    path: "/projects/{project_id}/delegations";
+    parameters: {
+      "path:project_id": string;
+    };
+    requestBody: DelegationRequest;
+    responses: {
+      "202": {
+  [key: string]: unknown;
+};
+      "422": HTTPValidationError;
+    };
+  };
+  "get_project_delegation_projects__project_id__delegations__delegation_id__get": {
+    method: "GET";
+    path: "/projects/{project_id}/delegations/{delegation_id}";
+    parameters: {
+      "path:project_id": string;
+      "path:delegation_id": string;
+    };
     responses: {
       "200": {
   [key: string]: unknown;

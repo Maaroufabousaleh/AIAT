@@ -1615,6 +1615,17 @@
             "minLength": 1,
             "title": "Doc Type",
             "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           }
         },
         "required": [
@@ -2003,6 +2014,154 @@
           "decision"
         ],
         "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DelegationExpectedOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_glob": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Glob"
+          },
+          "doc_type": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Type"
+          }
+        },
+        "title": "DelegationExpectedOutput",
+        "type": "object"
+      },
+      "DelegationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "chat_correlation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Correlation Id"
+          },
+          "delegation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Delegation Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DelegationStepRequest"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "delegation_id",
+          "steps"
+        ],
+        "title": "DelegationRequest",
+        "type": "object"
+      },
+      "DelegationStepRequest": {
+        "additionalProperties": false,
+        "description": "One CEO-delegated department step. Intent only: no worker, profile,\ngrant, or snapshot fields exist here by construction (extra=forbid), so a\ndelegation caller cannot mint execution authority server-side data picks.",
+        "properties": {
+          "budget_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Usd"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Depends On",
+            "type": "array"
+          },
+          "expected_output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DelegationExpectedOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "step_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Step Id",
+            "type": "string"
+          },
+          "task_type": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Task Type",
+            "type": "string"
+          },
+          "team_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "team_id",
+          "task_type",
+          "prompt"
+        ],
+        "title": "DelegationStepRequest",
         "type": "object"
       },
       "DoclingCertificationRequest": {
@@ -2495,6 +2654,119 @@
           "fields"
         ],
         "title": "ExecutivePrivilegedActionOption",
+        "type": "object"
+      },
+      "ExternalProvenanceUpdateRequest": {
+        "description": "Operator-supplied identity for an external worker provenance re-pin.\n\n``security_scan_status`` is intentionally absent: a pin change always\nresets the security gate to pending and requires a fresh server-run\nsource-bound scan.",
+        "properties": {
+          "adapter_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Version"
+          },
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "dependency_lock_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dependency Lock Hash"
+          },
+          "exact_release": {
+            "title": "Exact Release",
+            "type": "string"
+          },
+          "oci_image_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oci Image Digest"
+          },
+          "package_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Version"
+          },
+          "protocol_api_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol Api Version"
+          },
+          "runtime_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Fingerprint"
+          },
+          "source_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Provider"
+          },
+          "source_repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Repo"
+          }
+        },
+        "required": [
+          "exact_release"
+        ],
+        "title": "ExternalProvenanceUpdateRequest",
         "type": "object"
       },
       "FlowDiffRequest": {
@@ -9755,6 +10027,59 @@
           }
         },
         "summary": "List Worker Steward Monitoring"
+      }
+    },
+    "/capabilities/workers/{worker_id}/steward/provenance": {
+      "post": {
+        "description": "Move an inactive external worker's steward provenance to a new pin.\n\nThis is the evidence-bound counterpart to the register-route conflict\nguard. It never accepts scan PASS claims: the persisted security gate is\nreset to ``pending`` and prior source-bound scan evidence is removed so\nthe operator-only scan route must produce fresh evidence for the new pin.",
+        "operationId": "update_worker_external_provenance_capabilities_workers__worker_id__steward_provenance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Worker Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalProvenanceUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Worker External Provenance Capabilities Workers  Worker Id  Steward Provenance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Worker External Provenance"
       }
     },
     "/capabilities/workers/{worker_id}/steward/rollouts": {
@@ -17853,6 +18178,153 @@
           }
         },
         "summary": "Submit Decision"
+      }
+    },
+    "/projects/{project_id}/delegations": {
+      "get": {
+        "operationId": "list_project_delegations_projects__project_id__delegations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Project Delegations Projects  Project Id  Delegations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Delegations"
+      },
+      "post": {
+        "description": "Accept a CEO delegation plan and dispatch governed WorkerRuns.\n\nExecution authority never comes from the caller: the worker is resolved\nfrom the department's company assignment, grants are the worker's\ndeclared set intersected by that assignment (enforced again inside\n_dispatch_worker_run), the model snapshot is minted only inside\n_dispatch_worker_run/_attach_governance_model_snapshot, and budget\nreservation/settlement is the existing worker-run ledger.",
+        "operationId": "create_project_delegation_projects__project_id__delegations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Project Delegation Projects  Project Id  Delegations Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project Delegation"
+      }
+    },
+    "/projects/{project_id}/delegations/{delegation_id}": {
+      "get": {
+        "operationId": "get_project_delegation_projects__project_id__delegations__delegation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delegation_id",
+            "required": true,
+            "schema": {
+              "title": "Delegation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Project Delegation Projects  Project Id  Delegations  Delegation Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Delegation"
       }
     },
     "/projects/{project_id}/documents": {

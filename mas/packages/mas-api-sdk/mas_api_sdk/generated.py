@@ -222,6 +222,7 @@ class CreateDocumentRequest(TypedDict):
     blob_sha256: NotRequired[str | Any]
     created_by: NotRequired[str]
     doc_type: Required[str]
+    status: NotRequired[str | Any]
 
 class CreateDocumentRevisionRequest(TypedDict):
     blob_bucket: NotRequired[str | Any]
@@ -275,6 +276,25 @@ class DecisionRequest(TypedDict):
     decision: Required[Literal['APPROVED', 'REJECTED', 'EDITS', 'CANCELLED']]
     edits: NotRequired[dict[str, Any] | Any]
     gate_id: NotRequired[str | Any]
+
+class DelegationExpectedOutput(TypedDict):
+    artifact_glob: NotRequired[str | Any]
+    doc_type: NotRequired[str | Any]
+
+class DelegationRequest(TypedDict):
+    chat_correlation_id: NotRequired[str | Any]
+    delegation_id: Required[str]
+    reason: NotRequired[str | Any]
+    steps: Required[list[DelegationStepRequest]]
+
+class DelegationStepRequest(TypedDict):
+    budget_usd: NotRequired[float | Any]
+    depends_on: NotRequired[list[str]]
+    expected_output: NotRequired[DelegationExpectedOutput | Any]
+    prompt: Required[str]
+    step_id: Required[str]
+    task_type: Required[str]
+    team_id: Required[str]
 
 class DoclingCertificationRequest(TypedDict):
     artifact_path: NotRequired[str | Any]
@@ -349,6 +369,18 @@ class ExecutivePrivilegedActionOption(TypedDict):
     label: Required[str]
     requires_approval: Required[bool]
     risk: Required[str]
+
+class ExternalProvenanceUpdateRequest(TypedDict):
+    adapter_version: NotRequired[str | Any]
+    commit_sha: NotRequired[str | Any]
+    dependency_lock_hash: NotRequired[str | Any]
+    exact_release: Required[str]
+    oci_image_digest: NotRequired[str | Any]
+    package_version: NotRequired[str | Any]
+    protocol_api_version: NotRequired[str | Any]
+    runtime_fingerprint: NotRequired[str | Any]
+    source_provider: NotRequired[str | Any]
+    source_repo: NotRequired[str | Any]
 
 class FlowDiffRequest(TypedDict):
     from_flow_id: Required[str]
@@ -1398,6 +1430,15 @@ OPERATIONS: dict[str, ApiOperation] = {
         path_params=('worker_id',),
         query_params=(),
         request_body_type=None,
+        response_types=('HTTPValidationError',),
+    ),
+    'update_worker_external_provenance_capabilities_workers__worker_id__steward_provenance_post': ApiOperation(
+        operation_id='update_worker_external_provenance_capabilities_workers__worker_id__steward_provenance_post',
+        method='POST',
+        path='/capabilities/workers/{worker_id}/steward/provenance',
+        path_params=('worker_id',),
+        query_params=(),
+        request_body_type='ExternalProvenanceUpdateRequest',
         response_types=('HTTPValidationError',),
     ),
     'start_steward_rollout_capabilities_workers__worker_id__steward_rollouts_post': ApiOperation(
@@ -2912,6 +2953,33 @@ OPERATIONS: dict[str, ApiOperation] = {
         request_body_type='DecisionRequest',
         response_types=('HTTPValidationError',),
     ),
+    'list_project_delegations_projects__project_id__delegations_get': ApiOperation(
+        operation_id='list_project_delegations_projects__project_id__delegations_get',
+        method='GET',
+        path='/projects/{project_id}/delegations',
+        path_params=('project_id',),
+        query_params=(),
+        request_body_type=None,
+        response_types=('HTTPValidationError',),
+    ),
+    'create_project_delegation_projects__project_id__delegations_post': ApiOperation(
+        operation_id='create_project_delegation_projects__project_id__delegations_post',
+        method='POST',
+        path='/projects/{project_id}/delegations',
+        path_params=('project_id',),
+        query_params=(),
+        request_body_type='DelegationRequest',
+        response_types=('HTTPValidationError',),
+    ),
+    'get_project_delegation_projects__project_id__delegations__delegation_id__get': ApiOperation(
+        operation_id='get_project_delegation_projects__project_id__delegations__delegation_id__get',
+        method='GET',
+        path='/projects/{project_id}/delegations/{delegation_id}',
+        path_params=('delegation_id', 'project_id'),
+        query_params=(),
+        request_body_type=None,
+        response_types=('HTTPValidationError',),
+    ),
     'list_documents_projects__project_id__documents_get': ApiOperation(
         operation_id='list_documents_projects__project_id__documents_get',
         method='GET',
@@ -3724,8 +3792,8 @@ OPERATIONS: dict[str, ApiOperation] = {
     ),
 }
 
-MODEL_COUNT = 148
-OPERATION_COUNT = 285
+MODEL_COUNT = 152
+OPERATION_COUNT = 289
 
 __all__ = [
     "ApiOperation",
@@ -3768,6 +3836,9 @@ __all__ = [
     'CredentialApprovalRequest',
     'DashboardSectionACLRequest',
     'DecisionRequest',
+    'DelegationExpectedOutput',
+    'DelegationRequest',
+    'DelegationStepRequest',
     'DoclingCertificationRequest',
     'DocumentStatusRequest',
     'DocumentationSnapshotRequest',
@@ -3779,6 +3850,7 @@ __all__ = [
     'ExecutiveCTOWorkerRunDispatchRequest',
     'ExecutiveCTOWorkerRunRequest',
     'ExecutivePrivilegedActionOption',
+    'ExternalProvenanceUpdateRequest',
     'FlowDiffRequest',
     'FlowDryRunRequest',
     'FlowFromTemplateRequest',
