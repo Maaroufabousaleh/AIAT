@@ -254,6 +254,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-semgrep-2026-10-02
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: semgrep
   scanner_version: 1.168.0
   mode: auto-ruleset-with-explicit-rule-exclusions
@@ -324,6 +329,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-semgrep-excluded-rule-carry-forward-2026-10-02
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: semgrep
   scanner_version: 1.168.0
   mode: same-source-unfiltered-excluded-rule-carry-forward
@@ -375,6 +385,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-trufflehog-2026-10-02
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: trufflehog
   scanner_version: trufflehog 3.97.0
   mode: filesystem-exact-source-pinned
@@ -429,6 +444,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-skillspector-2026-10-02
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: skillspector
   scanner_version: SkillSpector v2.9.6
   mode: recursive-bundled-skills-no-llm
@@ -478,6 +498,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-actionlint-2026-10-02
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: actionlint
   scanner_version: 1.7.12
   mode: github-workflow-ci-check
@@ -553,6 +578,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-zizmor-2026-10-02
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: zizmor
   scanner_version: 1.30.1
   mode: github-actions-and-action-metadata
@@ -617,6 +647,11 @@ scans:
   source_archive_sha256: 77b8cee43c3f74d94ad4651c375ec02bcd55a20aff06f9aac8e7be59c70811a0
   owner: personal-operator
   id: opencode-1.18.21-semgrep-transpiled-typescript-2026-10-03
+  remediation_input: false
+  historical_only: true
+  superseded_by: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  replacement_candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  superseded_reason: Retained as audit history. Active scanner evidence now binds the exact v1.19.6 candidate pin and operator Option C acceptance; this row is no longer remediation input.
   scanner: semgrep
   scanner_version: 1.168.0
   mode: pinned-bun-transpiled-typescript-auto-ruleset-supplement
@@ -655,25 +690,477 @@ scans:
   next_action: Review all four raw findings at the three source locations using the mapped-source review record;
     inspect optional lock-directory callers and the trust boundary before any disposition. The one parser
     error is on non-AIAT-serving LSP source and remains an explained, non-runtime coverage limitation.
+- id: opencode-1.19.6-semgrep-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: semgrep
+  scanner_version: 1.168.0
+  mode: auto-ruleset-with-reviewed-workflow-rule-exclusions
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/semgrep
+  - --config
+  - auto
+  - --json
+  - --no-git-ignore
+  - --exclude-rule
+  - yaml.github-actions.security.curl-eval.curl-eval
+  - --exclude-rule
+  - yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell
+  - <source>
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_findings_and_preserved_coverage_diagnostics
+  classification: OPERATOR_ACCEPTED_RESIDUAL_RISK_OPTION_C
+  scanned_file_count: 5559
+  scanned_file_count_status: reported_by_scanner
+  finding_count: 326
+  rule_counts:
+    dockerfile.security.missing-user-entrypoint.missing-user-entrypoint: 1
+    dockerfile.security.missing-user.missing-user: 1
+    javascript.audit.detect-replaceall-sanitization.detect-replaceall-sanitization: 16
+    javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp: 22
+    javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal: 266
+    javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop: 3
+    javascript.lang.security.audit.spawn-shell-true.spawn-shell-true: 3
+    javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring: 6
+    javascript.lang.security.detect-child-process.detect-child-process: 2
+    package_managers.bun.bun-missing-minimum-release-age.bun-missing-minimum-release-age: 1
+    problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification: 2
+    yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag: 1
+    yaml.github-actions.security.run-shell-injection.run-shell-injection: 2
+  severity_counts:
+    ERROR: 9
+    INFO: 22
+    MEDIUM: 1
+    WARNING: 294
+  scanner_error_count: 12
+  engine_warning_count: 12
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/semgrep.json
+  result_sha256: 25d327b8cb6e2759880d829a9069f266962cb784023d0e4941fd76aacc44b5fd
+  result_bytes: 1127969
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: accepted_by_operator
+  acceptance_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  next_action: Operator Option C accepted the exact-pin residual risk on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes. NO-RELEASE gates remain unchanged.
+- id: opencode-1.19.6-trufflehog-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: trufflehog
+  scanner_version: trufflehog 3.97.0
+  mode: filesystem-json-no-update
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/bin/trufflehog
+  - filesystem
+  - --json
+  - --no-update
+  - <source>
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_unverified_findings_closed_by_triage
+  classification: CLOSED_BY_EVIDENCE_TRUFFLEHOG_TRIAGE
+  scanned_file_count:
+  scanned_file_count_status: not_reported_by_scanner
+  finding_count: 52
+  rule_counts:
+    Box: 3
+    DigitalOceanToken: 1
+    Gitlab: 24
+    GoogleGeminiAPIKey: 1
+    Postgres: 1
+    URI: 22
+  severity_counts:
+    HIGH: 52
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/trufflehog.json
+  result_sha256: c893aaa6024aa6fcbf48ea73f8d731d92ef8f00927fc172ae5aaf4219fe3432a
+  result_bytes: 45399
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: false_positive
+  next_action: Triaged 49 placeholder/fake-fixture hits and 3 upstream-test-credential recording hits; zero verified credentials and zero indeterminate hits remain. Reopen only if a value is verified or triage context changes.
+- id: opencode-1.19.6-skillspector-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: skillspector
+  scanner_version: SkillSpector v2.9.6
+  mode: bundled-skills-recursive-no-llm
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector
+  - scan
+  - packages/opencode/test/fixture/skills
+  - --recursive
+  - --no-llm
+  - --format
+  - json
+  - --output
+  - <skillspector-output>
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_partial_bundled_skill_coverage
+  classification: ZERO_FINDINGS_WITH_COVERAGE_LIMITATION_MITIGATED_BY_TARGETED_RESCAN
+  scanned_file_count: 2
+  scanned_file_count_status: reported_by_scanner
+  finding_count: 0
+  rule_counts: {}
+  severity_counts: {}
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/skillspector.json
+  result_sha256: 6b1c8071bd602ba224cf07fc7bd096c78a6c4df74fcf5287d708ca5db5a37742
+  result_bytes: 48769
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: no_findings
+  next_action: Repeat the bundled-skills scan when the exact source candidate or bundled skills change. The two-file bundled scan was partial (0 percent fully inspected) and is supplemented by the targeted subtree rescans.
+- id: opencode-1.19.6-skillspector-session-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: skillspector
+  scanner_version: SkillSpector v2.9.6
+  mode: targeted-subtree-rescan-no-llm-json
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector
+  - scan
+  - <source>/packages/opencode/src/session
+  - --no-llm
+  - --format
+  - json
+  - --output
+  - <skillspector-output>
+  invocation_note: Reconstructed from retained SkillSpector 2.9.6 output metadata (LLM requested false, heuristic JSON); exact shell argument order was not separately retained.
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_100_percent_subtree_coverage
+  classification: OPERATOR_ACCEPTED_RESIDUAL_RISK_OPTION_C
+  scanned_file_count: 38
+  scanned_file_count_status: harness_verified
+  finding_count: 17
+  rule_counts:
+    Anti-Refusal: 1
+    Excessive Agency: 4
+    MCP Rug Pull: 1
+    Memory Poisoning: 2
+    Privilege Escalation: 2
+    Prompt Injection: 2
+    Tool Misuse: 4
+    YARA Match: 1
+  severity_counts:
+    HIGH: 11
+    MEDIUM: 6
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/skillspector-session.json
+  result_sha256: 277b0b8b5a0d79a7528835c7c5795dcfaa56ce5eb56921343d33ad7c6aa7f6dd
+  result_bytes: 44910
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: accepted_by_operator
+  acceptance_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+- id: opencode-1.19.6-skillspector-permission-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: skillspector
+  scanner_version: SkillSpector v2.9.6
+  mode: targeted-subtree-rescan-no-llm-json
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector
+  - scan
+  - <source>/packages/opencode/src/permission
+  - --no-llm
+  - --format
+  - json
+  - --output
+  - <skillspector-output>
+  invocation_note: Reconstructed from retained SkillSpector 2.9.6 output metadata (LLM requested false, heuristic JSON); exact shell argument order was not separately retained.
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_100_percent_subtree_coverage
+  classification: OPERATOR_ACCEPTED_RESIDUAL_RISK_OPTION_C
+  scanned_file_count: 3
+  scanned_file_count_status: harness_verified
+  finding_count: 6
+  rule_counts:
+    MCP Rug Pull: 1
+    Privilege Escalation: 1
+    Rogue Agent: 1
+    System Prompt Leakage: 3
+  severity_counts:
+    HIGH: 3
+    MEDIUM: 3
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/skillspector-permission.json
+  result_sha256: c00cbb926e3fe4a32cfe72e6c2b72823c3efb1fd0bcd506f06419a0e4f522fb5
+  result_bytes: 16831
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: accepted_by_operator
+  acceptance_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+- id: opencode-1.19.6-skillspector-plugin-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: skillspector
+  scanner_version: SkillSpector v2.9.6
+  mode: targeted-subtree-rescan-no-llm-json
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector
+  - scan
+  - <source>/packages/opencode/src/plugin
+  - --no-llm
+  - --format
+  - json
+  - --output
+  - <skillspector-output>
+  invocation_note: Reconstructed from retained SkillSpector 2.9.6 output metadata (LLM requested false, heuristic JSON); exact shell argument order was not separately retained.
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_100_percent_subtree_coverage
+  classification: OPERATOR_ACCEPTED_RESIDUAL_RISK_OPTION_C
+  scanned_file_count: 22
+  scanned_file_count_status: harness_verified
+  finding_count: 9
+  rule_counts:
+    Data Exfiltration: 4
+    Privilege Escalation: 3
+    Server-Side Request Forgery: 2
+  severity_counts:
+    HIGH: 3
+    MEDIUM: 6
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/skillspector-plugin.json
+  result_sha256: db9f702c1275b16060c16f5e8bdb92421c467eff81fca2eb4669491180e0780a
+  result_bytes: 26085
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: accepted_by_operator
+  acceptance_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+- id: opencode-1.19.6-skillspector-server-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: skillspector
+  scanner_version: SkillSpector v2.9.6
+  mode: targeted-subtree-rescan-no-llm-json
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector
+  - scan
+  - <source>/packages/opencode/src/server
+  - --no-llm
+  - --format
+  - json
+  - --output
+  - <skillspector-output>
+  invocation_note: Reconstructed from retained SkillSpector 2.9.6 output metadata (LLM requested false, heuristic JSON); exact shell argument order was not separately retained.
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_100_percent_subtree_coverage
+  classification: OPERATOR_ACCEPTED_RESIDUAL_RISK_OPTION_C
+  scanned_file_count: 72
+  scanned_file_count_status: harness_verified
+  finding_count: 5
+  rule_counts:
+    Output Handling: 1
+    Privilege Escalation: 2
+    System Prompt Leakage: 1
+    YARA Match: 1
+  severity_counts:
+    HIGH: 4
+    MEDIUM: 1
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/skillspector-server.json
+  result_sha256: 559c736b0b53307013c4365a7ab97b16e147967e83133ea7ff54fdd40d1d65a2
+  result_bytes: 34663
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: accepted_by_operator
+  acceptance_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+- id: opencode-1.19.6-skillspector-mcp-2026-12-29
+  source_repo: https://github.com/anomalyco/opencode
+  source_revision: v1.19.6
+  source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
+  candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  candidate_image_digest: 74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
+  target_workers:
+  - coding_worker
+  - tester
+  captured_at: '2026-12-29'
+  source_snapshot_file_count: 6651
+  source_snapshot_retained: true
+  source_snapshot_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/source-snapshot.tar.xz
+  source_snapshot_sha256: 7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d
+  source_archive_sha256: 215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108
+  owner: personal-operator
+  scanner: skillspector
+  scanner_version: SkillSpector v2.9.6
+  mode: targeted-subtree-rescan-no-llm-json
+  invocation:
+  - /home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector
+  - scan
+  - <source>/packages/opencode/src/mcp
+  - --no-llm
+  - --format
+  - json
+  - --output
+  - <skillspector-output>
+  invocation_note: Reconstructed from retained SkillSpector 2.9.6 output metadata (LLM requested false, heuristic JSON); exact shell argument order was not separately retained.
+  working_directory: <exact-source-snapshot-root>
+  status: passed
+  scanner_status: completed_with_100_percent_subtree_coverage
+  classification: ZERO_FINDINGS_INSPECTED_SUBTREE
+  scanned_file_count: 6
+  scanned_file_count_status: harness_verified
+  finding_count: 0
+  rule_counts: {}
+  severity_counts: {}
+  scanner_error_count: 0
+  engine_warning_count: 0
+  result_path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/skillspector-mcp.json
+  result_sha256: e57e2de6efb08a0203932e4fc03322fab67180fb156184a44d0f5be2a891501e
+  result_bytes: 9876
+  raw_findings_retained: true
+  normalized_result_retained: false
+  raw_output_sanitized: true
+  finding_disposition: no_findings
+  next_action: Repeat the targeted MCP subtree rescan when the exact source candidate changes; six files were inspected at 100 percent coverage with zero heuristic findings.
 latest_candidate:
-  path: mas/docs/provenance/opencode-candidate/2026-10-02-v1.18.21-r4/candidate-certification.json
+  path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   schema_version: aiat.opencode-candidate-certification.v1
-  status: blocked
+  status: passed
   remediation_input: true
 scope_notes:
   active_candidate_scan_ref:
-    mas/docs/provenance/opencode-candidate/2026-10-02-v1.18.21-r4/candidate-certification.json
-  scanner_coverage_review_ref:
-    mas/docs/provenance/opencode-candidate/2026-10-02-v1.18.21-r4/scanner-coverage-review.json
-  primary_candidate_raw_record_count: 390
-  supplemental_normalized_record_count: 123
+    mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
+  candidate_triage_ref:
+    mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-triage.json
+  operator_acceptance_ref:
+    mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  operator_acceptance_option: C
+  operator_acceptance_date: '2026-12-31'
+  operator_acceptance_expiry: '2027-03-31'
+  primary_candidate_raw_record_count: 378
+  supplemental_targeted_skillspector_record_count: 37
+  active_scan_record_count: 415
   aggregate_counts_are_scanner_records_not_unique_vulnerabilities: true
   unexplained_semgrep_errors: 0
+  semgrep_parser_or_coverage_error_count: 12
   semgrep_security_coverage_complete: false
-  runtime_transpiled_semgrep_coverage_complete: true
-  runtime_transpiled_semgrep_open_findings: 4
-  residual_non_runtime_parser_errors: 1
-  skillspector_scope: recursive bundled .opencode/skills resources only; --no-llm
+  semgrep_rule_exclusions:
+    - yaml.github-actions.security.curl-eval.curl-eval
+    - yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell
+  semgrep_rule_exclusion_new_same_source_compensating_scans_retained: false
+  skillspector_scope: bundled skills root scan (2 files, partial coverage, 0 findings) plus targeted rescans of session/permission/plugin/server/mcp subtrees (141 files, 100 percent coverage, 37 findings); --no-llm
   licence_metadata_is_gate: false
-  current_primary_scan_record_count: 383
-  excluded_rule_carry_forward_record_count: 7
+  no_release_gates_unchanged: true

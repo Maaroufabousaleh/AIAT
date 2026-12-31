@@ -118,8 +118,8 @@ workers:
   evidence_state: pending_live_certification
 - worker_id: coding_worker
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.17.13
-  version_pin: 1.17.13
+  source_revision: v1.19.6
+  version_pin: 1.19.6
   runtime_tier: external
   required_imports: []
   transport: opencode
@@ -549,8 +549,8 @@ workers:
   evidence_state: pending_live_certification
 - worker_id: tester
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.17.13
-  version_pin: 1.17.13
+  source_revision: v1.19.6
+  version_pin: 1.19.6
   runtime_tier: external
   required_imports: []
   transport: opencode

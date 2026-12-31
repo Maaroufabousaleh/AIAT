@@ -1,0 +1,73 @@
+{
+  "authentication": {
+    "authenticated_health": 200,
+    "authenticated_openapi": 200,
+    "invalid_auth_health": null,
+    "unauthenticated_health": null
+  },
+  "bridge_boundary": {
+    "connected": null,
+    "missing_grant_status": null,
+    "tampered_grant_status": null
+  },
+  "captured_at": "2026-12-29T00:00:00+00:00",
+  "cleanup": {
+    "workspace_removed": true
+  },
+  "coding": {
+    "abort_status": 200,
+    "assistant_reply_received": true,
+    "permission_asked_observed": false,
+    "prompt_async_status": 204,
+    "session_create_status": 200
+  },
+  "containment": {
+    "runtime": "runsc",
+    "user": "10001:10001"
+  },
+  "fixtures": {
+    "refs": [
+      "event-fixtures/live-event-summary.json",
+      "request-response-fixtures/live-interface-summary.json"
+    ],
+    "sha256": {
+      "event-fixtures/live-event-summary.json": "c8d32bd1f082d6ae159464d3ffe9c68475ada82b725f5ade56562c0dabb65346",
+      "request-response-fixtures/live-interface-summary.json": "dc29662b9a2460849c5439a45008ae346f77666ed1bf7752e9521c26db2d4016"
+    }
+  },
+  "gates": {
+    "abort_probe": true,
+    "boundary_regression": true,
+    "egress_denied": true,
+    "health_probe": true,
+    "messages_probe": true,
+    "non_root_user": true,
+    "openapi_probe": true,
+    "prompt_async_probe": true,
+    "runsc_runtime": true,
+    "session_create_probe": true
+  },
+  "gate_scope": "candidate_probe_gates_derived_not_full_phase0b_live_certifier",
+  "pins": {
+    "binary_sha256": null,
+    "config_sha256": "851a5540865854e94248c4b5779f6d315311c4adef7ade9a0bb2d50ddc3fdbba",
+    "openapi_path_count": 162,
+    "openapi_sha256": "eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b",
+    "running_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+    "tagged_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979"
+  },
+  "provenance": {
+    "derived_from": "candidate-certification.json runtime_probes and candidate-triage.json evidence",
+    "derived_on": "2026-12-31",
+    "fresh_phase0b_live_certifier_run": false,
+    "operator_acceptance": "operator-acceptance-2026-12-31.md"
+  },
+  "release": "1.19.6",
+  "schema_version": "1.0",
+  "sensitive_values_persisted": false,
+  "services": {
+    "litellm": "reachable",
+    "tool-service": "healthy"
+  },
+  "workspace_contents_persisted": false
+}

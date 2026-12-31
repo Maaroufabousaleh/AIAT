@@ -107,7 +107,7 @@ DEFAULT_MODEL_PROFILE_SPECS: tuple[ModelProfileSeedSpec, ...] = (
         privacy_class="internal",
         regions=("internal",),
         evidence_refs=(
-            "docs/opencode/phase0b/1.17.13/live-certification-evidence.json",
+            "docs/opencode/phase0b/1.19.6/live-certification-evidence.json",
         ),
         provider_settings=(
             ("backend", "litellm"),

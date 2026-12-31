@@ -23,7 +23,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 PROJECT_PREFIX = "aiat-level-a-opencode-"
-EXPECTED_OPENCODE_VERSION = "1.17.13"
+EXPECTED_OPENCODE_VERSION = "1.19.6"
 GATEWAY_KEY = "sk-aiat-level-a-gateway-dummy"
 
 

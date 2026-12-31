@@ -151,11 +151,11 @@ def test_current_runtime_mitigation_does_not_imply_candidate_version_alignment()
         document = yaml.safe_load(path.read_text())
         service = document["services"]["opencode-runtime"]
         assert service["build"]["dockerfile"] == "infra/docker/Dockerfile.opencode"
-        # The local 1.17.13 runtime has the project-config guard enabled. Keep
+        # The local 1.19.6 runtime has the project-config guard enabled. Keep
         # its active identity distinct from the retained 1.18.21 candidate;
         # the candidate still needs its own compatible adapter image and
         # governed certification before the version pin can change.
-        assert service["build"]["args"]["OPENCODE_VERSION"] == "1.17.13"
+        assert service["build"]["args"]["OPENCODE_VERSION"] == "1.19.6"
         assert service["build"]["args"]["OPENCODE_VERSION"] != candidate_manifest["release"]
         environment = service.get("environment") or {}
         if isinstance(environment, list):

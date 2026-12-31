@@ -16,7 +16,7 @@ class ProbeFailure extends Error {
 const report = {
   schema_version: "aiat.opencode-level-a-runtime-probe.v1",
   opencode_process: "real",
-  opencode_version: "1.17.13 (image preflight required)",
+  opencode_version: "1.19.6 (image preflight required)",
   sandbox: "runsc (Compose runtime declaration; live Docker check required)",
   session_created: false,
   prompt_request_started: false,

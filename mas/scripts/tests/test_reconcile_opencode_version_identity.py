@@ -40,9 +40,9 @@ def test_current_reconciliation_distinguishes_active_and_retained_candidate() ->
     assert report["external_provider_called"] is False
 
     for worker in report["workers"]:
-        assert worker["source"]["version_pin"] == "1.17.13"
-        assert worker["source"]["exact_release"] == "1.17.13"
-        assert worker["runtime"]["interface_report_id"] == "opencode-phase0b-1.17.13"
+        assert worker["source"]["version_pin"] == "1.19.6"
+        assert worker["source"]["exact_release"] == "1.19.6"
+        assert worker["runtime"]["interface_report_id"] == "opencode-phase0b-1.19.6"
 
     candidate = report["candidate"]
     assert candidate["version"] == "1.18.21"
@@ -52,8 +52,8 @@ def test_current_reconciliation_distinguishes_active_and_retained_candidate() ->
     assert candidate["oci_image"]["digest_matches_reference"] is True
     assert candidate["certification"]["status"] == "blocked"
 
-    assert report["runtime"]["build_version"] == "1.17.13"
-    assert report["runtime"]["dockerfile_default_version"] == "1.17.13"
+    assert report["runtime"]["build_version"] == "1.19.6"
+    assert report["runtime"]["dockerfile_default_version"] == "1.19.6"
     assert report["runtime"]["sandbox_runtime"] == "runsc"
     assert report["runtime"]["runtime_catalog"] == {
         "runtime_id": "external",

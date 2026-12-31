@@ -2,7 +2,7 @@ name: aiat-level-a-opencode
 
 services:
   provider-fixture:
-    image: ${AIAT_LEVEL_A_OPENCODE_IMAGE:?set a locally available OpenCode 1.17.13 image}
+    image: ${AIAT_LEVEL_A_OPENCODE_IMAGE:?set a locally available OpenCode 1.19.6 image}
     pull_policy: never
     entrypoint: ["node"]
     command: ["/fixture/fixture.mjs"]
@@ -79,7 +79,7 @@ services:
       start_period: 10s
 
   opencode-runtime:
-    image: ${AIAT_LEVEL_A_OPENCODE_IMAGE:?set a locally available OpenCode 1.17.13 image}
+    image: ${AIAT_LEVEL_A_OPENCODE_IMAGE:?set a locally available OpenCode 1.19.6 image}
     pull_policy: never
     runtime: runsc
     restart: "no"

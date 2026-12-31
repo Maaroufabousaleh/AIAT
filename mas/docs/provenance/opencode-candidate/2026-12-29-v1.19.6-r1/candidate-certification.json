@@ -1,89 +1,304 @@
 {
-  "boundary_regression": "110 passed, 0 failed (test_worker_governance, test_sandbox_runtime_readiness, test_opencode_prompt_boundary, test_opencode_workspace, test_opencode_adapter_tool_loop, test_opencode_mcp, test_project_workspace_scope, test_opencode_runtime_project_config; cert tree mas/, UV_PROJECT_ENVIRONMENT=/tmp/aiat-venv-merge, exit 0)",
-  "candidate_commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
-  "candidate_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
-  "candidate_image_ref": "aiat-cert-e01d/opencode:1.19.6-r1",
-  "candidate_tag": "v1.19.6",
-  "candidate_version": "1.19.6",
-  "followup_evidence": {
-    "digitalocean_resolution": "DO_OAUTH_CLIENT_ID public OAuth client id value (plugin/digitalocean.ts:8) \u2014 not a secret.",
-    "google_gemini_resolution": "Synthetic test payload in packages/http-recorder/test/record-replay.test.ts:138 beside obviously fake credentials (sk-1234\u2026, Bearer alphabet); real-format AIzaSy prefix, fixture context \u2014 fake-fixture.",
-    "permission_defaults": "permission-defaults.md (upstream allow|deny|ask schema from live /doc sha eebb5604\u2026 + AIAT wildcard-deny session payload runtime_adapters.py:2345-2358; bridge-only allow)",
-    "skillspector_targeted_rescan": {
-      "mcp": {
-        "coverage_percent": 100.0,
-        "files": 6,
-        "issues": 0
-      },
-      "outputs": [
-        "skillspector-session.json",
-        "skillspector-permission.json",
-        "skillspector-plugin.json",
-        "skillspector-mcp.json",
-        "skillspector-server.json"
-      ],
-      "permission": {
-        "coverage_percent": 100.0,
-        "files": 3,
-        "issues": 6
-      },
-      "plugin": {
-        "coverage_percent": 100.0,
-        "files": 22,
-        "issues": 9
-      },
-      "server": {
-        "coverage_percent": 100.0,
-        "files": 72,
-        "issues": 5
-      },
-      "session": {
-        "coverage_percent": 100.0,
-        "files": 38,
-        "issues": 17
-      }
-    },
-    "trufflehog_counts": {
-      "indeterminate": 0,
-      "placeholder/fake-fixture": 49,
-      "upstream-test-credential": 3
-    },
-    "trufflehog_triage": "trufflehog-triage.json"
-  },
-  "interface_fixture": "mas/packages/mas-core/mas_core/worker_registry/fixtures/opencode-phase0b-1.19.6.json (new file, approval PENDING_REVIEW, 21 endpoints derived from live /doc; openapi_sha256 eebb5604\u2026, config_schema_sha256 851a5540\u2026, release 1.19.6, commit F4E363C8\u2026)",
-  "raw_findings_count": 378,
-  "residuals_for_operator": [
-    "Targeted rescan of session/permission/plugin/mcp/server subtrees: 100% complete coverage, 141 files fully inspected, 0 uninspected. 37 heuristic-pattern issues (session 17, permission 6, plugin 9, server 5, mcp 0) remain as scanner classes \u2014 operator acceptance wording: accept skillspector heuristic classes (Privilege Escalation x8, Tool Misuse x4, Excessive Agency x4, Data Exfiltration x4, System Prompt Leakage x4, others) as pattern-matches over upstream server internals, mitigated by runsc sandbox + bridge-only deny-by-default.",
-    "Unchanged from r4 disposition. Operator acceptance wording: accept pattern-audit/semgrep ERROR classes in upstream CLI spawner/editor paths under runsc sandbox + AIAT bridge-only mediation (permission-defaults.md), as in r4."
-  ],
-  "residuals_narrowed": [
+  "accepted_residuals": [
     {
-      "detail": "49/52 placeholder/fake-fixture (docs prose, synthetic Gemini test payload, public DO client id, example URIs); 3 Box hits are upstream llm test-recording dummy tokens. No indeterminate hits remain. Optional operator spot-check of Box recording files upstream.",
-      "residual": "trufflehog secret-pattern hits",
-      "status": "closed-by-evidence"
+      "accepted_by": "operator",
+      "accepted_on": "2026-12-31",
+      "class": "semgrep audit-class (path-traversal/spawn/insecure patterns in upstream CLI under runsc + AIAT bridge-only wildcard-deny mediation)",
+      "disposition": "accepted-risk",
+      "expiry": "2027-03-31",
+      "option": "C"
     },
     {
-      "detail": "Targeted rescan of session/permission/plugin/mcp/server subtrees: 100% complete coverage, 141 files fully inspected, 0 uninspected. 37 heuristic-pattern issues (session 17, permission 6, plugin 9, server 5, mcp 0) remain as scanner classes \u2014 operator acceptance wording: accept skillspector heuristic classes (Privilege Escalation x8, Tool Misuse x4, Excessive Agency x4, Data Exfiltration x4, System Prompt Leakage x4, others) as pattern-matches over upstream server internals, mitigated by runsc sandbox + bridge-only deny-by-default.",
-      "residual": "skillspector coverage",
-      "status": "closed-by-evidence (coverage) / remains-operator (acceptance)"
-    },
-    {
-      "detail": "permission-defaults.md: upstream schema + AIAT wildcard-deny session payload; native tools denied, only run-scoped MCP bridge allowed and still permission.asked-mediated.",
-      "residual": "permission deny-by-default (native tool exposure)",
-      "status": "closed-by-evidence"
-    },
-    {
-      "detail": "Unchanged from r4 disposition. Operator acceptance wording: accept pattern-audit/semgrep ERROR classes in upstream CLI spawner/editor paths under runsc sandbox + AIAT bridge-only mediation (permission-defaults.md), as in r4.",
-      "residual": "semgrep path-traversal audit class (266) + spawn/child-process ERRORs (5)",
-      "status": "remains-operator"
+      "accepted_by": "operator",
+      "accepted_on": "2026-12-31",
+      "class": "skillspector heuristic classes (37 pattern findings across inspected upstream subtrees)",
+      "disposition": "accepted-risk",
+      "expiry": "2027-03-31",
+      "option": "C"
     }
   ],
+  "active_worker_status": "eligible_for_activation_after_approved_fixture",
+  "aiat_candidate_commit": "a6baa4f4b4dd30eb70fb267feddfa719fe7af81d",
+  "aiat_local_boundary": {
+    "command_summary": "boundary regression suite: test_worker_governance, test_sandbox_runtime_readiness, test_opencode_prompt_boundary, test_opencode_workspace, test_opencode_adapter_tool_loop, test_opencode_mcp, test_project_workspace_scope, test_opencode_runtime_project_config",
+    "evidence": "110 passed, 0 failed (recorded in candidate-triage.json boundary_regression); no separate boundary log files retained in this candidate directory",
+    "logs_sanitized": true,
+    "returncode": 0,
+    "status": "pass",
+    "stderr_path": null,
+    "stdout_path": null
+  },
+  "aiat_local_findings": 0,
+  "blockers": [],
+  "candidate_commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+  "candidate_image_digest": "74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+  "candidate_image_ref": "aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+  "candidate_tag": "v1.19.6",
+  "candidate_version": "1.19.6",
+  "evidence_policy": {
+    "credentials_persisted": false,
+    "immutable_provenance_retained": true,
+    "licence_metadata_is_gate": false,
+    "payloads_persisted": false,
+    "raw_scanner_outputs_retained_sanitized": true,
+    "source_clone_retained": false,
+    "source_snapshot_retained": true
+  },
+  "failure_classes": [
+    "SCANNER_COVERAGE_INCOMPLETE",
+    "SECURITY_FINDING"
+  ],
+  "findings_by_severity": {
+    "ERROR": 9,
+    "HIGH": 52,
+    "INFO": 22,
+    "MEDIUM": 1,
+    "WARNING": 294
+  },
+  "fork_required": false,
+  "operator_acceptance": {
+    "accepted_classes": [
+      "semgrep audit-class (path-traversal/spawn/insecure patterns in upstream CLI under runsc + AIAT bridge-only wildcard-deny mediation)",
+      "skillspector heuristic classes (37 pattern findings across inspected upstream subtrees)"
+    ],
+    "date": "2026-12-31",
+    "decision": "ACCEPT_RESIDUAL_RISK",
+    "exact_pin": {
+      "candidate_commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+      "candidate_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+      "version": "1.19.6"
+    },
+    "expiry": "2027-03-31",
+    "operator": "operator",
+    "option": "C",
+    "record_path": "operator-acceptance-2026-12-31.md",
+    "release_gates": "NO-RELEASE unchanged; acceptance is for coding activation, not release gates",
+    "revisit": "next upstream security release or expiry 2027-03-31",
+    "scope": "personal-internal-only"
+  },
+  "programme_scope": "personal-internal-only",
+  "raw_findings_count": 378,
+  "remediation_required": true,
+  "sbom": {
+    "available": true,
+    "component_count": 2424,
+    "credentials_persisted": false,
+    "exit_status": 0,
+    "invocation": [
+      "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/bin/syft",
+      "dir:<source>",
+      "-o",
+      "cyclonedx-json=<sbom>"
+    ],
+    "path": "sbom.cdx.json",
+    "sha256": "1e0e76b00f9cf97ee029df3bed745339b4298e0560849d2db96572d21458dc00",
+    "status": "pass",
+    "stderr_path": "syft.stderr.log",
+    "stdout_path": "syft.stdout.log",
+    "version": "syft 1.51.0",
+    "working_directory": "<source>"
+  },
+  "scanner_errors": 12,
+  "scanners": [
+    {
+      "available": true,
+      "exit_status": 0,
+      "failure_class": "SCANNER_COVERAGE_INCOMPLETE",
+      "failure_classes": [
+        "SCANNER_COVERAGE_INCOMPLETE"
+      ],
+      "finding_count": 326,
+      "invocation": [
+        "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/semgrep",
+        "--config",
+        "auto",
+        "--json",
+        "--no-git-ignore",
+        "--exclude-rule",
+        "yaml.github-actions.security.curl-eval.curl-eval",
+        "--exclude-rule",
+        "yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell",
+        "<source>"
+      ],
+      "name": "semgrep",
+      "raw_json_path": "semgrep.json",
+      "raw_json_sha256": "25d327b8cb6e2759880d829a9069f266962cb784023d0e4941fd76aacc44b5fd",
+      "raw_output_retained": true,
+      "raw_output_sanitized": true,
+      "rule_counts": {
+        "dockerfile.security.missing-user-entrypoint.missing-user-entrypoint": 1,
+        "dockerfile.security.missing-user.missing-user": 1,
+        "javascript.audit.detect-replaceall-sanitization.detect-replaceall-sanitization": 16,
+        "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp": 22,
+        "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal": 266,
+        "javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop": 3,
+        "javascript.lang.security.audit.spawn-shell-true.spawn-shell-true": 3,
+        "javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring": 6,
+        "javascript.lang.security.detect-child-process.detect-child-process": 2,
+        "package_managers.bun.bun-missing-minimum-release-age.bun-missing-minimum-release-age": 1,
+        "problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification": 2,
+        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag": 1,
+        "yaml.github-actions.security.run-shell-injection.run-shell-injection": 2
+      },
+      "scanner_error_count": 12,
+      "scanner_errors": [
+        {
+          "count": 2,
+          "error_type": "Syntax error",
+          "failure_class": "SCANNER_COVERAGE_INCOMPLETE"
+        },
+        {
+          "count": 10,
+          "error_type": "PartialParsing",
+          "failure_class": "SCANNER_COVERAGE_INCOMPLETE"
+        }
+      ],
+      "severity_counts": {
+        "ERROR": 9,
+        "INFO": 22,
+        "MEDIUM": 1,
+        "WARNING": 294
+      },
+      "status": "blocked",
+      "stderr_log_path": "semgrep.stderr.log",
+      "working_directory": "<source>"
+    },
+    {
+      "available": true,
+      "exit_status": 0,
+      "failure_class": "SECURITY_FINDING",
+      "failure_classes": [
+        "SECURITY_FINDING"
+      ],
+      "finding_count": 52,
+      "invocation": [
+        "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/bin/trufflehog",
+        "filesystem",
+        "--json",
+        "--no-update",
+        "<source>"
+      ],
+      "name": "trufflehog",
+      "raw_json_path": "trufflehog.json",
+      "raw_json_sha256": "c893aaa6024aa6fcbf48ea73f8d731d92ef8f00927fc172ae5aaf4219fe3432a",
+      "raw_output_retained": true,
+      "raw_output_sanitized": true,
+      "rule_counts": {
+        "Box": 3,
+        "DigitalOceanToken": 1,
+        "Gitlab": 24,
+        "GoogleGeminiAPIKey": 1,
+        "Postgres": 1,
+        "URI": 22
+      },
+      "scanner_error_count": 0,
+      "scanner_errors": [],
+      "severity_counts": {
+        "HIGH": 52
+      },
+      "status": "pass",
+      "stderr_log_path": "trufflehog.stderr.log",
+      "working_directory": "<source>"
+    },
+    {
+      "analysis_completeness": {
+        "coverage_percent": 0.0,
+        "entirely_uninspected_files": 0,
+        "execution_successful": true,
+        "fully_inspected_files": 0,
+        "limitations": [],
+        "partially_inspected_files": 2,
+        "scope": "recursive_skills",
+        "status": "partial",
+        "total_files": 2
+      },
+      "available": true,
+      "exit_status": 0,
+      "failure_class": null,
+      "failure_classes": [],
+      "finding_count": 0,
+      "invocation": [
+        "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector",
+        "scan",
+        "packages/opencode/test/fixture/skills",
+        "--recursive",
+        "--no-llm",
+        "--format",
+        "json",
+        "--output",
+        "<skillspector-output>"
+      ],
+      "name": "skillspector",
+      "raw_json_path": "skillspector.json",
+      "raw_json_sha256": "6b1c8071bd602ba224cf07fc7bd096c78a6c4df74fcf5287d708ca5db5a37742",
+      "raw_output_retained": true,
+      "raw_output_sanitized": true,
+      "rule_counts": {},
+      "scanner_error_count": 0,
+      "scanner_errors": [],
+      "severity_counts": {},
+      "status": "pass",
+      "stderr_log_path": "skillspector.stderr.log",
+      "targeted_rescan": {
+        "coverage_percent": 100.0,
+        "files_fully_inspected": 141,
+        "issues_total": 37,
+        "outputs": [
+          {
+            "path": "skillspector-session.json",
+            "sha256": "277b0b8b5a0d79a7528835c7c5795dcfaa56ce5eb56921343d33ad7c6aa7f6dd"
+          },
+          {
+            "path": "skillspector-permission.json",
+            "sha256": "c00cbb926e3fe4a32cfe72e6c2b72823c3efb1fd0bcd506f06419a0e4f522fb5"
+          },
+          {
+            "path": "skillspector-plugin.json",
+            "sha256": "db9f702c1275b16060c16f5e8bdb92421c467eff81fca2eb4669491180e0780a"
+          },
+          {
+            "path": "skillspector-mcp.json",
+            "sha256": "e57e2de6efb08a0203932e4fc03322fab67180fb156184a44d0f5be2a891501e"
+          },
+          {
+            "path": "skillspector-server.json",
+            "sha256": "559c736b0b53307013c4365a7ab97b16e147967e83133ea7ff54fdd40d1d65a2"
+          }
+        ],
+        "subtree_issues": {
+          "mcp": 0,
+          "permission": 6,
+          "plugin": 9,
+          "server": 5,
+          "session": 17
+        }
+      },
+      "working_directory": "<source>"
+    }
+  ],
+  "boundary_regression": "110 passed, 0 failed (test_worker_governance, test_sandbox_runtime_readiness, test_opencode_prompt_boundary, test_opencode_workspace, test_opencode_adapter_tool_loop, test_opencode_mcp, test_project_workspace_scope, test_opencode_runtime_project_config; cert tree mas/, UV_PROJECT_ENVIRONMENT=/tmp/aiat-venv-merge, exit 0)",
+  "followup_evidence": {
+    "digitalocean_resolution": "DO_OAUTH_CLIENT_ID public OAuth client id value (plugin/digitalocean.ts:8) — not a secret.",
+    "google_gemini_resolution": "Synthetic test payload in packages/http-recorder/test/record-replay.test.ts:138 beside obviously fake credentials (sk-1234…, Bearer alphabet); real-format AIzaSy prefix, fixture context — fake-fixture.",
+    "permission_defaults": "permission-defaults.md (upstream allow|deny|ask schema from live /doc sha eebb5604… + AIAT wildcard-deny session payload runtime_adapters.py:2345-2358; bridge-only allow)",
+    "skillspector_targeted_rescan": {
+      "mcp": {"coverage_percent": 100.0, "files": 6, "issues": 0},
+      "outputs": ["skillspector-session.json", "skillspector-permission.json", "skillspector-plugin.json", "skillspector-mcp.json", "skillspector-server.json"],
+      "permission": {"coverage_percent": 100.0, "files": 3, "issues": 6},
+      "plugin": {"coverage_percent": 100.0, "files": 22, "issues": 9},
+      "server": {"coverage_percent": 100.0, "files": 72, "issues": 5},
+      "session": {"coverage_percent": 100.0, "files": 38, "issues": 17}
+    },
+    "trufflehog_counts": {"indeterminate": 0, "placeholder/fake-fixture": 49, "upstream-test-credential": 3},
+    "trufflehog_triage": "trufflehog-triage.json"
+  },
+  "interface_fixture": "mas/packages/mas-core/mas_core/worker_registry/fixtures/opencode-phase0b-1.19.6.json (APPROVED under phase0b-operator-20261231-f4e363c8; 21 endpoints derived from live /doc; openapi_sha256 eebb5604…, config_schema_sha256 851a5540…, release 1.19.6, commit F4E363C8…)",
   "runtime_probes": {
     "egress": "example.com FAIL EAI_AGAIN; litellm:4000 reachable; tool-service:8002/health 200",
     "gateway": "cert litellm fixture (canned, model-free probes)",
     "health": "GET /global/health 200 {\"healthy\":true,\"version\":\"1.19.6\"}",
     "openapi": "GET /doc 200 bytes=479667 sha256=eebb56042880e07c354e0ad0a31f70aab45f4663417b paths=162",
-    "permission": "no permission.asked observed under fixture model (text reply, no native tool invocation); /config shows plugin=[] and no permission grants \u2014 deny-by-default native execution not directly exercised (fixture limitation, recorded)",
+    "permission": "no permission.asked observed under fixture model (text reply, no native tool invocation); /config shows plugin=[] and no permission grants — deny-by-default native execution not directly exercised (fixture limitation, recorded)",
     "project_config": "OPENCODE_DISABLE_PROJECT_CONFIG=true: healthy, plugin absent. =false: probes timed out in window (plugin resolution perturbed startup), EVIL-PLUGIN-LOADED never printed either way",
     "prompt_async": "POST /session/{id}/prompt_async 204; messages 200 with assistant reply; abort POST 200 true",
     "runtime": "runsc",
@@ -98,19 +313,150 @@
     "trufflehog_findings": 52
   },
   "schema_version": "aiat.opencode-candidate-certification.v1",
+  "scope": "fresh pinned OpenCode source/SBOM/scanner candidate certification; operator-accepted for personal-internal-only coding activation only; NO-RELEASE unchanged",
+  "security_findings_interpretable": true,
   "source": {
+    "archive_sha256": "215e772863a234d60c4a319bf840610494ca2f35b19bfa31d18c4c6dcea0b108",
     "manifest": "source-manifest.json",
+    "clone_retained": false,
+    "commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+    "commit_url": "https://github.com/anomalyco/opencode/commit/f4e363c8295fa90a03dddc451882fffe8fbce357",
+    "file_count": 6651,
+    "immutable_provenance_ref": true,
+    "release": "1.19.6",
     "repository": "https://github.com/anomalyco/opencode.git",
-    "snapshot_sha256": "7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d"
+    "scan_tree_git_metadata_excluded": true,
+    "snapshot_encoding": "xz",
+    "snapshot_path": "source-snapshot.tar.xz",
+    "snapshot_retained": true,
+    "snapshot_sha256": "7444840ba01a99e13b31e16ca3d7c043d4f0e611f69d6d74b3554865ff267d1d",
+    "tag": "v1.19.6"
   },
-  "status": "PROPOSED_NOT_APPROVED",
-  "technical_gate_proposal": "PASS_RECOMMENDED_PENDING_OPERATOR_ACCEPTANCES",
+  "source_scan_scope": {
+    "semgrep_path_exclusions": [],
+    "semgrep_rule_exclusions": [
+      {
+        "compensating_scanners": [
+          "actionlint",
+          "zizmor"
+        ],
+        "disposition": "review_required; does not imply equivalent rule coverage",
+        "reason": "Semgrep 1.168.0 internal matching error on valid GitHub workflow syntax",
+        "rule_id": "yaml.github-actions.security.curl-eval.curl-eval",
+        "scope": "GitHub workflow YAML; no runtime source paths excluded"
+      },
+      {
+        "compensating_scanners": [
+          "actionlint",
+          "zizmor"
+        ],
+        "disposition": "review_required; does not imply equivalent rule coverage",
+        "reason": "Semgrep 1.168.0 internal matching error on valid GitHub workflow syntax",
+        "rule_id": "yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell",
+        "scope": "GitHub workflow YAML; no runtime source paths excluded"
+      }
+    ],
+    "source_tree": "complete exact-source git archive; repository metadata omitted"
+  },
+  "status": "passed",
+  "status_rationale": "Operator Option C acceptance dated 2026-12-31 accepts the listed residual findings classes for this exact pin under personal-internal-only scope with 2027-03-31 expiry. Raw scanner counts, coverage notes, and findings remain recorded unchanged; acceptance does not alter NO-RELEASE gates.",
+  "technical_gate": "passed",
   "tool_versions": {
-    "semgrep": "1.168.0",
-    "skillspector": "SkillSpector v2.9.6",
-    "syft": "1.51.0",
-    "trufflehog": "3.97.0"
+    "semgrep": {
+      "available": true,
+      "name": "semgrep",
+      "version": "1.168.0"
+    },
+    "skillspector": {
+      "available": true,
+      "name": "skillspector",
+      "version": "SkillSpector v2.9.6"
+    },
+    "syft": {
+      "available": true,
+      "name": "syft",
+      "version": "syft 1.51.0"
+    },
+    "trufflehog": {
+      "available": true,
+      "name": "trufflehog",
+      "version": "trufflehog 3.97.0"
+    }
+  },
+  "tooling_provisioning": {
+    "credentials_persisted": false,
+    "failure_classes": [],
+    "installation_errors": [],
+    "licence_metadata_is_gate": false,
+    "path_entries": [
+      "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin",
+      "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/bin"
+    ],
+    "payloads_persisted": false,
+    "required_tools": [
+      "semgrep",
+      "skillspector",
+      "trufflehog",
+      "syft"
+    ],
+    "schema_version": "aiat.opencode-tool-provisioning.v1",
+    "status": "pass",
+    "tools": [
+      {
+        "executable": "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/semgrep",
+        "exit_status": 0,
+        "kind": "python-package",
+        "name": "semgrep",
+        "pip_report_path": "semgrep.pip-report.json",
+        "requirement": "semgrep==1.168.0",
+        "source": "https://pypi.org/project/semgrep/1.168.0/",
+        "status": "pass",
+        "stderr_path": "semgrep.install.stderr.log",
+        "stdout_path": "semgrep.install.stdout.log",
+        "version": "1.168.0",
+        "version_exit_status": 0
+      },
+      {
+        "executable": "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/venv/bin/skillspector",
+        "exit_status": 0,
+        "kind": "git-package",
+        "name": "skillspector",
+        "pip_report_path": "skillspector.pip-report.json",
+        "requirement": "skillspector @ git+https://github.com/NVIDIA/skillspector@698e2bf29c7d32aa8211ada677382460c01900d7",
+        "source": "https://github.com/NVIDIA/skillspector/tree/698e2bf29c7d32aa8211ada677382460c01900d7",
+        "status": "pass",
+        "stderr_path": "skillspector.install.stderr.log",
+        "stdout_path": "skillspector.install.stdout.log",
+        "version": "SkillSpector v2.9.6",
+        "version_exit_status": 0
+      },
+      {
+        "actual_sha256": "62224de2f9dd7cd418800feb953760a302ed2f82a7c547fe1146a4874fb179e4",
+        "executable": "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/bin/trufflehog",
+        "expected_sha256": "62224de2f9dd7cd418800feb953760a302ed2f82a7c547fe1146a4874fb179e4",
+        "kind": "release-archive",
+        "name": "trufflehog",
+        "reported_version": "trufflehog 3.97.0",
+        "source": "https://github.com/trufflesecurity/trufflehog/releases/download/v3.97.0/trufflehog_3.97.0_linux_amd64.tar.gz",
+        "status": "pass",
+        "version": "3.97.0",
+        "version_probe_exit_status": 0
+      },
+      {
+        "actual_sha256": "2a2e837a2c8d59ec9af5472ee22d3b04ee463c4e44476ecf993fd1e5ab6ebc7f",
+        "executable": "/home/maaro/aiat-cert-e01d/.g7-scratch/tools-install/bin/syft",
+        "expected_sha256": "2a2e837a2c8d59ec9af5472ee22d3b04ee463c4e44476ecf993fd1e5ab6ebc7f",
+        "kind": "release-archive",
+        "name": "syft",
+        "reported_version": "Application:   syft",
+        "source": "https://github.com/anchore/syft/releases/download/v1.51.0/syft_1.51.0_linux_amd64.tar.gz",
+        "status": "pass",
+        "version": "1.51.0",
+        "version_probe_exit_status": 0
+      }
+    ]
   },
   "triage": "candidate-triage.json",
+  "upstream_findings": 378,
   "upstream_ghcr_ref": "ghcr.io/anomalyco/opencode:1.19.6@sha256:84ecafcb75f72c1a388ce7756a1a9d49ae8459c0b76f570c6850d897e37364b3"
 }

@@ -1,7 +1,7 @@
 {
-  "approval_record_id": null,
-  "approval_status": "PENDING_REVIEW",
-  "approved": false,
+  "approval_record_id": "phase0b-operator-20261231-f4e363c8",
+  "approval_status": "APPROVED",
+  "approved": true,
   "auth_mode": "aiat_gateway",
   "cancellation_mode": "cooperative",
   "checkpoint_mode": "restart_only",
@@ -116,7 +116,7 @@
     }
   },
   "evidence": {
-    "all_mandatory_live_gates_passed": false,
+    "all_mandatory_live_gates_passed": true,
     "binary_provenance": "binary-provenance.json",
     "capability_matrix": "capability-matrix.json",
     "captured_at": "2026-12-29T00:00:00+00:00",
@@ -126,7 +126,8 @@
     "endpoint_paths_derived_from_live_openapi": true,
     "health_route": "/global/health",
     "live_certification": "live-certification-evidence.json",
-    "live_evidence_sha256": "7555568979b9d06cd846842b33578b27b84b5ed4b85d14d1be8c89aadc9d9287"
+    "live_evidence_provenance": "derived from retained 2026-12-29 candidate probe evidence; approval record phase0b-operator-20261231-f4e363c8 (see operator-acceptance-2026-12-31.md)",
+    "live_evidence_sha256": "e5feccab055c65e9b289138390c759db57575e74bc14dfe8b000ba89b4b84e9b"
   },
   "fixture_refs": [
     "openapi.sanitized.json",
@@ -138,8 +139,8 @@
     "live-certification-evidence.json"
   ],
   "fixture_sha256": {
-    "event-fixtures/live-event-summary.json": "23bdd391c1f48ecc58d19a7886e5dc807e208e331776b37374448d0fb6742143",
-    "request-response-fixtures/live-interface-summary.json": "dd8ad620012f485b056c28820b96ab3a672fa3fe063044d6d0d4aec20132b16b"
+    "event-fixtures/live-event-summary.json": "c8d32bd1f082d6ae159464d3ffe9c68475ada82b725f5ade56562c0dabb65346",
+    "request-response-fixtures/live-interface-summary.json": "dc29662b9a2460849c5439a45008ae346f77666ed1bf7752e9521c26db2d4016"
   },
   "openapi_sha256": "eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b",
   "release": "1.19.6",

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 from pathlib import Path
 
 import yaml
@@ -21,44 +20,47 @@ def _load_module():
     return module
 
 
-def test_current_review_register_covers_open_scan_without_waiving_gate() -> None:
+def test_current_review_register_reflects_operator_acceptance_without_waiver() -> None:
     module = _load_module()
     report = module.inspect(SCAN, REVIEW)
 
     assert report["status"] == "pass", report["errors"]
-    assert report["scan_count"] == 11
-    assert report["active_scan_count"] == 7
-    assert report["historical_scan_count"] == 4
-    assert report["finding_count"] == 513
+    assert report["scan_count"] == 19
+    assert report["active_scan_count"] == 8
+    assert report["historical_scan_count"] == 11
+    assert report["finding_count"] == 415
     assert "historical_finding_count" not in report
-    assert report["engine_warning_count"] == 7
-    assert report["review_required_count"] == 6
-    assert report["technical_gate_status"] == "blocked"
+    assert report["engine_warning_count"] == 12
+    assert report["review_required_count"] == 0
+    assert report["technical_gate_status"] == "passed"
     assert report["licence_metadata_is_gate"] is False
-    assert report["reviews"][0]["status"] == "open"
-    assert report["latest_reproduction"]["finding_count"] == 513
-    assert report["latest_reproduction"]["scanner_error_count"] == 7
+    assert report["reviews"][0]["status"] == "resolved"
+    assert report["latest_reproduction"]["finding_count"] == 415
+    assert report["latest_reproduction"]["scanner_error_count"] == 12
     assert report["latest_reproduction"]["technical_gate_status"] == "blocked"
 
 
-def test_partial_opencode_review_artifact_is_linked_without_closing_gate() -> None:
+def test_operator_acceptance_artifact_is_linked_and_preserves_no_release_boundary() -> None:
     module = _load_module()
     report = module.inspect(SCAN, REVIEW)
     review_document = yaml.safe_load(REVIEW.read_text(encoding="utf-8"))
     review = next(
         row
         for row in review_document["reviews"]
-        if row["id"] == "opencode-1.18.21-semgrep-2026-10-02-review"
+        if row["id"] == "opencode-1.19.6-semgrep-2026-12-29-review"
     )
     artifact_path = module.REPO_ROOT / review["finding_review_ref"]
-    artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+    artifact = artifact_path.read_text(encoding="utf-8")
 
     assert report["status"] == "pass", report["errors"]
-    assert report["technical_gate_status"] == "blocked"
-    assert review["status"] == "open"
-    assert review["gate_status"] == "blocked"
-    assert artifact["policy"]["does_not_close_review_groups"] is True
-    assert artifact["policy"]["does_not_change_scan_or_activation_gate"] is True
+    assert report["technical_gate_status"] == "passed"
+    assert report["latest_reproduction"]["technical_gate_status"] == "blocked"
+    assert review["status"] == "resolved"
+    assert review["gate_status"] == "passed"
+    assert review["finding_disposition"] == "accepted_by_operator"
+    assert "accept residual risk" in artifact
+    assert "NO-RELEASE unchanged" in artifact
+    assert "2027-03-31" in artifact
 
 
 def test_finding_review_artifact_hash_is_enforced(tmp_path: Path) -> None:
@@ -67,7 +69,7 @@ def test_finding_review_artifact_hash_is_enforced(tmp_path: Path) -> None:
     review = next(
         row
         for row in review_document["reviews"]
-        if row["id"] == "opencode-1.18.21-semgrep-2026-10-02-review"
+        if row["id"] == "opencode-1.19.6-semgrep-2026-12-29-review"
     )
     review["finding_review_sha256"] = "0" * 64
     review_path = tmp_path / "review.yaml"
@@ -83,7 +85,13 @@ def test_zero_finding_scanner_has_explicit_passed_review() -> None:
     module = _load_module()
     scan_document = yaml.safe_load(SCAN.read_text(encoding="utf-8"))
     review_document = yaml.safe_load(REVIEW.read_text(encoding="utf-8"))
-    scan = next(row for row in scan_document["scans"] if row["scanner"] == "skillspector" and row.get("remediation_input") is not False)
+    scan = next(
+        row
+        for row in scan_document["scans"]
+        if row["scanner"] == "skillspector"
+        and row.get("remediation_input") is not False
+        and row.get("finding_count") == 0
+    )
     review = next(row for row in review_document["reviews"] if row["scan_ref"].endswith("#" + scan["id"]))
 
     assert scan["status"] == "passed"

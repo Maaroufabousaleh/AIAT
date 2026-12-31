@@ -457,7 +457,7 @@ def _assert_profile_config(config: dict[str, Any]) -> None:
         "tool-service": "tool-service:local",
         "redis-acl-init": "redis-acl-init:local",
         "provider-fixture": "provider-fixture:local",
-        "opencode-runtime": "opencode-runtime:1.17.13",
+        "opencode-runtime": "opencode-runtime:1.19.6",
         "migrate": "orchestrator-api:local",
         "orchestrator-api": "orchestrator-api:local",
         "worker-host": "orchestrator-api:local",
@@ -1024,7 +1024,7 @@ def _profile_image_tags(namespace: str) -> tuple[str, ...]:
         f"{namespace}/tool-service:local",
         f"{namespace}/redis-acl-init:local",
         f"{namespace}/provider-fixture:local",
-        f"{namespace}/opencode-runtime:1.17.13",
+        f"{namespace}/opencode-runtime:1.19.6",
         f"{namespace}/orchestrator-api:local",
         f"{namespace}/team-runner:local",
     )
@@ -1290,7 +1290,7 @@ DEPARTMENT_ID = os.environ.get("AIAT_LEVEL_A_ACTIVATION_DEPARTMENT_ID", "dept_qa
 CAPABILITY_NAME = os.environ.get("AIAT_LEVEL_A_ACTIVATION_CAPABILITY_NAME", "qa.code_implement")
 ADAPTER_ENTRYPOINT = os.environ.get("AIAT_LEVEL_A_ACTIVATION_ADAPTER_ENTRYPOINT", "OpenCodeAdapter")
 IMPLEMENTATION_REF = os.environ.get("AIAT_LEVEL_A_ACTIVATION_IMPLEMENTATION_REF", "opencode")
-UPSTREAM_RANGE = os.environ.get("AIAT_LEVEL_A_ACTIVATION_UPSTREAM_RANGE", ">=1.17.13 <2.0.0")
+UPSTREAM_RANGE = os.environ.get("AIAT_LEVEL_A_ACTIVATION_UPSTREAM_RANGE", ">=1.19.6 <2.0.0")
 MODEL_PROFILE_ID = os.environ.get("AIAT_LEVEL_A_ACTIVATION_MODEL_PROFILE_ID", "")
 MUTATING_STEPS = [
     "worker_assignment",
@@ -1930,7 +1930,7 @@ def _activation_config(worker_name: str) -> dict[str, Any]:
             "capability_name": "qa.code_implement",
             "adapter_entrypoint": "OpenCodeAdapter",
             "implementation_ref": "opencode",
-            "upstream_range": ">=1.17.13 <2.0.0",
+            "upstream_range": ">=1.19.6 <2.0.0",
             "stage_eval_mirror": True,
         }
     manifest_path = MAS_ROOT / "workers" / f"{worker_name}.yaml"

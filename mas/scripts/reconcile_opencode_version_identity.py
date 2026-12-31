@@ -1,6 +1,6 @@
 """Emit a read-only, exact-identity reconciliation for OpenCode workers.
 
-This report compares the active 1.17.13 worker/runtime declarations with the
+This report compares the active 1.19.6 worker/runtime declarations with the
 retained 1.18.21 candidate. It never mutates worker, steward, or runtime state.
 Historical API observations are labeled as retained observations rather than
 presenting them as a live read.

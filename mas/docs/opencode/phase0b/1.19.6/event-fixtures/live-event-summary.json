@@ -1,0 +1,10 @@
+{
+  "capture_kind": "derived_summary_from_retained_candidate_probe",
+  "event_stream_exercised": false,
+  "event_types": {},
+  "headers_persisted": false,
+  "payload_content_persisted": false,
+  "provenance": "Derived from candidate-triage.json runtime_probes (2026-12-29) for v1.19.6-r1; no raw SSE event-type capture was retained for 1.19.6.",
+  "release": "1.19.6",
+  "schema_version": "1.0"
+}

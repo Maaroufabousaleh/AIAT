@@ -36,9 +36,13 @@ def test_checked_in_worker_inventory_reconciles() -> None:
     assert research["status"] == "pending"
     for worker_id in ("coding_worker", "tester"):
         row = pending[worker_id]
-        assert row["evidence_status"] == "historical_unreproducible"
-        assert row["finding_count_status"] == "unavailable_no_retained_raw_evidence"
-        assert "finding_count" not in row
+        assert row["status"] == "findings_review_required"
+        assert row["evidence_status"] == "passed"
+        assert row["security_scan_evidence_ref"].endswith(
+            "#opencode-1.19.6-semgrep-2026-12-29"
+        )
+        assert row["finding_count"] == 326
+        assert row.get("finding_count_status") != "unavailable_no_retained_raw_evidence"
     candidate = pending["aiat_deterministic_file_worker"]
     assert candidate["evidence"] == "security_scan_status"
     assert candidate["status"] == "pending"

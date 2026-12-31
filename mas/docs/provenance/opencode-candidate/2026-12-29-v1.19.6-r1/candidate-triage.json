@@ -1,4 +1,12 @@
 {
+  "acceptance_date": "2026-12-31",
+  "acceptance_decision_ref": "mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md",
+  "acceptance_expiry": "2027-03-31",
+  "accepted_by": "operator",
+  "accepted_classes": [
+    "semgrep audit-class (path-traversal/spawn/insecure patterns in upstream CLI under runsc + AIAT bridge-only wildcard-deny mediation)",
+    "skillspector heuristic classes (37 pattern findings across inspected upstream subtrees)"
+  ],
   "commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
   "finding_classes": [
     {
@@ -59,7 +67,22 @@
     },
     "trufflehog_triage": "trufflehog-triage.json"
   },
-  "note": "Proposal only \u2014 gate/approval decision remains supervisor/operator. No auto-accept performed.",
+  "note": "Operator Option C residual-risk acceptance recorded 2026-12-31 for exact pin v1.19.6 (personal-internal-only, expires 2027-03-31). NO-RELEASE gates unchanged.",
+  "operator_acceptance": {
+    "date": "2026-12-31",
+    "decision": "ACCEPT_RESIDUAL_RISK",
+    "exact_pin": {
+      "candidate_commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+      "candidate_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+      "version": "1.19.6"
+    },
+    "expiry": "2027-03-31",
+    "operator": "operator",
+    "option": "C",
+    "record_path": "operator-acceptance-2026-12-31.md",
+    "release_gates": "NO-RELEASE unchanged; acceptance is for coding activation, not release gates",
+    "scope": "personal-internal-only"
+  },
   "release": "1.19.6",
   "residuals_for_operator": [
     "Targeted rescan of session/permission/plugin/mcp/server subtrees: 100% complete coverage, 141 files fully inspected, 0 uninspected. 37 heuristic-pattern issues (session 17, permission 6, plugin 9, server 5, mcp 0) remain as scanner classes \u2014 operator acceptance wording: accept skillspector heuristic classes (Privilege Escalation x8, Tool Misuse x4, Excessive Agency x4, Data Exfiltration x4, System Prompt Leakage x4, others) as pattern-matches over upstream server internals, mitigated by runsc sandbox + bridge-only deny-by-default.",
@@ -131,5 +154,5 @@
     }
   },
   "schema_version": "aiat.opencode-candidate-triage.v1",
-  "technical_gate_proposal": "PASS_RECOMMENDED_PENDING_OPERATOR_ACCEPTANCES"
+  "technical_gate_proposal": "PASS_ACCEPTED_BY_OPERATOR_OPTION_C"
 }

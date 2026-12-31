@@ -2000,6 +2000,34 @@ class StewardCreateRequest(BaseModel):
     monitoring_cadence: str = "daily"
 
 
+class ExternalProvenanceUpdateRequest(BaseModel):
+    """Operator-supplied identity for an external worker provenance re-pin.
+
+    ``security_scan_status`` is intentionally absent: a pin change always
+    resets the security gate to pending and requires a fresh server-run
+    source-bound scan.
+    """
+
+    source_repo: str | None = None
+    exact_release: str
+    commit_sha: str | None = None
+    package_version: str | None = None
+    oci_image_digest: str | None = None
+    dependency_lock_hash: str | None = None
+    runtime_fingerprint: str | None = None
+    source_provider: str | None = None
+    adapter_version: str | None = None
+    protocol_api_version: str | None = None
+
+    @field_validator("exact_release")
+    @classmethod
+    def _require_exact_release(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("exact_release must not be empty")
+        return text
+
+
 def _is_unverified_security_scan_pass(status: Any) -> bool:
     return str(status or "").strip().lower() == "passed"
 
@@ -11924,6 +11952,191 @@ async def get_worker_steward(worker_id: UUID) -> dict[str, Any]:
     response["worker_id"] = str(worker_id)
     response["persisted_steward"] = _serialize(persisted) if persisted else None
     return response
+
+
+@app.post("/capabilities/workers/{worker_id}/steward/provenance")
+async def update_worker_external_provenance(
+    worker_id: UUID,
+    req: ExternalProvenanceUpdateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Move an inactive external worker's steward provenance to a new pin.
+
+    This is the evidence-bound counterpart to the register-route conflict
+    guard. It never accepts scan PASS claims: the persisted security gate is
+    reset to ``pending`` and prior source-bound scan evidence is removed so
+    the operator-only scan route must produce fresh evidence for the new pin.
+    """
+
+    _require_operator_identity(request)
+    storage = _storage()
+    worker = await storage.get_worker(worker_id)
+    if worker is None:
+        raise HTTPException(404, f"Worker {worker_id} not found")
+
+    get_provenance = getattr(storage, "get_external_provenance_by_worker", None)
+    get_steward = getattr(storage, "get_steward_by_worker", None)
+    create_provenance = getattr(storage, "create_external_provenance", None)
+    update_steward = getattr(storage, "update_steward", None)
+    if not all(
+        inspect.iscoroutinefunction(method)
+        for method in (get_provenance, get_steward, create_provenance, update_steward)
+    ):
+        raise HTTPException(
+            503,
+            "external provenance update persistence is unavailable",
+        )
+
+    if str(worker.get("status") or "").upper() != "INACTIVE":
+        raise HTTPException(
+            409,
+            {
+                "code": "PIN_CHANGE_REQUIRES_INACTIVE_WORKER",
+                "message": "external worker provenance can only be re-pinned while the worker is INACTIVE",
+            },
+        )
+
+    worker_pin = str(worker.get("version_pin") or "")
+    new_release = req.exact_release.strip()
+    if not worker_pin or worker_pin != new_release:
+        raise HTTPException(
+            409,
+            {
+                "code": "PIN_MISMATCH_WORKER_ROW",
+                "message": "requested exact_release must match the worker row version_pin",
+            },
+        )
+
+    provenance_row = await get_provenance(worker_id)
+    steward_row = await get_steward(worker_id)
+    if provenance_row is None or steward_row is None:
+        raise HTTPException(
+            409,
+            "worker requires persisted external provenance and a dedicated Steward Agent",
+        )
+
+    existing_repo = str(provenance_row.get("canonical_source_repository") or "")
+    worker_repo = str(worker.get("source_repo") or "")
+    requested_repo = (req.source_repo or "").strip() or existing_repo
+    if (
+        not existing_repo
+        or requested_repo != existing_repo
+        or (worker_repo and worker_repo != existing_repo)
+    ):
+        raise HTTPException(
+            409,
+            {
+                "code": "SOURCE_REPOSITORY_CHANGE_REQUIRES_REHIRE",
+                "message": "external provenance pin updates cannot change the canonical source repository",
+            },
+        )
+
+    from mas_core.worker_registry.steward import ExternalProvenance
+
+    provenance_fields = set(ExternalProvenance.model_fields)
+    existing_values = {
+        key: value
+        for key, value in provenance_row.items()
+        if key in provenance_fields and key != "security_scan_status"
+    }
+    old_release = str(provenance_row.get("exact_release") or "")
+    release_changed = new_release != old_release
+
+    new_values = dict(existing_values)
+    # Pin-bearing identity fields from the old release must never silently
+    # carry over to a different release. On a same-release refresh, callers
+    # may supply missing evidence without erasing existing values.
+    if release_changed:
+        for field in (
+            "commit_sha",
+            "package_version",
+            "oci_image_digest",
+            "dependency_lock_hash",
+            "runtime_fingerprint",
+        ):
+            value = getattr(req, field)
+            new_values[field] = value if value is not None else None
+    else:
+        for field in (
+            "commit_sha",
+            "package_version",
+            "oci_image_digest",
+            "dependency_lock_hash",
+            "runtime_fingerprint",
+        ):
+            value = getattr(req, field)
+            if value is not None:
+                new_values[field] = value
+    for field in (
+        "source_provider",
+        "adapter_version",
+        "protocol_api_version",
+    ):
+        value = getattr(req, field)
+        if value is not None and value != "":
+            new_values[field] = value
+    new_values["canonical_source_repository"] = existing_repo
+    new_values["exact_release"] = new_release
+    new_values["security_scan_status"] = "pending"
+    try:
+        provenance = ExternalProvenance.model_validate(new_values)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    provenance_json = provenance.model_dump(mode="json")
+    provenance_hash = hashlib.sha256(
+        json.dumps(provenance_json, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    steward_metadata = dict(steward_row.get("metadata") or {})
+    provenance_extra = steward_metadata.get("source_provenance_extra")
+    if isinstance(provenance_extra, dict):
+        cleaned_extra = {
+            key: value
+            for key, value in provenance_extra.items()
+            if not key.startswith("source_bound_security_scan")
+            and not key.startswith("security_scan")
+        }
+        steward_metadata["source_provenance_extra"] = cleaned_extra
+    steward_metadata["version_pin"] = new_release
+    if "source_repository" in steward_metadata:
+        steward_metadata["source_repository"] = existing_repo
+    try:
+        steward_id = UUID(str(steward_row["id"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(409, "persisted Steward Agent identity is invalid") from exc
+    # Clear stale scan evidence first: if provenance persistence subsequently
+    # fails, the prior pin still has no scan PASS to lean on.
+    persisted_steward = await update_steward(steward_id, metadata=steward_metadata)
+    if persisted_steward is None:
+        raise HTTPException(409, "persisted Steward Agent disappeared during provenance update")
+    persisted = await create_provenance(
+        worker_id=worker_id,
+        provenance=provenance_json,
+        provenance_hash=provenance_hash,
+    )
+    _worker_steward_runtimes.pop(str(worker_id), None)
+    logger.info(
+        "external_provenance_pin_updated",
+        extra={
+            "worker_id": str(worker_id),
+            "operator": _authenticated_principal(request),
+            "previous_exact_release": old_release,
+            "exact_release": new_release,
+            "previous_provenance_hash": str(provenance_row.get("provenance_hash") or ""),
+            "provenance_hash": provenance_hash,
+            "security_scan_status": "pending",
+        },
+    )
+    serialized = _serialize(dict(persisted)) if isinstance(persisted, dict) else dict(provenance_json)
+    return {
+        "worker_id": str(worker_id),
+        "provenance": serialized,
+        "provenance_hash": provenance_hash,
+        "security_scan_status": "pending",
+        "scan_evidence_cleared": True,
+        "previous_provenance_hash": str(provenance_row.get("provenance_hash") or ""),
+    }
 
 
 @app.post("/capabilities/workers/{worker_id}/steward/security-scan")

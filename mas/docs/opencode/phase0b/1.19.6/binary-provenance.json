@@ -1,0 +1,30 @@
+{
+  "architecture": "x86_64",
+  "auth_mode": "native_basic_auth",
+  "binary": "runtime-verified-binary",
+  "binary_sha256": null,
+  "binary_sha256_status": "not_measured_in_retained_candidate_evidence",
+  "commit_sha": "F4E363C8295FA90A03DDDC451882FFFE8FBCE357",
+  "config_sha256": "851a5540865854e94248c4b5779f6d315311c4adef7ade9a0bb2d50ddc3fdbba",
+  "configuration": {
+    "hostname": "127.0.0.1",
+    "password_env": "OPENCODE_SERVER_PASSWORD",
+    "port": 8091,
+    "username_env": "OPENCODE_SERVER_USERNAME"
+  },
+  "container_image": "aiat-cert-e01d/opencode:1.19.6-r1",
+  "container_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
+  "credential_recorded": false,
+  "launch_command": [
+    "runtime-verified-binary",
+    "serve",
+    "--hostname",
+    "127.0.0.1",
+    "--port",
+    "8091"
+  ],
+  "os": "Linux",
+  "package": "opencode-ai",
+  "release": "1.19.6",
+  "working_directory": "disposable_phase0b_workspace"
+}

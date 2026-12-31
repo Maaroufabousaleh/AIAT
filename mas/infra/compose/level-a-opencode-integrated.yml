@@ -303,13 +303,13 @@ services:
       com.aiat.profile: opencode-integrated-level-a
 
   opencode-runtime:
-    image: ${AIAT_LEVEL_A_IMAGE_NAMESPACE:?runner must generate a unique disposable image namespace}/opencode-runtime:1.17.13
+    image: ${AIAT_LEVEL_A_IMAGE_NAMESPACE:?runner must generate a unique disposable image namespace}/opencode-runtime:1.19.6
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.opencode
       args:
-        OPENCODE_VERSION: "1.17.13"
-        OPENCODE_TARBALL_SHA512: qUb9m6X6f9/imuDxc2tUcN+E1vx1XWjmQWJo2Pk/t+cNxqt5KGkaMF89CvJK6QQP7gx1E82gKpV7n1QiI5spxQ==
+        OPENCODE_VERSION: "1.19.6"
+        OPENCODE_TARBALL_SHA512: x0yTvlq3Cyhp3z1IhsNlktLa9M/FSbpMWiDlcGljKMTlBKdHM/um/03JedJa71N2yNlHkOvOPI0H4tbyXuuGwA==
     pull_policy: never
     runtime: runsc
     restart: "no"

@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3
 
-ARG OPENCODE_VERSION=1.17.13
-ARG OPENCODE_TARBALL_SHA512=qUb9m6X6f9/imuDxc2tUcN+E1vx1XWjmQWJo2Pk/t+cNxqt5KGkaMF89CvJK6QQP7gx1E82gKpV7n1QiI5spxQ==
+ARG OPENCODE_VERSION=1.19.6
+ARG OPENCODE_TARBALL_SHA512=x0yTvlq3Cyhp3z1IhsNlktLa9M/FSbpMWiDlcGljKMTlBKdHM/um/03JedJa71N2yNlHkOvOPI0H4tbyXuuGwA==
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini \

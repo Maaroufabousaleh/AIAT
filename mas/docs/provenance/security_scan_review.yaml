@@ -1,4 +1,4 @@
-# Open security findings remain active review items; this register does not waive any gate.
+# Operator Option C residual-risk acceptance is recorded for the exact v1.19.6 pin; this register is not a waiver and NO-RELEASE gates remain unchanged.
 schema_version: aiat.security-scan-review.v1
 programme_scope: personal-internal-only
 policy:
@@ -10,85 +10,72 @@ latest_reproduction:
   path: mas/docs/provenance/security_scan_reproduction_local.json
   schema_version: aiat.security-scan-reproduction-local.v1
 latest_candidate:
-  path: mas/docs/provenance/opencode-candidate/2026-10-02-v1.18.21-r4/candidate-certification.json
+  path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   schema_version: aiat.opencode-candidate-certification.v1
-  status: blocked
+  status: passed
   remediation_input: true
+operator_acceptance:
+  path: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  option: C
+  accepted_on: '2026-12-31'
+  expiry: '2027-03-31'
+  scope: personal-internal-only
+  release_gates: NO-RELEASE unchanged; acceptance is for coding activation only
 reviews:
-- id: opencode-1.18.21-semgrep-2026-10-02-review
-  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-semgrep-2026-10-02
+- id: opencode-1.19.6-semgrep-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-semgrep-2026-12-29
   owner: personal-operator
-  status: open
-  gate_status: blocked
-  finding_disposition: unreviewed
-  finding_review_ref: mas/docs/provenance/opencode_security_review_supplement_2026-10-12.json
-  finding_review_sha256: 51a99f4d29c9289af3f9e2241bd06beeeec6f0553f0c25141a950b3f44dc48fd
-  next_action: The linked bounded review records exact dispositions for the adapter-denied native shell
-    findings, the confirmed project-plugin autoload defect and image-recipe mitigation, test-only regexes,
-    wrapper spawns, and AIAT prompt-route reachability. All 328 primary findings have individual source-level dispositions; coverage remains incomplete, confirmed
-    upstream issues remain, and the exact 1.18.21 image/adapter must be verified before activation.
-  engine_warning_action: 'Semgrep has zero execution failures and six explained TypeScript parser coverage gaps;
-    the pinned Bun parser/transpiler check succeeds on all six exact paths but does not replace security analysis.
-    The two workflow rule exclusions have compensating Actionlint/Zizmor scans; seven findings from the excluded
-    pipe-to-shell rule remain carried forward for review.'
+  status: resolved
+  gate_status: passed
+  finding_disposition: accepted_by_operator
+  finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  next_action: Operator Option C accepted the exact-pin Semgrep audit-class residual risk on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+  engine_warning_action: Semgrep completed with 326 findings and 12 preserved parser/coverage diagnostics (2 Syntax error, 10 PartialParsing) across workflow shell, TypeScript and LSP paths; zero scanner execution failures were observed. Two workflow rules were excluded due to internal matcher errors and the certification cites Actionlint and Zizmor compensation, but no same-source 1.19.6 Actionlint or Zizmor output is retained in the candidate directory; this coverage limitation remains recorded and is not treated as equivalent coverage.
   rule_groups:
-  - id: semgrep-current-rules
+  - id: semgrep-path-traversal-audit
+    rules:
+    - javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    finding_count: 266
+    next_action: Accepted under operator Option C for the exact pin; mitigated by runsc isolation and bridge-only AIAT mediation with wildcard-deny native permissions; revisit at expiry or next upstream security release.
+  - id: semgrep-process-launch-errors
+    rules:
+    - javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
+    - javascript.lang.security.detect-child-process.detect-child-process
+    finding_count: 5
+    next_action: Accepted under operator Option C for the exact pin; native process launch remains denied by default under runsc and adapter bridge mediation; revisit at expiry or next upstream security release.
+  - id: semgrep-dockerfile-user-errors
     rules:
     - dockerfile.security.missing-user-entrypoint.missing-user-entrypoint
     - dockerfile.security.missing-user.missing-user
-    - javascript.audit.detect-replaceall-sanitization.detect-replaceall-sanitization
-    - javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-    - javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-    - javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
-    - javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
-    - javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring
-    - javascript.lang.security.detect-child-process.detect-child-process
-    - package_managers.bun.bun-missing-minimum-release-age.bun-missing-minimum-release-age
-    - problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
+    finding_count: 2
+    next_action: Accepted under operator Option C; the AIAT-built candidate image runs as uid 10001 and upstream Dockerfiles are not the AIAT runtime image input.
+  - id: semgrep-workflow-findings
+    rules:
     - yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
     - yaml.github-actions.security.run-shell-injection.run-shell-injection
-    finding_count: 328
-    next_action: All 328 primary records now have individual source-level dispositions. Keep this group open because confirmed
-      upstream issues, candidate-image/adapter compatibility, and six parser coverage gaps remain; do not close
-      the technical gate or activation gate.
-- id: opencode-1.18.21-semgrep-excluded-rule-carry-forward-2026-10-02-review
-  scan_ref:
-    mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-semgrep-excluded-rule-carry-forward-2026-10-02
-  owner: personal-operator
-  status: open
-  gate_status: blocked
-  finding_disposition: unreviewed
-  finding_review_ref: mas/docs/provenance/opencode_security_review_supplement_2026-10-12.json
-  finding_review_sha256: 51a99f4d29c9289af3f9e2241bd06beeeec6f0553f0c25141a950b3f44dc48fd
-  next_action: The supplement individually records all seven exact-source workflow locations as upstream CI
-    supply-chain risks with untrusted workflow/installer input paths. Keep open until the operator decides
-    whether the upstream release pipeline is an acceptable trust source or an independently verified build
-    is required.
-  engine_warning_action: The prior unfiltered exact-source Semgrep run found seven records for the excluded
-    workflow rule and had 54 parser/execution diagnostics overall. The current exclusion is not a waiver; the
-    raw prior result hash and current filtered invocation are retained.
-  rule_groups:
-  - id: semgrep-excluded-rule-findings
+    finding_count: 3
+    next_action: Accepted under operator Option C for the exact pin; these are upstream workflow locations outside the AIAT server runtime graph. Two additional workflow rules were excluded and remain an explicit coverage limitation.
+  - id: semgrep-audit-warning-classes
     rules:
-    - yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell
-    finding_count: 7
-    next_action: See each finding ID/path/line in the linked supplement; the Semgrep exclusion is a scanner
-      limitation, not a waiver. Retain the human upstream-release trust decision.
-- id: opencode-1.18.21-trufflehog-2026-10-02-review
-  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-trufflehog-2026-10-02
+    - javascript.audit.detect-replaceall-sanitization.detect-replaceall-sanitization
+    - javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    - javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
+    - javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring
+    - package_managers.bun.bun-missing-minimum-release-age.bun-missing-minimum-release-age
+    - problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
+    finding_count: 50
+    next_action: Accepted under operator Option C as audit/warning classes over upstream source; monitor upstream fixes and revisit at expiry 2027-03-31 or next security release.
+- id: opencode-1.19.6-trufflehog-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-trufflehog-2026-12-29
   owner: personal-operator
-  status: open
-  gate_status: blocked
-  finding_disposition: unreviewed
-  finding_review_ref: mas/docs/provenance/opencode_security_review_supplement_2026-10-12.json
-  finding_review_sha256: 51a99f4d29c9289af3f9e2241bd06beeeec6f0553f0c25141a950b3f44dc48fd
-  next_action: All 53 unique locations are path/line classified in the linked supplement as documentation
-    examples, test fixtures, or specific false positives; zero detections were verified and no values or
-    source context are retained. The operator must confirm whether any example was historically a live
-    credential; rotate that credential only if outside account history establishes it was real.
-  engine_warning_action: TruffleHog completed with 55 unverified raw records, 53 unique findings after two
-    duplicate URI records, and zero verified credentials. Preserve the findings as open until individually
-    reviewed.
+  status: resolved
+  gate_status: passed
+  finding_disposition: false_positive
+  finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/trufflehog-triage.json
+  finding_review_sha256: 9d3264b3c938942929cf6f2bdfecdc2ca2d100ffeaedb1801222ffa7806addf2
+  next_action: Closed by retained triage evidence; 49 placeholder/fake-fixture hits across docs and test fixtures plus 3 upstream-test-credential recording hits, zero verified credentials and zero indeterminate hits. Reopen only if a value is verified or the triage context changes.
+  engine_warning_action: TruffleHog completed with zero scanner execution errors and zero verified credentials; 52 unverified detector records remain retained with redacted triage and no secret values reproduced here.
   rule_groups:
   - id: trufflehog-detectors
     rules:
@@ -96,94 +83,104 @@ reviews:
     - DigitalOceanToken
     - Gitlab
     - GoogleGeminiAPIKey
-    - Honeycomb
     - Postgres
     - URI
-    finding_count: 55
-    next_action: The exact sanitized locations and classifications are in the linked supplement. No .env path
-      was detected; do not disclose or copy scanner values into evidence.
-- id: opencode-1.18.21-skillspector-2026-10-02-review
-  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-skillspector-2026-10-02
+    finding_count: 52
+    next_action: All 52 findings are path and context classified in the linked triage as placeholders, fixtures, docs prose false positives, or upstream test recordings; no rotation is required by retained evidence.
+- id: opencode-1.19.6-skillspector-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-skillspector-2026-12-29
   owner: personal-operator
   status: resolved
   gate_status: passed
   finding_disposition: no_findings
-  next_action: Repeat the recursive no-LLM scan whenever the exact source candidate or its bundled skills
-    change.
-  engine_warning_action: Pinned SkillSpector 2.9.6 completed successfully after the output path was resolved
-    from the repository working directory; both bundled skills were scanned with zero findings.
+  next_action: Repeat the bundled-skills scan whenever the exact source candidate or bundled skills change. The root scan was partial over two files and is supplemented by the targeted subtree rescans.
+  engine_warning_action: Pinned SkillSpector 2.9.6 completed the bundled-skills JSON scan with zero findings, zero scanner errors, and partial coverage over 2 files at 0 percent fully inspected; targeted rescans cover the five security subtrees at 100 percent coverage.
   rule_groups: []
-- id: opencode-1.18.21-actionlint-2026-10-02-review
-  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-actionlint-2026-10-02
+- id: opencode-1.19.6-skillspector-session-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-skillspector-session-2026-12-29
   owner: personal-operator
-  status: open
-  gate_status: blocked
-  finding_disposition: unreviewed
-  finding_review_ref: mas/docs/provenance/opencode_security_review_supplement_2026-10-12.json
-  finding_review_sha256: 51a99f4d29c9289af3f9e2241bd06beeeec6f0553f0c25141a950b3f44dc48fd
-  next_action: >-
-    The supplement lists all 27 exact locations: 25 custom Blacksmith runner labels and the disabled-job
-    condition and expression diagnostic. These are upstream CI context and do not execute in the AIAT server;
-    confirm the provider context only if relying on upstream workflows.
-  engine_warning_action: Actionlint completed with diagnostics (exit 1); this exit reflects findings, not a
-    scanner execution failure.
+  status: resolved
+  gate_status: passed
+  finding_disposition: accepted_by_operator
+  finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+  engine_warning_action: Targeted session subtree rescan inspected 38 files at 100 percent coverage with zero scanner errors; 17 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
-  - id: actionlint-diagnostics
+  - id: skillspector-session-heuristics
     rules:
-    - runner-label
-    - if-cond
-    - expression
-    finding_count: 27
-    next_action: The supplement includes every path/line/column and classifies runtime relevance. Retain the
-      runner inventory confirmation as part of the upstream release trust decision.
-- id: opencode-1.18.21-zizmor-2026-10-02-review
-  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-zizmor-2026-10-02
+    - Anti-Refusal
+    - Excessive Agency
+    - MCP Rug Pull
+    - Memory Poisoning
+    - Privilege Escalation
+    - Prompt Injection
+    - Tool Misuse
+    - YARA Match
+    finding_count: 17
+    next_action: Accepted under operator Option C for the exact pin; monitor upstream changes and revisit at expiry 2027-03-31 or next upstream security release.
+- id: opencode-1.19.6-skillspector-permission-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-skillspector-permission-2026-12-29
   owner: personal-operator
-  status: open
-  gate_status: blocked
-  finding_disposition: unreviewed
-  finding_review_ref: mas/docs/provenance/opencode_security_review_supplement_2026-10-12.json
-  finding_review_sha256: 51a99f4d29c9289af3f9e2241bd06beeeec6f0553f0c25141a950b3f44dc48fd
-  next_action: All 92 normalized rule/severity/location records are individually mapped in the supplement.
-    High and medium findings concern upstream CI triggers, template interpolation, permissions, app
-    credentials and action provenance; decide on upstream release trust only after technical runtime and
-    image checks are complete. No blanket acceptance is recorded.
-  engine_warning_action: Zizmor completed and returned findings (exit 14); this exit reflects findings, not a
-    scanner execution failure.
+  status: resolved
+  gate_status: passed
+  finding_disposition: accepted_by_operator
+  finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+  engine_warning_action: Targeted permission subtree rescan inspected 3 files at 100 percent coverage with zero scanner errors; 6 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
-  - id: zizmor-rules
+  - id: skillspector-permission-heuristics
     rules:
-    - artipacked
-    - dangerous-triggers
-    - excessive-permissions
-    - github-app
-    - github-env
-    - self-repository
-    - template-injection
-    - unpinned-uses
-    finding_count: 92
-    next_action: Each normalized finding ID and exact location is retained in the linked supplement; the
-      remaining decision is trust in the upstream Actions/release path, not AIAT runtime reachability.
-- id: opencode-1.18.21-semgrep-transpiled-typescript-2026-10-03-review
-  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.18.21-semgrep-transpiled-typescript-2026-10-03
+    - MCP Rug Pull
+    - Privilege Escalation
+    - Rogue Agent
+    - System Prompt Leakage
+    finding_count: 6
+    next_action: Accepted under operator Option C for the exact pin; monitor upstream changes and revisit at expiry 2027-03-31 or next upstream security release.
+- id: opencode-1.19.6-skillspector-plugin-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-skillspector-plugin-2026-12-29
   owner: personal-operator
-  status: open
-  gate_status: blocked
-  finding_disposition: unreviewed
-  next_action: The supplement maps all four records to the three exact EffectFlock source locations. Inspected
-    in-tree production callers use the fixed lock root and omit optional dir; AIAT project plugin loading is
-    disabled by the image recipe. Keep the upstream API risk documented and the review row open until the
-    aligned runtime image is verified.
-  engine_warning_action: The pinned Semgrep run completed with exit 0 and four warnings; it also reported one
-    parser error on non-AIAT-serving LSP source. All three AIAT-serving TypeScript paths completed without
-    parser errors. Keep the finding gate blocked and retain the non-runtime coverage limitation.
-  finding_review_ref: mas/docs/provenance/opencode_security_review_supplement_2026-10-12.json
-  finding_review_sha256: 51a99f4d29c9289af3f9e2241bd06beeeec6f0553f0c25141a950b3f44dc48fd
+  status: resolved
+  gate_status: passed
+  finding_disposition: accepted_by_operator
+  finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+  engine_warning_action: Targeted plugin subtree rescan inspected 22 files at 100 percent coverage with zero scanner errors; 9 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
-  - id: semgrep-transpiled-path-join-findings
+  - id: skillspector-plugin-heuristics
     rules:
-    - javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-    finding_count: 4
-    next_action: The exact source locations, in-tree call sites and residual API trust boundary are described
-      in the linked supplement. Keep all four records open (including the duplicate pair at line 257) until
-      post-image verification confirms the AIAT configuration path.
+    - Data Exfiltration
+    - Privilege Escalation
+    - Server-Side Request Forgery
+    finding_count: 9
+    next_action: Accepted under operator Option C for the exact pin; monitor upstream changes and revisit at expiry 2027-03-31 or next upstream security release.
+- id: opencode-1.19.6-skillspector-server-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-skillspector-server-2026-12-29
+  owner: personal-operator
+  status: resolved
+  gate_status: passed
+  finding_disposition: accepted_by_operator
+  finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
+  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
+  engine_warning_action: Targeted server subtree rescan inspected 72 files at 100 percent coverage with zero scanner errors; 5 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
+  rule_groups:
+  - id: skillspector-server-heuristics
+    rules:
+    - Output Handling
+    - Privilege Escalation
+    - System Prompt Leakage
+    - YARA Match
+    finding_count: 5
+    next_action: Accepted under operator Option C for the exact pin; monitor upstream changes and revisit at expiry 2027-03-31 or next upstream security release.
+- id: opencode-1.19.6-skillspector-mcp-2026-12-29-review
+  scan_ref: mas/docs/provenance/security_scan_evidence.yaml#opencode-1.19.6-skillspector-mcp-2026-12-29
+  owner: personal-operator
+  status: resolved
+  gate_status: passed
+  finding_disposition: no_findings
+  next_action: Repeat the targeted MCP subtree rescan whenever the exact source candidate changes.
+  engine_warning_action: Targeted MCP subtree rescan inspected 6 files at 100 percent coverage with zero scanner errors and zero heuristic findings.
+  rule_groups: []

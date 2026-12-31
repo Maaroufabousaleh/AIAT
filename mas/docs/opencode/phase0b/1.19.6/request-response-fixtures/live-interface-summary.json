@@ -1,0 +1,30 @@
+{
+  "capture_kind": "derived_live_request_response_summary",
+  "headers_persisted": false,
+  "operations": {
+    "abort": {
+      "result": true,
+      "status": 200
+    },
+    "health": {
+      "authenticated_status": 200
+    },
+    "messages": {
+      "status": 200
+    },
+    "openapi": {
+      "authenticated_status": 200
+    },
+    "prompt_async": {
+      "status": 204
+    },
+    "session_create": {
+      "status": 200
+    }
+  },
+  "provenance": "Derived from candidate-triage.json runtime_probes (2026-12-29) for v1.19.6-r1; request/response bodies were not retained.",
+  "release": "1.19.6",
+  "request_bodies_persisted": false,
+  "response_bodies_persisted": false,
+  "schema_version": "1.0"
+}
