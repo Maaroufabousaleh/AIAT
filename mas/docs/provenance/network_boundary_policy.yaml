@@ -42,6 +42,8 @@ networks:
     internal: true
   workers:
     internal: true
+  sandbox_control:
+    internal: true
   sandbox_gateway:
     internal: true
 

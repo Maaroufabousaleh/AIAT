@@ -75,6 +75,16 @@ const SAFE_SCALAR_KEYS = new Set([
   "item_count",
   "first_observed_at",
   "last_observed_at",
+  "cycle_number",
+  "max_cycles",
+  "max_cost_usd",
+  "deliverable_name",
+  "escalation_reason",
+  "seed_from_run_id",
+  "current_implementation_run_id",
+  "current_review_run_id",
+  "last_accepted_run_id",
+  "last_review_run_id",
 ]);
 
 const SAFE_STRING_LIMIT = 256;
@@ -88,6 +98,7 @@ const DETAIL_PATHS: Record<string, (id: string) => string> = {
   flow_instance: (id) => `/flows/instances/${encodeURIComponent(id)}`,
   worker: (id) => `/capabilities/workers/${encodeURIComponent(id)}`,
   worker_run: (id) => `/workers/runs/${encodeURIComponent(id)}`,
+  delivery_cycle: (id) => `/delivery-cycles/${encodeURIComponent(id)}`,
   credential: (id) => `/credentials/${encodeURIComponent(id)}`,
   dead_letter: (id) => `/dead-letters/${encodeURIComponent(id)}`,
   trace: (id) => `/observability/traces/${encodeURIComponent(id)}`,

@@ -2417,6 +2417,7 @@ class OpenCodeAdapter(HTTPAdapter):
             issued_at = int(time.time())
             signing_secret = await _resolve_context_secret(self.context, "tool_secret")
             execution_claim_fence = request.execution_claim_fence
+            raw_company_id = request.extensions.get("company_id") if isinstance(request.extensions, dict) else None
             grant = issue_opencode_tool_grant(
                 signing_secret,
                 worker_id=self.worker_id,
@@ -2427,6 +2428,7 @@ class OpenCodeAdapter(HTTPAdapter):
                 attempt_count=int(execution_claim_fence.get("attempt_count") or 0),
                 ttl_seconds=self._MCP_GRANT_TTL_SECONDS,
                 now=issued_at,
+                company_id=str(raw_company_id) if raw_company_id else None,
             )
             name = name or f"aiat-{request.run_id.hex}"
             client = await self._get_client()

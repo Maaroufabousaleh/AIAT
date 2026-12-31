@@ -521,6 +521,7 @@ class ToolRegistry:
             "caller_team": request.caller_team,
             "project_id": request.project_id,
             "worker_run_id": str(request.worker_run_id) if request.worker_run_id else None,
+            "company_id": (request.audit_context or {}).get("company_id") if isinstance(request.audit_context, dict) else None,
             # The protocol envelope is authoritative. Never accept an
             # idempotency key from tool kwargs or caller-supplied context.
             "idempotency_key": (

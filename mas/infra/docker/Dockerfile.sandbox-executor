@@ -1,0 +1,44 @@
+# ── Dockerfile.sandbox-executor ───────────────────────────────────────────────
+# Dedicated AIAT-owned execution service. This is the only container granted the
+# Docker daemon socket; agent-controlled services call its signed structured-job
+# API and cannot select images, runtimes, mounts, or host paths.
+FROM python:3.11-slim@sha256:90744cff8f32887f075c47d747a173ff333e9e98801667af93c357fa9f5e28ff
+
+ARG DOCKER_CLI_VERSION=27.5.1
+ARG DOCKER_CLI_SHA256=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl \
+    && curl -fsSLo /tmp/docker-cli.tgz \
+        "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_CLI_VERSION}.tgz" \
+    && echo "${DOCKER_CLI_SHA256}  /tmp/docker-cli.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/docker-cli.tgz -C /tmp \
+    && install -m 0755 /tmp/docker/docker /usr/local/bin/docker \
+    && rm -rf /tmp/docker-cli.tgz /tmp/docker /var/lib/apt/lists/* \
+    && docker --version
+
+ENV PIP_NO_CACHE_DIR=1
+
+RUN pip install \
+        uvicorn \
+        httpx \
+        fastapi \
+        pydantic \
+        cryptography
+
+COPY apps/sandbox-executor/ /tmp/sandbox-executor/
+
+RUN pip install /tmp/sandbox-executor && rm -rf /tmp/sandbox-executor
+
+RUN groupadd --gid 10001 aiat \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin aiat \
+    && mkdir -p /var/lib/aiat/sandbox-evidence \
+    && chown -R 10001:10001 /var/lib/aiat
+
+ENV HOME=/tmp
+WORKDIR /app
+USER 10001:10001
+
+EXPOSE 8003
+
+CMD ["uvicorn", "sandbox_executor.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8003"]

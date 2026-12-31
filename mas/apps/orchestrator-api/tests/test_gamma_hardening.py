@@ -13,7 +13,12 @@ def test_compose_does_not_mount_the_docker_socket() -> None:
             if isinstance(volume, str) and "/var/run/docker.sock" in volume:
                 socket_mounts.append((service_name, volume))
 
-    assert socket_mounts == []
+    assert [name for name, _ in socket_mounts] == ["sandbox-executor"]
+    executor = compose["services"]["sandbox-executor"]
+    assert executor["networks"] == ["sandbox_control"]
+    for agent_service in ("orchestrator-api", "tool-service"):
+        assert agent_service not in [name for name, _ in socket_mounts]
+    assert compose["networks"]["sandbox_control"].get("internal") is True
 
 
 def test_orchestrator_and_tool_service_share_minio_credentials() -> None:

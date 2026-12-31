@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import shlex
 import shutil
 import sys
 from typing import TYPE_CHECKING, Any
+from uuid import UUID, uuid4
 
 from mas_core.protocols.enums import AgentRole
 from mas_core.sandbox_policy import canonical_sandbox_class
 from mas_tools_sdk.base import BaseTool
 from mas_tools_sdk.groups import ToolGroup
 
+from ..sandbox_client import execute_sandbox_job
 from .file import _resolve_project_id, _safe_workspace_path, _workspace_root
 
 if TYPE_CHECKING:
@@ -321,6 +324,139 @@ async def _run_process(
     }
 
 
+def _executor_unavailable(reason: str) -> dict[str, Any]:
+    return {
+        "available": False,
+        "configured": True,
+        "backend": "sandbox_executor",
+        "reason": reason,
+        "certification_status": "SANDBOX_UNAVAILABLE",
+        "verification_blocker": "SANDBOX_UNAVAILABLE",
+        "sandbox_profile": "sandboxed",
+        "sandbox_class": "sandboxed",
+        "sandbox_runtime": "runsc",
+        "network_mode": "egress-deny-all",
+        "executor_verified": False,
+    }
+
+
+def _uuid_scope_value(value: Any) -> str | None:
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        return str(UUID(raw))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("sandbox scope identifier is invalid") from exc
+
+
+async def _run_via_sandbox_executor(
+    argv: list[str],
+    *,
+    cwd: Path,
+    timeout: float,
+    max_output_bytes: int,
+    workspace_root: Path | None,
+    sandbox_class: str,
+    scope_context: dict[str, Any] | None,
+    job_kind: str | None,
+    workspace_kind: str,
+    workspace_id: str | None,
+    test_path: str | None,
+) -> dict[str, Any]:
+    context = scope_context if isinstance(scope_context, dict) else {}
+    try:
+        project_id = _uuid_scope_value(context.get("project_id"))
+        worker_id = _uuid_scope_value(context.get("caller_id"))
+        run_id = _uuid_scope_value(context.get("worker_run_id"))
+        company_id = _uuid_scope_value(context.get("company_id"))
+    except ValueError:
+        return _executor_unavailable("sandbox_scope_invalid")
+
+    root = (workspace_root or _workspace_root()).resolve()
+    resolved_cwd = cwd.resolve()
+    try:
+        relative_cwd = resolved_cwd.relative_to(root).as_posix() or "."
+    except ValueError:
+        return _executor_unavailable("sandbox_cwd_outside_workspace")
+
+    effective_kind = job_kind or "command"
+    if effective_kind == "pytest":
+        if not (project_id and worker_id and run_id and test_path):
+            return _executor_unavailable("sandbox_scope_missing")
+        target_kind = "run"
+        target_id = run_id
+        payload = {
+            "schema_version": "aiat.sandbox-execution.v1",
+            "job_id": str(uuid4()),
+            "kind": "pytest",
+            "scope": {
+                "company_id": company_id,
+                "project_id": project_id,
+                "worker_id": worker_id,
+                "run_id": run_id,
+            },
+            "workspace": {"kind": target_kind, "id": target_id},
+            "test_path": test_path,
+            "timeout_seconds": max(1, int(math.ceil(timeout))),
+            "max_output_bytes": int(max_output_bytes),
+        }
+    elif effective_kind == "command":
+        if not project_id:
+            return _executor_unavailable("sandbox_scope_missing")
+        target_kind = workspace_kind if workspace_kind in {"run", "project"} else "project"
+        if target_kind == "run":
+            target_id = _uuid_scope_value(workspace_id) or run_id
+            if not (target_id and run_id and worker_id):
+                return _executor_unavailable("sandbox_scope_missing")
+        else:
+            target_id = _uuid_scope_value(workspace_id) or project_id
+            if target_id != project_id:
+                return _executor_unavailable("sandbox_workspace_mismatch")
+        payload = {
+            "schema_version": "aiat.sandbox-execution.v1",
+            "job_id": str(uuid4()),
+            "kind": "command",
+            "scope": {
+                "company_id": company_id,
+                "project_id": project_id,
+                "worker_id": worker_id,
+                "run_id": run_id,
+            },
+            "workspace": {"kind": target_kind, "id": target_id},
+            "argv": list(argv),
+            "cwd_rel": relative_cwd,
+            "timeout_seconds": max(1, int(math.ceil(timeout))),
+            "max_output_bytes": int(max_output_bytes),
+        }
+    else:
+        return _executor_unavailable("sandbox_job_kind_invalid")
+
+    result = await execute_sandbox_job(payload, request_timeout=float(timeout))
+    if not isinstance(result, dict):
+        return _executor_unavailable("sandbox_executor_invalid_response")
+    if not result.get("available"):
+        return {
+            **_executor_unavailable(str(result.get("reason") or "sandbox_unavailable")),
+            "certification_status": str(result.get("certification_status") or "SANDBOX_UNAVAILABLE"),
+            "verification_blocker": str(result.get("verification_blocker") or "SANDBOX_UNAVAILABLE"),
+            "http_status": result.get("http_status"),
+        }
+    actual_profile = str(result.get("sandbox_profile") or "sandboxed")
+    actual_class = str(result.get("sandbox_class") or actual_profile)
+    result = dict(result)
+    result.setdefault("sandbox_profile", actual_class)
+    result["sandbox_class"] = actual_class
+    result.setdefault("sandbox_runtime", "runsc" if actual_class == "sandboxed" else "kata")
+    result.setdefault("network_mode", "egress-deny-all")
+    result["configured"] = True
+    result["backend"] = "sandbox_executor"
+    result["executor_verified"] = bool(result.get("evidence_sha256"))
+    return result
+
+
 async def _run_sandboxed_process(
     argv: list[str],
     *,
@@ -330,11 +466,17 @@ async def _run_sandboxed_process(
     workspace_root: Path | None = None,
     workspace_read_only: bool = False,
     sandbox_profile: str = "sandboxed",
+    scope_context: dict[str, Any] | None = None,
+    job_kind: str | None = None,
+    workspace_kind: str = "project",
+    workspace_id: str | None = None,
+    test_path: str | None = None,
 ) -> dict[str, Any]:
-    """Delegate worker-controlled execution to the configured hardened sandbox adapter.
+    """Delegate worker-controlled execution to the configured hardened sandbox boundary.
 
-    ``workspace_root`` lets a caller narrow the bind mount to a single
-    governed run rather than exposing the service-wide project workspace.
+    Production uses the dedicated signed sandbox-executor service; the local
+    CLI adapter remains available only for explicitly configured development
+    and Level-A verification environments.
     """
     timeout = _bounded_number(timeout, name="timeout_seconds", minimum=1, maximum=900)
     max_output_bytes = int(
@@ -345,7 +487,6 @@ async def _run_sandboxed_process(
             maximum=2_000_000,
         )
     )
-    raw_adapter = os.getenv("TOOL_SANDBOX_COMMAND", "").strip()
     requested_profile = str(sandbox_profile or "sandboxed").strip().lower()
     try:
         sandbox_class = canonical_sandbox_class(requested_profile)
@@ -354,11 +495,30 @@ async def _run_sandboxed_process(
     if sandbox_class == "trusted":
         raise ValueError("trusted workloads must not use the untrusted sandbox adapter")
     runtime_name = "runsc" if sandbox_class == "sandboxed" else "kata"
+
+    if os.getenv("SANDBOX_EXECUTOR_URL", "").strip():
+        return await _run_via_sandbox_executor(
+            argv,
+            cwd=cwd,
+            timeout=timeout,
+            max_output_bytes=max_output_bytes,
+            workspace_root=workspace_root,
+            sandbox_class=sandbox_class,
+            scope_context=scope_context,
+            job_kind=job_kind,
+            workspace_kind=workspace_kind,
+            workspace_id=workspace_id,
+            test_path=test_path,
+        )
+
+    raw_adapter = os.getenv("TOOL_SANDBOX_COMMAND", "").strip()
     if not raw_adapter:
         return {
             "available": False,
             "configured": False,
             "reason": "TOOL_SANDBOX_COMMAND_not_configured",
+            "certification_status": "SANDBOX_UNAVAILABLE",
+            "verification_blocker": "SANDBOX_UNAVAILABLE",
             "sandbox_profile": requested_profile,
             "sandbox_class": sandbox_class,
             "sandbox_runtime": runtime_name,
@@ -392,6 +552,8 @@ async def _run_sandboxed_process(
             **adapter_result,
             "configured": True,
             "backend": "sandbox_adapter",
+            "certification_status": "SANDBOX_UNAVAILABLE",
+            "verification_blocker": "SANDBOX_UNAVAILABLE",
             "sandbox_profile": sandbox_class,
             "sandbox_class": sandbox_class,
             "sandbox_runtime": runtime_name,
@@ -402,6 +564,8 @@ async def _run_sandboxed_process(
             "available": False,
             "configured": True,
             "backend": "sandbox_adapter",
+            "certification_status": "SANDBOX_UNAVAILABLE",
+            "verification_blocker": "SANDBOX_UNAVAILABLE",
             "sandbox_profile": sandbox_class,
             "sandbox_class": sandbox_class,
             "sandbox_runtime": runtime_name,
@@ -415,6 +579,8 @@ async def _run_sandboxed_process(
             "available": False,
             "configured": True,
             "backend": "sandbox_adapter",
+            "certification_status": "SANDBOX_UNAVAILABLE",
+            "verification_blocker": "SANDBOX_UNAVAILABLE",
             "sandbox_profile": sandbox_class,
             "sandbox_class": sandbox_class,
             "sandbox_runtime": runtime_name,
@@ -426,6 +592,8 @@ async def _run_sandboxed_process(
             "available": False,
             "configured": True,
             "backend": "sandbox_adapter",
+            "certification_status": "SANDBOX_UNAVAILABLE",
+            "verification_blocker": "SANDBOX_UNAVAILABLE",
             "sandbox_profile": sandbox_class,
             "sandbox_class": sandbox_class,
             "sandbox_runtime": runtime_name,
@@ -470,6 +638,10 @@ class CommandRunSafeTool(BaseTool):
             timeout=float(kwargs.get("timeout_seconds", 30)),
             max_output_bytes=int(kwargs.get("max_output_bytes", 64_000)),
             sandbox_profile=str(kwargs.get("sandbox_profile") or kwargs.get("profile") or "sandboxed"),
+            scope_context=kwargs.get("_aiat_context"),
+            job_kind="command",
+            workspace_kind="project",
+            workspace_id=project_id,
         )
 
 
@@ -625,6 +797,10 @@ class SecurityScanTool(BaseTool):
                 timeout=float(kwargs.get("timeout_seconds", 90)),
                 max_output_bytes=int(kwargs.get("max_output_bytes", 512_000)),
                 sandbox_profile=str(kwargs.get("sandbox_profile") or kwargs.get("profile") or "sandboxed"),
+                scope_context=kwargs.get("_aiat_context"),
+                job_kind="command",
+                workspace_kind="project",
+                workspace_id=project_id,
             )
             findings_count: int | None = None
             raw_value = result.get("stdout")
@@ -674,6 +850,10 @@ class SecurityScanTool(BaseTool):
                 timeout=float(kwargs.get("timeout_seconds", 90)),
                 max_output_bytes=int(kwargs.get("max_output_bytes", 512_000)),
                 sandbox_profile=str(kwargs.get("sandbox_profile") or kwargs.get("profile") or "sandboxed"),
+                scope_context=kwargs.get("_aiat_context"),
+                job_kind="command",
+                workspace_kind="project",
+                workspace_id=project_id,
             )
             findings = [
                 line for line in str(result.get("stdout") or "").splitlines() if line.strip()
@@ -718,6 +898,10 @@ class SecurityScanTool(BaseTool):
             timeout=float(kwargs.get("timeout_seconds", 90)),
             max_output_bytes=int(kwargs.get("max_output_bytes", 512_000)),
             sandbox_profile=str(kwargs.get("sandbox_profile") or kwargs.get("profile") or "sandboxed"),
+            scope_context=kwargs.get("_aiat_context"),
+            job_kind="command",
+            workspace_kind="project",
+            workspace_id=project_id,
         )
         raw_output = result.get("stdout")
         if result.get("available") and result.get("returncode") == 0 and (

@@ -23,6 +23,7 @@ from tool_service.config import Settings
 from tool_service.opencode_mcp import create_opencode_mcp_app
 from tool_service.registry import ToolRegistry
 from tool_service.tools.opencode_workspace import (
+    OpenCodeWorkspacePytestTool,
     OpenCodeWorkspaceReadTool,
     OpenCodeWorkspaceWriteTool,
 )
@@ -117,6 +118,18 @@ class _RunStorage:
         self.persisted_events: list[dict[str, Any]] = []
         self.terminal_evidence: dict[str, Any] | None = None
         self.model_resolution_snapshot_id: UUID | None = None
+        self.effects_ledger: Any | None = None
+
+    async def list_worker_tool_effects_for_verification(
+        self, run_id: UUID, *, limit: int = 1000
+    ) -> list[dict[str, Any]]:
+        if self.effects_ledger is None:
+            return []
+        return [
+            dict(row)
+            for row in self.effects_ledger.rows.values()
+            if row.get("run_id") == run_id
+        ][:limit]
 
     async def get_worker_run(self, run_id: UUID) -> dict[str, Any] | None:
         return self.row if run_id == self.row["id"] else None
@@ -361,9 +374,14 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
 
     settings = Settings(tool_secret=tool_secret)
     registry = ToolRegistry(settings)
-    registry.register_all([OpenCodeWorkspaceReadTool(), OpenCodeWorkspaceWriteTool()])
+    registry.register_all([
+        OpenCodeWorkspaceReadTool(),
+        OpenCodeWorkspaceWriteTool(),
+        OpenCodeWorkspacePytestTool(),
+    ])
     registry.grant_tool(worker_id, "opencode.workspace_read")
     registry.grant_tool(worker_id, "opencode.workspace_write")
+    registry.grant_tool(worker_id, "opencode.workspace_pytest")
     class _AuditWriter:
         async def record_required_tool_audit(self, **values: Any) -> bool:
             return True
@@ -373,6 +391,27 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
 
     registry.set_usage_storage(_AuditWriter())
     effects = _EffectLedger()
+
+    async def _fake_executor_process(argv, **kwargs):
+        return {
+            "available": True,
+            "returncode": 0,
+            "stdout": "1 passed in 0.01s\n",
+            "stderr": "",
+            "tests": {"passed": 1, "failed": 0, "skipped": 0, "errors": 0, "collected": 1},
+            "sandbox_profile": "sandboxed",
+            "sandbox_class": "sandboxed",
+            "sandbox_runtime": "runsc",
+            "network_mode": "egress-deny-all",
+            "job_id": str(uuid4()),
+            "evidence_sha256": "c" * 64,
+            "executor_verified": True,
+        }
+
+    monkeypatch.setattr(
+        "tool_service.tools.opencode_workspace._run_sandboxed_process",
+        _fake_executor_process,
+    )
     parent = SimpleNamespace(
         state=SimpleNamespace(settings=settings, registry=registry, worker_tool_effects=effects)
     )
@@ -464,6 +503,15 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
                 )
                 assert read_back["success"] is True
                 assert read_back["result"]["content"] == contents["README.md"]
+                test_result = await _call_mcp_tool(
+                    client,
+                    request_id=5,
+                    tool_name="opencode.workspace_pytest",
+                    arguments={"path": "tests/test_expenses.py"},
+                )
+                assert test_result["success"] is True, test_result
+                assert test_result["result"]["certification_status"] == "PASSED"
+                assert test_result["result"]["executor_verified"] is True
             return httpx.Response(204, request=request)
         if request.method == "GET" and path == f"/session/{session_id}/message":
             return httpx.Response(
@@ -492,6 +540,7 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
 
     objects: dict[str, bytes] = {}
     run_storage = _RunStorage(run_id, worker_uuid, project_id)
+    run_storage.effects_ledger = effects
     registrar = make_opencode_artifact_registrar(
         run_storage,
         worker_id=worker_uuid,
@@ -530,7 +579,11 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
         project_id=project_id,
         task_type="coding",
         task_input={"prompt": "Create the expense application through the AIAT workspace tools."},
-        tool_grants=["opencode.workspace_read", "opencode.workspace_write"],
+        tool_grants=[
+            "opencode.workspace_read",
+            "opencode.workspace_write",
+            "opencode.workspace_pytest",
+        ],
         resolved_model_profile={
             "profile_id": "local-coding-fixture",
             "version": "1",
@@ -561,8 +614,8 @@ async def test_opencode_adapter_tool_service_effects_and_artifacts_integrate(
     assert outcome.result.output == "Created and verified the expense application."
     assert {artifact.uri for artifact in outcome.result.artifacts} == set(contents)
     assert local_provider_dispatches == 1  # deterministic boundary fixture; no external provider
-    assert len(registry.get_audit_log(worker_id=worker_id)) == 4
-    assert len(effects.rows) == 4
+    assert len(registry.get_audit_log(worker_id=worker_id)) == 5
+    assert len(effects.rows) == 5
     assert all(row["state"] == "COMPLETED" for row in effects.rows.values())
     assert run_storage.row["state"] == "SUCCEEDED"
     assert run_storage.terminal_evidence is not None

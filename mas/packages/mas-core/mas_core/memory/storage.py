@@ -14723,6 +14723,207 @@ class AgentStorage:
             ).first()
         return row is not None
 
+    # ── Delivery/QA correction cycles ──────────────────────────────────────
+    async def create_delivery_cycle(
+        self,
+        *,
+        project_id: UUID,
+        company_id: UUID | None,
+        objective: str,
+        requirements: list[str],
+        max_cycles: int,
+        max_cost_usd: float | None,
+        idempotency_key: str,
+        created_by: str | None = None,
+        deliverable_name: str | None = None,
+        seed_from_run_id: UUID | None = None,
+        cycle_id: UUID | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Create a delivery cycle idempotently; return (row, created)."""
+        normalized_key = str(idempotency_key).strip()
+        if not normalized_key:
+            raise ValueError("delivery cycle idempotency_key is required")
+        if isinstance(max_cycles, bool) or not 1 <= int(max_cycles) <= 10:
+            raise ValueError("delivery cycle max_cycles must be between 1 and 10")
+        if max_cost_usd is not None and (
+            isinstance(max_cost_usd, bool) or float(max_cost_usd) < 0
+        ):
+            raise ValueError("delivery cycle max_cost_usd must be non-negative")
+        values = {
+            "id": cycle_id or uuid4(),
+            "project_id": project_id,
+            "company_id": company_id,
+            "deliverable_name": deliverable_name,
+            "objective": objective,
+            "requirements": list(requirements),
+            "status": "PENDING",
+            "cycle_number": 1,
+            "max_cycles": int(max_cycles),
+            "max_cost_usd": float(max_cost_usd) if max_cost_usd is not None else None,
+            "cost_usd": 0.0,
+            "seed_from_run_id": seed_from_run_id,
+            "artifact_revision": {},
+            "qa_review": {},
+            "findings": [],
+            "verification": {},
+            "correction_history": [],
+            "created_by": created_by,
+            "idempotency_key": normalized_key,
+            "created_at": datetime.now(tz=UTC),
+            "updated_at": datetime.now(tz=UTC),
+        }
+        select_query = sa.select(t.delivery_cycles).where(
+            sa.and_(
+                t.delivery_cycles.c.project_id == project_id,
+                t.delivery_cycles.c.idempotency_key == normalized_key,
+            )
+        )
+        async with self.engine.connect() as conn:
+            existing = (await conn.execute(select_query)).mappings().first()
+        if existing is not None:
+            return dict(existing), False
+        try:
+            async with self.engine.begin() as conn:
+                await conn.execute(t.delivery_cycles.insert().values(**values))
+        except sa.exc.IntegrityError:
+            async with self.engine.connect() as conn:
+                existing = (await conn.execute(select_query)).mappings().first()
+            if existing is not None:
+                return dict(existing), False
+            raise
+        return values, True
+
+    async def get_delivery_cycle(self, cycle_id: UUID) -> dict[str, Any] | None:
+        async with self.engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    sa.select(t.delivery_cycles).where(t.delivery_cycles.c.id == cycle_id)
+                )
+            ).mappings().first()
+        return dict(row) if row else None
+
+    async def list_delivery_cycles(
+        self,
+        *,
+        project_id: UUID | None = None,
+        status: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        query = sa.select(t.delivery_cycles)
+        if project_id is not None:
+            query = query.where(t.delivery_cycles.c.project_id == project_id)
+        if status:
+            query = query.where(t.delivery_cycles.c.status == str(status).strip().upper())
+        query = query.order_by(t.delivery_cycles.c.created_at.desc()).limit(limit)
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(query)).mappings().all()
+        return [dict(row) for row in rows]
+
+    async def list_active_delivery_cycles(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        query = (
+            sa.select(t.delivery_cycles)
+            .where(
+                t.delivery_cycles.c.status.in_(
+                    ["PENDING", "IMPLEMENTING", "REVIEWING"]
+                )
+            )
+            .order_by(t.delivery_cycles.c.updated_at.asc())
+            .limit(limit)
+        )
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(query)).mappings().all()
+        return [dict(row) for row in rows]
+
+    async def update_delivery_cycle(
+        self,
+        cycle_id: UUID,
+        *,
+        expected_status: str | None = None,
+        **fields: Any,
+    ) -> dict[str, Any] | None:
+        allowed = {
+            "company_id",
+            "deliverable_name",
+            "objective",
+            "requirements",
+            "status",
+            "cycle_number",
+            "max_cycles",
+            "max_cost_usd",
+            "cost_usd",
+            "implementation_worker_id",
+            "review_worker_id",
+            "current_implementation_run_id",
+            "current_review_run_id",
+            "last_accepted_run_id",
+            "last_review_run_id",
+            "seed_from_run_id",
+            "artifact_revision",
+            "qa_review",
+            "findings",
+            "verification",
+            "correction_history",
+            "escalation_reason",
+            "started_at",
+            "completed_at",
+        }
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValueError(f"unsupported delivery cycle fields: {sorted(unknown)}")
+        values = {**fields, "updated_at": datetime.now(tz=UTC)}
+        query = t.delivery_cycles.update().where(t.delivery_cycles.c.id == cycle_id)
+        if expected_status is not None:
+            query = query.where(t.delivery_cycles.c.status == expected_status)
+        async with self.engine.begin() as conn:
+            result = await conn.execute(query.values(**values))
+            if result.rowcount != 1:
+                return None
+            row = (
+                await conn.execute(
+                    sa.select(t.delivery_cycles).where(t.delivery_cycles.c.id == cycle_id)
+                )
+            ).mappings().first()
+        return dict(row) if row else None
+
+    async def list_worker_tool_effects_for_verification(
+        self,
+        run_id: UUID,
+        *,
+        limit: int = 1_000,
+    ) -> list[dict[str, Any]]:
+        """Return run-scoped durable tool evidence for controller verification.
+
+        Unlike the payload-free operator read model, this internal method
+        includes persisted request/response payloads so the WorkerRunController
+        can verify executor evidence and artifact provenance before accepting a
+        software run.  It is not exposed by an API route.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 2_000:
+            raise ValueError("limit must be between 1 and 2000")
+        columns = t.worker_tool_effects.c
+        query = (
+            sa.select(
+                columns.id,
+                columns.run_id,
+                columns.tool_name,
+                columns.state,
+                columns.request_json,
+                columns.response_json,
+                columns.created_at,
+                columns.completed_at,
+            )
+            .where(columns.run_id == run_id)
+            .order_by(columns.created_at.asc(), columns.id.asc())
+            .limit(limit)
+        )
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(query)).mappings().all()
+        return [dict(row) for row in rows]
+
     async def list_worker_tool_effects(
         self,
         run_id: UUID,

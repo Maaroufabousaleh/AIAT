@@ -30,6 +30,7 @@ const SUPPORTED_KINDS = new Set([
   "tool",
   "usage",
   "worker_run",
+  "delivery_cycle",
   "trace",
 ]);
 
@@ -42,6 +43,7 @@ const DETAIL_KINDS = new Set([
   "flow_instance",
   "worker",
   "worker_run",
+  "delivery_cycle",
   "credential",
   "dead_letter",
   "trace",
@@ -80,6 +82,8 @@ function canonicalEvidenceHref(kind: string, id: string): string | null {
       return `/logs?trace_id=${encodedId}`;
     case "dead_letter":
       return `/dlq?evidence_kind=${encodeURIComponent(kind)}&evidence_id=${encodedId}`;
+    case "delivery_cycle":
+      return `/projects?evidence_kind=${encodeURIComponent(kind)}&evidence_id=${encodedId}`;
     default:
       return null;
   }

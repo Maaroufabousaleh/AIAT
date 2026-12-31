@@ -92,6 +92,7 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import ProjectDelegations from "@/components/projects/ProjectDelegations";
+import ProjectDeliveryCycles from "@/components/projects/ProjectDeliveryCycles";
 
 interface StateHistoryEntry {
   from_state?: WorkflowState;
@@ -3370,6 +3371,16 @@ export default function ProjectDetailPage() {
                   })}
                 </div>
               </div>
+
+              <section className="dashboard-surface p-4" aria-labelledby="project-delivery-cycles-heading">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h2 id="project-delivery-cycles-heading" className="text-sm font-medium text-white">
+                    Delivery &amp; QA Cycles
+                  </h2>
+                  <span className="text-xs text-slate-500">server-owned verification and acceptance</span>
+                </div>
+                <ProjectDeliveryCycles projectId={id} />
+              </section>
 
               <section className="dashboard-surface p-4" aria-labelledby="project-delegations-heading">
                 <h2 id="project-delegations-heading" className="text-sm font-medium text-white mb-3">

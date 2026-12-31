@@ -31,6 +31,7 @@ members = [
     "apps/tool-service",
     "apps/identity-service",
     "apps/pm-gateway",
+    "apps/sandbox-executor",
 ]
 
 # ── shared dev dependencies ────────────────────────────────────────────────────
@@ -62,6 +63,7 @@ identity-service = { workspace = true }
 team-runner = { workspace = true }
 orchestrator-api = { workspace = true }
 pm-gateway = { workspace = true }
+aiat-sandbox-executor = { workspace = true }
 
 # ── ruff config (shared) ──────────────────────────────────────────────────────
 [tool.ruff]
@@ -93,6 +95,7 @@ testpaths = [
     "apps/pm-gateway/tests",
     "apps/team-runner/tests",
     "apps/tool-service/tests",
+    "apps/sandbox-executor/tests",
 ]
 addopts = "--tb=short -q --import-mode=importlib -p no:cacheprovider"
 markers = [

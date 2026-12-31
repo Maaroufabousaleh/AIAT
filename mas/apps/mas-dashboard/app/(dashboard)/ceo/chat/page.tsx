@@ -126,6 +126,8 @@ function ceoEvidenceHref(ref: { kind: string; id: string }): string | null {
   switch (ref.kind) {
     case "project":
       return `/projects/${id}`;
+    case "delivery_cycle":
+      return `/evidence/delivery_cycle/${id}`;
     case "flow":
       return `/flows/${id}`;
     case "flow_instance":

@@ -187,6 +187,7 @@ from mas_core.workflow import (
 )
 from mas_core.workflow.states import ProjectState
 from mas_core.workflow.node_schema import TASK_INPUT_MAX_BYTES
+from orchestrator_api import delivery_cycles as delivery_cycle_service
 
 VALID_SANDBOX_PROFILES = set(SUPPORTED_SANDBOX_PROFILES)
 HARDENED_SANDBOX_PROFILES = set(HARDENED_SANDBOX_CLASSES)
@@ -3874,6 +3875,7 @@ async def lifespan(app: FastAPI):  # noqa: ANN001
             stop_event,
         )
         ceo_command_task_group.start_soon(project_transition_outbox_loop, storage, stop_event)
+        ceo_command_task_group.start_soon(delivery_cycle_loop, storage, stop_event)
 
         try:
             await _recover_ceo_commands(storage)
@@ -16077,6 +16079,100 @@ async def _dispatch_worker_run(
     resolved_model_profile = None
     model_resolution_snapshot_id = None
     runtime_extensions = dict(req.runtime_extensions)
+    # Server-owned verification context: callers cannot weaken or spoof the
+    # software acceptance policy, company scope, or reviewed input revision.
+    runtime_extensions.pop("verification_policy", None)
+    runtime_extensions.pop("verification_role", None)
+    runtime_extensions.pop("input_snapshot", None)
+    runtime_extensions.pop("company_id", None)
+    if company_id is not None:
+        runtime_extensions["company_id"] = str(company_id)
+    seed_source_raw = runtime_extensions.pop("workspace_seed_from_run_id", None)
+    planned_run_id = uuid4()
+    if seed_source_raw is not None:
+        if str(runtime_extensions.get("source") or "") != "delivery_cycle":
+            raise HTTPException(
+                403,
+                {
+                    "code": "WORKSPACE_SEED_SOURCE_DENIED",
+                    "message": "workspace seeding is restricted to server-owned delivery cycle transitions",
+                },
+            )
+        if req.project_id is None:
+            raise HTTPException(
+                422,
+                {
+                    "code": "WORKSPACE_SEED_PROJECT_REQUIRED",
+                    "message": "workspace seeding requires a project-scoped run",
+                },
+            )
+        try:
+            source_run_id = UUID(str(seed_source_raw))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                422,
+                {
+                    "code": "WORKSPACE_SEED_SOURCE_INVALID",
+                    "message": "workspace seed source run id is invalid",
+                },
+            ) from exc
+        existing_run = None
+        find_existing_run = getattr(storage, "get_worker_run_by_idempotency_key", None)
+        if inspect.iscoroutinefunction(find_existing_run):
+            existing_run = await find_existing_run(
+                worker_id=req.worker_id,
+                idempotency_key=req.idempotency_key,
+            )
+        if isinstance(existing_run, dict) and existing_run.get("id"):
+            planned_run_id = UUID(str(existing_run["id"]))
+            existing_request = existing_run.get("request_json") or {}
+            existing_extensions = (
+                existing_request.get("extensions")
+                if isinstance(existing_request, dict)
+                else None
+            )
+            if isinstance(existing_extensions, dict) and isinstance(
+                existing_extensions.get("input_snapshot"), dict
+            ):
+                runtime_extensions["input_snapshot"] = dict(
+                    existing_extensions["input_snapshot"]
+                )
+        else:
+            try:
+                seed_manifest = await delivery_cycle_service.seed_workspace_from_run(
+                    storage,
+                    workspace_root=delivery_cycle_service.shared_workspace_root(),
+                    project_id=req.project_id,
+                    source_run_id=source_run_id,
+                    new_run_id=planned_run_id,
+                )
+            except delivery_cycle_service.DeliveryCycleError as exc:
+                raise HTTPException(
+                    exc.status_code,
+                    {"code": exc.code, "message": exc.message, **exc.details},
+                ) from exc
+            runtime_extensions["input_snapshot"] = {
+                item["path"]: item["sha256"] for item in seed_manifest
+            }
+            runtime_extensions["workspace_seed"] = {
+                "source_run_id": str(source_run_id),
+                "artifact_count": len(seed_manifest),
+                "manifest_sha256": delivery_cycle_service.manifest_sha256(seed_manifest),
+            }
+    adapter_runtime_type = str(getattr(adapter, "runtime_type", "") or "").strip().lower()
+    if adapter_runtime_type == "opencode":
+        worker_name = str(worker.get("name") or "").strip().lower()
+        task_type_lower = str(req.task_type or "").strip().lower()
+        qa_review_role = worker_name == "tester" or task_type_lower in {
+            "qa.review",
+            "qa.code_review",
+            "qa.test_review",
+            "qa.test_execute",
+        }
+        runtime_extensions["verification_policy"] = {
+            "role": "qa_review" if qa_review_role else "implementation",
+            "required_artifacts": ["qa_review.json"] if qa_review_role else [],
+        }
     override_approval_id: UUID | None = None
     try:
         provided_requested_model_profile = ModelProfileReference.model_validate(req.requested_model_profile) if req.requested_model_profile else None
@@ -16183,6 +16279,7 @@ async def _dispatch_worker_run(
 
     try:
         request = WorkerRunRequest(
+            run_id=planned_run_id,
             idempotency_key=req.idempotency_key,
             worker_id=str(req.worker_id),
             task_type=req.task_type,
@@ -17236,6 +17333,357 @@ def _delegation_extensions(
             ),
         },
     }
+
+
+# ── Bounded delivery / QA correction cycles ─────────────────────────────────
+
+
+class DeliveryCycleCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    objective: str = Field(..., min_length=1, max_length=8_000)
+    requirements: list[str] = Field(default_factory=list, max_length=50)
+    deliverable_name: str | None = Field(default=None, max_length=200)
+    max_cycles: int = Field(default=3, ge=1, le=5)
+    max_cost_usd: float | None = Field(default=None, ge=0, le=1_000)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
+    created_by: str | None = Field(default=None, max_length=100)
+    auto_start: bool = True
+
+    @field_validator("objective")
+    @classmethod
+    def validate_delivery_objective(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("delivery cycle objective must not be blank")
+        return normalized
+
+    @field_validator("requirements")
+    @classmethod
+    def validate_delivery_requirements(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for value in values:
+            item = str(value).strip()
+            if not item:
+                raise ValueError("delivery requirement must not be blank")
+            if len(item) > 2_000:
+                raise ValueError("delivery requirement must not exceed 2000 characters")
+            normalized.append(item)
+        return normalized
+
+    @field_validator("deliverable_name", "idempotency_key", "created_by")
+    @classmethod
+    def validate_optional_delivery_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+async def _delivery_cycle_dispatch(**kwargs: Any) -> dict[str, Any]:
+    request = WorkerRunDispatchRequest(
+        worker_id=kwargs["worker_id"],
+        idempotency_key=kwargs["idempotency_key"],
+        task_type=kwargs["task_type"],
+        task_input=kwargs["task_input"],
+        project_id=kwargs["project_id"],
+        budget_usd=kwargs.get("budget_usd"),
+        runtime_extensions=kwargs.get("runtime_extensions") or {},
+        dispatch_mode="queued",
+    )
+    return await _dispatch_worker_run(request)
+
+
+async def _record_delivery_cycle_outcome(storage: Any, cycle: dict[str, Any]) -> None:
+    create_log = getattr(storage, "create_task_log", None)
+    if not inspect.iscoroutinefunction(create_log):
+        return
+    status = str(cycle.get("status") or "").upper()
+    if status not in {"ACCEPTED", "ESCALATED"}:
+        return
+    event = "DELIVERY_ACCEPTED" if status == "ACCEPTED" else "DELIVERY_ESCALATED"
+    try:
+        await create_log(
+            task_id=uuid5(
+                NAMESPACE_URL,
+                f"aiat:delivery-cycle:{cycle.get('id')}:{status}:{cycle.get('cycle_number')}",
+            ),
+            agent_id="ceo",
+            team_id="exec_ceo",
+            status=event,
+            input_data={
+                "delivery_cycle_id": str(cycle.get("id")),
+                "project_id": str(cycle.get("project_id")),
+                "objective": cycle.get("objective"),
+            },
+            output_data={
+                "status": status,
+                "cycle_number": cycle.get("cycle_number"),
+                "artifact_revision": cycle.get("artifact_revision"),
+                "qa_review": cycle.get("qa_review"),
+                "findings": cycle.get("findings"),
+                "escalation_reason": cycle.get("escalation_reason"),
+                "verification": cycle.get("verification"),
+                "last_accepted_run_id": (
+                    str(cycle.get("last_accepted_run_id"))
+                    if cycle.get("last_accepted_run_id")
+                    else None
+                ),
+                "last_review_run_id": (
+                    str(cycle.get("last_review_run_id"))
+                    if cycle.get("last_review_run_id")
+                    else None
+                ),
+            },
+            trace_id=current_trace_id(),
+        )
+    except Exception:
+        logger.warning(
+            "delivery_cycle_task_log_failed",
+            extra={"cycle_id": str(cycle.get("id")), "status": status},
+        )
+
+
+async def _tick_delivery_cycle_and_log(storage: Any, cycle_id: UUID) -> dict[str, Any] | None:
+    updated = await delivery_cycle_service.tick_delivery_cycle(
+        storage,
+        cycle_id,
+        dispatch_worker_run=_delivery_cycle_dispatch,
+    )
+    if isinstance(updated, dict):
+        await _record_delivery_cycle_outcome(storage, updated)
+    return updated
+
+
+async def delivery_cycle_loop(
+    storage: AgentStorage,
+    stop_event: Any,
+    *,
+    interval_seconds: int = 2,
+) -> None:
+    """Advance durable delivery cycles through implementation and independent QA."""
+    while not stop_event.is_set():
+        try:
+            list_cycles = getattr(storage, "list_active_delivery_cycles", None)
+            if inspect.iscoroutinefunction(list_cycles):
+                cycles = await list_cycles(limit=50)
+                for cycle in cycles:
+                    if stop_event.is_set():
+                        break
+                    try:
+                        await _tick_delivery_cycle_and_log(
+                            storage, UUID(str(cycle["id"]))
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        logger.exception(
+                            "delivery_cycle_tick_failed",
+                            extra={"cycle_id": str(cycle.get("id"))},
+                        )
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            logger.exception("delivery_cycle_loop_error")
+        try:
+            await anyio.sleep(max(1, int(interval_seconds)))
+        except asyncio.CancelledError:
+            break
+
+
+async def _create_delivery_cycle_core(
+    storage: Any,
+    project_id: UUID,
+    *,
+    objective: str,
+    requirements: list[str],
+    max_cycles: int,
+    max_cost_usd: float | None,
+    idempotency_key: str,
+    created_by: str,
+    deliverable_name: str | None = None,
+    auto_start: bool = True,
+    seed_from_run_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Create and optionally start a delivery cycle through server-owned policy."""
+    project = await storage.get_project(project_id)
+    if project is None:
+        raise HTTPException(404, f"Project {project_id} not found")
+    project_state = str(project.get("state") or "").upper()
+    if project_state in TERMINAL_PROJECT_STATES:
+        raise HTTPException(
+            409,
+            {
+                "code": "PROJECT_TERMINAL",
+                "message": "Delivery cycles cannot start for a terminal project",
+                "project_id": str(project_id),
+                "state": project_state,
+            },
+        )
+    if project_state not in DISPATCHABLE_PROJECT_STATES:
+        raise HTTPException(
+            409,
+            {
+                "code": "PROJECT_NOT_DISPATCHABLE",
+                "message": "The selected project is not in a dispatchable workflow state",
+                "project_id": str(project_id),
+                "state": project_state or "UNKNOWN",
+            },
+        )
+    try:
+        implementation_worker, review_worker = (
+            await delivery_cycle_service.validate_delivery_cycle_workers(
+                storage, project=project
+            )
+        )
+    except delivery_cycle_service.DeliveryCycleError as exc:
+        raise HTTPException(
+            exc.status_code,
+            {"code": exc.code, "message": exc.message, **exc.details},
+        ) from exc
+    company_id = UUID(str(project["company_id"])) if project.get("company_id") else None
+    if seed_from_run_id is not None:
+        source_run = await storage.get_worker_run(seed_from_run_id)
+        if (
+            not isinstance(source_run, dict)
+            or str(source_run.get("project_id") or "") != str(project_id)
+            or str(source_run.get("state") or "").upper() != "SUCCEEDED"
+        ):
+            seed_from_run_id = None
+    try:
+        cycle, created = await storage.create_delivery_cycle(
+            project_id=project_id,
+            company_id=company_id,
+            objective=objective,
+            requirements=list(requirements),
+            max_cycles=max_cycles,
+            max_cost_usd=max_cost_usd,
+            idempotency_key=idempotency_key,
+            created_by=created_by,
+            deliverable_name=deliverable_name,
+            seed_from_run_id=seed_from_run_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if created:
+        try:
+            await storage.update_delivery_cycle(
+                UUID(str(cycle["id"])),
+                expected_status="PENDING",
+                implementation_worker_id=UUID(str(implementation_worker["id"])),
+                review_worker_id=UUID(str(review_worker["id"])),
+            )
+        except Exception:
+            logger.exception(
+                "delivery_cycle_worker_binding_failed",
+                extra={"cycle_id": str(cycle["id"])},
+            )
+        if auto_start:
+            updated = await _tick_delivery_cycle_and_log(storage, UUID(str(cycle["id"])))
+            if updated is not None:
+                cycle = updated
+    return {"cycle": cycle, "created": created, "project": project}
+
+
+@app.post("/projects/{project_id}/delivery-cycles", status_code=202)
+async def create_project_delivery_cycle(
+    project_id: UUID,
+    req: DeliveryCycleCreateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Start a bounded implementation → independent QA → correction cycle."""
+    principal = _require_delegation_principal(request, write=True)
+    storage = _storage()
+    result = await _create_delivery_cycle_core(
+        storage,
+        project_id,
+        objective=req.objective,
+        requirements=list(req.requirements),
+        max_cycles=req.max_cycles,
+        max_cost_usd=req.max_cost_usd,
+        idempotency_key=req.idempotency_key or f"delivery-cycle:{uuid4()}",
+        created_by=req.created_by or principal,
+        deliverable_name=req.deliverable_name,
+        auto_start=req.auto_start,
+    )
+    return _serialize(result["cycle"])
+
+
+@app.get("/projects/{project_id}/delivery-cycles")
+async def list_project_delivery_cycles(
+    project_id: UUID,
+    request: Request,
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    _require_delegation_principal(request, write=False)
+    storage = _storage()
+    if await storage.get_project(project_id) is None:
+        raise HTTPException(404, f"Project {project_id} not found")
+    rows = await storage.list_delivery_cycles(
+        project_id=project_id, status=status, limit=limit
+    )
+    return [_serialize(row) for row in rows]
+
+
+@app.get("/delivery-cycles")
+async def list_delivery_cycles(
+    request: Request,
+    project_id: UUID | None = Query(default=None),
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    _require_delegation_principal(request, write=False)
+    storage = _storage()
+    rows = await storage.list_delivery_cycles(
+        project_id=project_id, status=status, limit=limit
+    )
+    return [_serialize(row) for row in rows]
+
+
+@app.get("/delivery-cycles/{cycle_id}")
+async def get_delivery_cycle(cycle_id: UUID, request: Request) -> dict[str, Any]:
+    _require_delegation_principal(request, write=False)
+    storage = _storage()
+    reader = getattr(storage, "get_delivery_cycle", None)
+    if not inspect.iscoroutinefunction(reader):
+        raise HTTPException(503, "delivery cycle persistence is unavailable")
+    cycle = await reader(cycle_id)
+    if cycle is None:
+        raise HTTPException(404, f"Delivery cycle {cycle_id} not found")
+    return _serialize(cycle)
+
+
+@app.get("/projects/{project_id}/delivery-cycles/{cycle_id}")
+async def get_project_delivery_cycle(
+    project_id: UUID,
+    cycle_id: UUID,
+    request: Request,
+) -> dict[str, Any]:
+    _require_delegation_principal(request, write=False)
+    storage = _storage()
+    cycle = await storage.get_delivery_cycle(cycle_id)
+    if cycle is None or str(cycle.get("project_id")) != str(project_id):
+        raise HTTPException(404, f"Delivery cycle {cycle_id} not found")
+    return _serialize(cycle)
+
+
+@app.post("/projects/{project_id}/delivery-cycles/{cycle_id}/tick")
+async def tick_project_delivery_cycle(
+    project_id: UUID,
+    cycle_id: UUID,
+    request: Request,
+) -> dict[str, Any]:
+    """Advance a cycle immediately; safe and idempotent for operator recovery."""
+    _require_delegation_principal(request, write=True)
+    storage = _storage()
+    cycle = await storage.get_delivery_cycle(cycle_id)
+    if cycle is None or str(cycle.get("project_id")) != str(project_id):
+        raise HTTPException(404, f"Delivery cycle {cycle_id} not found")
+    updated = await _tick_delivery_cycle_and_log(storage, cycle_id)
+    if updated is None:
+        raise HTTPException(404, f"Delivery cycle {cycle_id} not found")
+    return _serialize(updated)
 
 
 @app.post("/projects/{project_id}/delegations", status_code=202)
@@ -21025,6 +21473,7 @@ _CEO_EVIDENCE_REFERENCE_LISTS: tuple[tuple[str, str], ...] = (
     ("tools", "tool"),
     ("usages", "usage"),
     ("worker_runs", "worker_run"),
+    ("delivery_cycles", "delivery_cycle"),
     ("trace_records", "trace"),
 )
 _CEO_EVIDENCE_MAX_REFS = 24
@@ -21055,6 +21504,7 @@ def _ceo_action_evidence(action: dict[str, Any]) -> dict[str, Any]:
         ("tool", "tool"),
         ("usage", "usage"),
         ("worker_run", "worker_run"),
+        ("delivery_cycle", "delivery_cycle"),
         ("trace_record", "trace"),
     )
 
@@ -21642,22 +22092,111 @@ async def _handle_ceo_confirmation_intent(
     }
 
 
+_CEO_PROJECT_MATCH_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "into", "onto", "please",
+        "project", "projects", "app", "application", "software", "service", "system",
+        "build", "create", "make", "implement", "develop", "deliver", "ship", "write",
+        "complete", "finish", "start", "continue", "resume", "retry", "fix", "correct",
+        "revise", "rework", "address", "resolve", "update", "change", "modify", "show",
+        "list", "status", "state", "progress", "findings", "finding", "review", "qa",
+        "verification", "delivery", "cycle", "report", "tell", "about", "what", "where",
+        "how", "why", "its", "it", "that", "them", "then", "now", "next", "switch",
+        "focus", "work", "open", "select", "use", "using", "add", "feature", "features",
+    }
+)
+
+
+def _ceo_project_name_tokens(name: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]{3,}", name.lower())
+        if token not in _CEO_PROJECT_MATCH_STOPWORDS
+    }
+
+
 async def _find_project_for_ceo_text(
     storage: AgentStorage,
     instruction: str,
 ) -> tuple[dict[str, Any] | None, bool]:
     project_id = _extract_uuid_from_text(instruction)
     if project_id:
-        return await storage.get_project(UUID(project_id)), False
-    projects = await storage.list_projects(limit=100)
+        getter = getattr(storage, "get_project", None)
+        if not inspect.iscoroutinefunction(getter):
+            return None, False
+        return await getter(UUID(project_id)), False
+    lister = getattr(storage, "list_projects", None)
+    if not inspect.iscoroutinefunction(lister):
+        return None, False
+    projects = await lister(limit=100)
+    if not isinstance(projects, list):
+        return None, False
     lowered = instruction.lower()
-    matches = [
+    active_projects = [
         project
         for project in projects
-        if str(project.get("name") or "").strip()
-        and str(project.get("name") or "").strip().lower() in lowered
+        if str(project.get("state") or "").upper() not in TERMINAL_PROJECT_STATES
     ]
-    return (matches[0], False) if len(matches) == 1 else (None, len(matches) > 1)
+    search_pool = active_projects or projects
+
+    def matches_for(text: str) -> list[dict[str, Any]]:
+        lowered_text = text.lower()
+        quoted = re.findall(r"""['"]([^'"]{2,200})['"]""", text)
+        quoted_matches: list[dict[str, Any]] = []
+        for quote in quoted:
+            normalized_quote = re.sub(r"\s+", " ", quote).strip().lower()
+            for project in search_pool:
+                name = str(project.get("name") or "").strip().lower()
+                if name and name == normalized_quote:
+                    quoted_matches.append(project)
+        if quoted_matches:
+            return quoted_matches[:2]
+        full_matches = [
+            project
+            for project in search_pool
+            if str(project.get("name") or "").strip()
+            and str(project.get("name") or "").strip().lower() in lowered_text
+        ]
+        if full_matches:
+            return full_matches
+        instruction_words = {
+            token
+            for token in re.findall(r"[a-z0-9]{3,}", lowered_text)
+            if token not in _CEO_PROJECT_MATCH_STOPWORDS
+        }
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for project in search_pool:
+            name = str(project.get("name") or "").strip()
+            if not name:
+                continue
+            tokens = _ceo_project_name_tokens(name)
+            if not tokens:
+                continue
+            overlap = len(tokens & instruction_words)
+            if not overlap:
+                continue
+            ratio = overlap / len(tokens)
+            if (len(tokens) >= 2 and overlap >= 2 and ratio >= 0.5) or (
+                len(tokens) == 1 and overlap == 1
+            ):
+                scored.append((ratio, project))
+        if not scored:
+            partial = [
+                project
+                for project in search_pool
+                if str(project.get("name") or "").strip()
+                and (_ceo_project_name_tokens(str(project.get("name") or "")) & instruction_words)
+            ]
+            return partial
+        best_ratio = max(score for score, _ in scored)
+        return [project for score, project in scored if score >= best_ratio - 1e-9]
+
+    matches = matches_for(instruction)
+    if len(matches) == 1:
+        return matches[0], False
+    if len(matches) > 1:
+        return None, True
+    return None, False
 
 
 _PROJECT_STATE_NAME_ALIASES: dict[str, tuple[str, ...]] = {
@@ -22323,6 +22862,10 @@ async def _handle_ceo_project_intent(
             ),
             principal=principal,
         )
+        try:
+            await _save_ceo_active_project(_storage(), principal or "operator", project)
+        except Exception:
+            logger.warning("ceo_chat_active_project_save_failed")
         if prepared_only:
             response = (
                 f"I prepared project `{project.get('name')}` with ID `{project.get('id')}`. "
@@ -23129,6 +23672,757 @@ async def _handle_ceo_readiness_intent(instruction: str) -> dict[str, Any] | Non
     return None
 
 
+_CEO_ACTIVE_PROJECT_CONFIG_PREFIX = "ceo_chat_active_project:v1:"
+_CEO_DELIVERY_EXPLICIT_RE = re.compile(
+    r"\b(?:delivery\s+cycle|independent\s+qa|qa\s+review|qa\s+findings?|"
+    r"verification\s+blockers?|final\s+acceptance|correction\s+cycle|acceptance\s+status)\b",
+    re.IGNORECASE,
+)
+_CEO_DELIVERY_ARTIFACT_RE = re.compile(
+    r"\b(?:app|application|software|tracker|service|api|website|dashboard|feature|"
+    r"deliverable|program|script|package|tool|system|database|ui|frontend|"
+    r"backend)\b",
+    re.IGNORECASE,
+)
+_CEO_DELIVERY_BUILD_VERB_RE = re.compile(
+    r"\b(?:build|implement|develop|create|make|deliver|ship|write|complete|finish|produce)\b",
+    re.IGNORECASE,
+)
+_CEO_DELIVERY_ACTION_VERB_RE = re.compile(
+    r"\b(?:fix|correct|revise|rework|address|resolve|update|change|modify|add|extend|"
+    r"improve|retry|continue|resume|rerun|re-run)\b",
+    re.IGNORECASE,
+)
+_CEO_DELIVERY_SWITCH_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:switch|focus|work)\s+(?:to\s+|on\s+)?(?:the\s+)?"
+    r"(?:project\s+)?(.+?)\s*$",
+    re.IGNORECASE,
+)
+_CEO_DELIVERY_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:"
+    r"status|progress|continue|resume|retry|next|where\s+are\s+we|what\s+happened|"
+    r"show\s+(?:the\s+)?(?:findings?|qa(?:\s+(?:review|status|findings?))?|"
+    r"delivery(?:\s+cycle)?(?:\s+status)?|verification(?:\s+blockers?)?|acceptance)|"
+    r"what(?:'s|\s+is)\s+(?:the\s+)?(?:status|progress)(?:\s+of\s+(?:it|that|this))?"
+    r")(?:\s+(?:on|for)\s+(?:it|that|this|the\s+project))?[?.!]*\s*$",
+    re.IGNORECASE,
+)
+_CEO_PROJECT_CREATION_PHRASE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:create|prepare|new|start|initialize|init)\s+"
+    r"(?:a\s+|an\s+|the\s+)?project\b",
+    re.IGNORECASE,
+)
+_CEO_DELIVERY_ACTIVE_STATUSES = frozenset({"PENDING", "IMPLEMENTING", "REVIEWING"})
+_CEO_DELIVERY_CORRECTION_VERBS = frozenset(
+    {"fix", "correct", "revise", "rework", "address", "resolve", "update", "change",
+     "modify", "add", "extend", "improve", "retry", "continue", "resume", "rerun"}
+)
+
+
+def _is_ceo_delivery_chat_intent(instruction: str) -> bool:
+    lowered = instruction.lower().strip()
+    if not lowered:
+        return False
+    if re.search(
+        r"\b(?:hire|hiring|worker|workers|candidate|department|departments|"
+        r"reclassify|reroute|reassign|transfer|credential|credentials|password|"
+        r"secret|secrets|account)\b",
+        lowered,
+    ):
+        return False
+    if _CEO_DELIVERY_EXPLICIT_RE.search(lowered):
+        return True
+    switch_match = _CEO_DELIVERY_SWITCH_RE.match(instruction)
+    if switch_match:
+        # Only switch/focus commands are delivery intents when the target is a
+        # project reference rather than an artifact-building sentence.
+        target = switch_match.group(1)
+        if not _CEO_DELIVERY_BUILD_VERB_RE.search(target) and not _CEO_DELIVERY_ACTION_VERB_RE.search(target):
+            return True
+    if _CEO_DELIVERY_FOLLOWUP_RE.match(instruction):
+        return True
+    if _CEO_DELIVERY_BUILD_VERB_RE.search(lowered) and _CEO_DELIVERY_ARTIFACT_RE.search(lowered):
+        return True
+    if _CEO_DELIVERY_ACTION_VERB_RE.search(lowered) and re.search(
+        r"\b(?:it|that|this|project|app|application|findings?|qa|cycle|delivery|verification|tests?)\b",
+        lowered,
+    ):
+        return True
+    return False
+
+
+async def _load_ceo_active_project(
+    storage: Any, principal: str
+) -> dict[str, Any] | None:
+    getter = getattr(storage, "get_config", None)
+    if not inspect.iscoroutinefunction(getter):
+        return None
+    try:
+        raw = await getter(f"{_CEO_ACTIVE_PROJECT_CONFIG_PREFIX}{principal}")
+        if not raw:
+            return None
+        payload = json.loads(raw)
+        project_id = UUID(str(payload.get("project_id") or ""))
+    except Exception:
+        return None
+    project = await storage.get_project(project_id)
+    return project if isinstance(project, dict) else None
+
+
+async def _save_ceo_active_project(
+    storage: Any, principal: str, project: dict[str, Any]
+) -> None:
+    setter = getattr(storage, "set_config", None)
+    if not inspect.iscoroutinefunction(setter):
+        return
+    project_id = str(project.get("id") or "").strip()
+    if not project_id:
+        return
+    await setter(
+        f"{_CEO_ACTIVE_PROJECT_CONFIG_PREFIX}{principal}",
+        json.dumps(
+            {
+                "project_id": project_id,
+                "project_name": project.get("name"),
+                "updated_at": datetime.now(tz=UTC).isoformat(),
+            },
+            separators=(",", ":"),
+        ),
+    )
+
+
+async def _recent_ceo_projects_text(storage: Any) -> str:
+    lister = getattr(storage, "list_projects", None)
+    if not inspect.iscoroutinefunction(lister):
+        return "none"
+    try:
+        projects = await lister(limit=10)
+    except Exception:
+        return "unavailable"
+    if not projects:
+        return "none"
+    return "; ".join(
+        f"{project.get('name')} ({project.get('id')}, {project.get('state')})"
+        for project in projects[:8]
+        if isinstance(project, dict)
+    )
+
+
+def _delivery_requirements_from_instruction(instruction: str) -> list[str]:
+    parts = [
+        part.strip(" \t-*•")
+        for part in re.split(r"(?<=[.!?])\s+|\n+|\s*;\s*", instruction.strip())
+        if part and part.strip(" \t-*•")
+    ]
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        item = part[:2_000].strip()
+        lowered = item.lower()
+        if not item or lowered in seen:
+            continue
+        seen.add(lowered)
+        normalized.append(item)
+        if len(normalized) >= 20:
+            break
+    if not normalized:
+        normalized = [instruction[:2_000].strip()]
+    return normalized or ["Deliver the requested software capability."]
+
+
+def _delivery_max_cycles_from_instruction(instruction: str) -> int:
+    match = re.search(
+        r"\b(?:max(?:imum)?\s*)?(\d+)\s*(?:qa\s+|correction\s+)?(?:cycles|rounds|attempts)\b",
+        instruction,
+        re.IGNORECASE,
+    )
+    if not match:
+        return 2
+    try:
+        value = int(match.group(1))
+    except ValueError:
+        return 2
+    return min(5, max(1, value))
+
+
+def _delivery_max_cost_from_instruction(instruction: str) -> float:
+    lower = instruction.lower()
+    match = re.search(
+        r"(?:budget(?:\s+(?:of|cap|limit))?|max(?:imum)?\s+cost(?:\s+usd)?|"
+        r"spend\s+(?:up\s+to|at\s+most)?)\s*(?:usd\s*)?\$?\s*(\d+(?:\.\d+)?)",
+        lower,
+    )
+    if not match:
+        match = re.search(r"\$\s*(\d+(?:\.\d+)?)", lower)
+    if not match:
+        return 5.0
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return 5.0
+    return min(100.0, max(0.01, value))
+
+
+def _ceo_delivery_summary_text(cycle: dict[str, Any], project: dict[str, Any]) -> str:
+    project_name = project.get("name") or project.get("id")
+    status = str(cycle.get("status") or "PENDING").upper()
+    cycle_number = int(cycle.get("cycle_number") or 1)
+    max_cycles = int(cycle.get("max_cycles") or 1)
+    parts = [
+        f"Project `{project_name}` delivery cycle `{cycle.get('id')}` is `{status}` "
+        f"(cycle {cycle_number}/{max_cycles})."
+    ]
+    artifact_revision = cycle.get("artifact_revision") if isinstance(cycle.get("artifact_revision"), dict) else {}
+    artifact_count = artifact_revision.get("artifact_count")
+    revision_sha = str(artifact_revision.get("manifest_sha256") or "")
+    findings = cycle.get("findings") if isinstance(cycle.get("findings"), list) else []
+    qa_review = cycle.get("qa_review") if isinstance(cycle.get("qa_review"), dict) else {}
+    verification = cycle.get("verification") if isinstance(cycle.get("verification"), dict) else {}
+    if status == "PENDING":
+        parts.append("The implementation run has not been dispatched yet.")
+    elif status == "IMPLEMENTING":
+        parts.append(
+            f"Implementation run `{cycle.get('current_implementation_run_id')}` is running "
+            "and must pass isolated technical verification before QA review."
+        )
+    elif status == "REVIEWING":
+        parts.append(
+            f"Independent QA run `{cycle.get('current_review_run_id')}` is reviewing implementation "
+            f"run `{cycle.get('current_implementation_run_id')}` against the exact artifact revision"
+            + (f" ({artifact_count} files, revision `{revision_sha[:12]}`)." if artifact_count else ".")
+        )
+    elif status == "ACCEPTED":
+        parts.append(
+            "Final acceptance: ACCEPTED. Independent QA returned a valid PASS on the exact "
+            f"implementation revision ({artifact_count or 0} files, revision `{revision_sha[:12]}`); "
+            f"implementation run `{cycle.get('last_accepted_run_id')}`, QA review run `{cycle.get('last_review_run_id')}`."
+        )
+    elif status == "ESCALATED":
+        reason = str(cycle.get("escalation_reason") or "unspecified escalation")
+        parts.append(
+            f"Final acceptance: NOT ACCEPTED. Escalated honestly: {reason}."
+        )
+        blocker_codes = []
+        for item in findings:
+            if isinstance(item, dict) and item.get("code"):
+                blocker_codes.append(str(item["code"]))
+        qa_tests = (
+            (verification.get("qa_verification") or {}).get("tests")
+            if isinstance(verification.get("qa_verification"), dict)
+            else None
+        )
+        if isinstance(qa_tests, dict) and qa_tests.get("status"):
+            parts.append(f"QA test status: {qa_tests.get('status')}.")
+        if blocker_codes:
+            parts.append("Recorded blockers: " + ", ".join(blocker_codes[:6]) + ".")
+    elif status in {"FAILED", "CANCELLED"}:
+        parts.append("Final acceptance: NOT ACCEPTED.")
+    if qa_review:
+        verdict = qa_review.get("verdict")
+        if verdict:
+            parts.append(f"Latest QA verdict: `{verdict}`.")
+        qa_findings = qa_review.get("findings") if isinstance(qa_review.get("findings"), list) else []
+        for finding in qa_findings[:3]:
+            if isinstance(finding, dict):
+                parts.append(
+                    f"QA finding ({finding.get('severity') or 'medium'}): {finding.get('summary')}"
+                )
+    escalation_findings = findings[:3]
+    if status == "ESCALATED" and escalation_findings:
+        parts.append(
+            "Findings: "
+            + "; ".join(
+                f"{item.get('severity') or 'blocking'}: {item.get('summary') or item.get('code')}"
+                for item in escalation_findings
+                if isinstance(item, dict)
+            )
+            + "."
+        )
+    return " ".join(parts)
+
+
+def _ceo_delivery_action_fields(
+    cycle: dict[str, Any] | None,
+) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    if not isinstance(cycle, dict):
+        return fields
+    run_ids: list[dict[str, str]] = []
+    for key in (
+        "current_implementation_run_id",
+        "current_review_run_id",
+        "last_accepted_run_id",
+        "last_review_run_id",
+    ):
+        value = cycle.get(key)
+        if value and all(item["id"] != str(value) for item in run_ids):
+            run_ids.append({"id": str(value)})
+    if run_ids:
+        fields["worker_runs"] = run_ids
+        fields["worker_run"] = run_ids[0]
+    fields["delivery_cycle"] = {"id": str(cycle.get("id"))}
+    return fields
+
+
+async def _ceo_delivery_cycles_for_project(
+    storage: Any, project_id: UUID, *, limit: int = 5
+) -> list[dict[str, Any]]:
+    lister = getattr(storage, "list_delivery_cycles", None)
+    if not inspect.iscoroutinefunction(lister):
+        return []
+    try:
+        rows = await lister(project_id=project_id, limit=limit)
+    except Exception:
+        logger.exception("ceo_delivery_cycle_read_failed", extra={"project_id": str(project_id)})
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+async def _ceo_delivery_seed_run(
+    storage: Any, project_id: UUID, cycle: dict[str, Any]
+) -> UUID | None:
+    candidates: list[str] = []
+    for key in ("last_accepted_run_id", "current_implementation_run_id"):
+        if cycle.get(key):
+            candidates.append(str(cycle[key]))
+    revision = cycle.get("artifact_revision")
+    if isinstance(revision, dict) and revision.get("implementation_run_id"):
+        candidates.append(str(revision["implementation_run_id"]))
+    getter = getattr(storage, "get_worker_run", None)
+    if not inspect.iscoroutinefunction(getter):
+        return None
+    for raw in candidates:
+        try:
+            run_id = UUID(raw)
+            run = await getter(run_id)
+        except Exception:
+            continue
+        if (
+            isinstance(run, dict)
+            and str(run.get("project_id") or "") == str(project_id)
+            and str(run.get("state") or "").upper() == "SUCCEEDED"
+        ):
+            return run_id
+    return None
+
+
+async def _handle_ceo_delivery_intent(
+    instruction: str,
+    *,
+    principal: str,
+    chat_correlation_id: str | None = None,
+    project_start_mode: Literal["start_immediately", "prepare_only"] = "start_immediately",
+) -> dict[str, Any] | None:
+    """Natural CEO chat entry point for bounded delivery/QA cycles.
+
+    Resolves projects by name or active-chat context, never requires the human
+    to paste internal UUIDs, asks when a name is ambiguous, and exposes honest
+    QA/final-acceptance status. Execution remains server-owned: only the
+    canonical coding_worker (implementation) and tester (independent QA) are
+    dispatchable through this path.
+    """
+    if principal != "operator":
+        return None
+    text = instruction.strip()
+    lowered = text.lower()
+    if not text:
+        return None
+    if _CEO_DELEGATION_COMMAND_RE.search(lowered) and not _CEO_DELIVERY_EXPLICIT_RE.search(lowered):
+        return None
+    if re.search(
+        r"\b(?:hire|hiring|worker|workers|candidate|department|departments|"
+        r"reclassify|reroute|reassign|transfer|credential|credentials|password|"
+        r"secret|secrets|account)\b",
+        lowered,
+    ):
+        return None
+
+    explicit_delivery = _CEO_DELIVERY_EXPLICIT_RE.search(lowered) is not None
+    creation_phrase = _CEO_PROJECT_CREATION_PHRASE_RE.match(text) is not None
+    followup = _CEO_DELIVERY_FOLLOWUP_RE.match(text) is not None
+    build_verb = _CEO_DELIVERY_BUILD_VERB_RE.search(lowered) is not None
+    artifact_context = _CEO_DELIVERY_ARTIFACT_RE.search(lowered) is not None
+    action_verbs = {
+        match.group(0).lower()
+        for match in _CEO_DELIVERY_ACTION_VERB_RE.finditer(lowered)
+    }
+    has_action = bool(action_verbs)
+    action_context = re.search(
+        r"\b(?:it|that|this|project|app|application|software|findings?|qa|cycle|delivery|"
+        r"verification|tests?|evidence|revision|code|feature|features)\b",
+        lowered,
+    ) is not None
+    switch_match = _CEO_DELIVERY_SWITCH_RE.match(text)
+    switch_target = switch_match.group(1).strip(" .?!\"'") if switch_match else None
+    is_switch = (
+        switch_match is not None
+        and switch_target is not None
+        and switch_target.lower() not in {"it", "that", "this", "the project"}
+        and not build_verb
+        and not has_action
+    )
+    status_query = (
+        re.search(
+            r"\b(?:status|progress|findings?|verification|blockers?|acceptance|"
+            r"what happened|where are we|qa\s+(?:status|review|findings?|verdict|acceptance))\b",
+            lowered,
+        )
+        is not None
+        and not build_verb
+        and not has_action
+    )
+    if status_query:
+        followup = True
+    is_delivery_request = (
+        explicit_delivery
+        or followup
+        or is_switch
+        or (build_verb and artifact_context)
+        or (has_action and action_context)
+    )
+    if not is_delivery_request:
+        return None
+    if creation_phrase and not explicit_delivery:
+        # Project creation is owned by the project handler so a new project is
+        # created before any delivery work can be dispatched.
+        return None
+
+    storage = _storage()
+    if is_switch and switch_target:
+        project, ambiguous = await _find_project_for_ceo_text(storage, switch_target)
+        if project is None:
+            lister = getattr(storage, "list_projects", None)
+            projects = (
+                await lister(limit=20)
+                if inspect.iscoroutinefunction(lister)
+                else []
+            )
+            if ambiguous:
+                names = "; ".join(
+                    f"{p.get('name')} ({p.get('id')})"
+                    for p in projects
+                    if isinstance(p, dict)
+                    and any(
+                        token in str(p.get("name") or "").lower()
+                        for token in re.findall(r"[a-z0-9]{3,}", switch_target.lower())
+                    )
+                )
+                return {
+                    "type": "delivery_project_switch",
+                    "status": "ambiguous_project",
+                    "response": (
+                        f"More than one project matches `{switch_target}`. "
+                        f"Matches: {names}. Give me the exact project name or UUID; nothing was switched."
+                    ),
+                    "trace": ["parsed_delivery_project_switch", "ambiguous_project"],
+                }
+            recent = await _recent_ceo_projects_text(storage)
+            return {
+                "type": "delivery_project_switch",
+                "status": "needs_project",
+                "response": (
+                    f"I could not find a project matching `{switch_target}`; nothing was switched. "
+                    f"Recent projects: {recent}."
+                ),
+                "trace": ["parsed_delivery_project_switch", "project_not_found"],
+            }
+        await _save_ceo_active_project(storage, principal, project)
+        cycles = await _ceo_delivery_cycles_for_project(
+            storage, UUID(str(project["id"])), limit=5
+        )
+        latest = cycles[0] if cycles else None
+        response_text = (
+            f"Switched active project to `{project.get('name')}` (`{project.get('id')}`, "
+            f"state `{project.get('state')}`)."
+        )
+        if latest:
+            response_text += " " + _ceo_delivery_summary_text(latest, project)
+        else:
+            response_text += " No delivery cycle has started for this project yet."
+        action = {
+            "type": "delivery_project_switch",
+            "status": "switched",
+            "project": _serialize(project),
+            "delivery_cycle": _serialize(latest) if latest else None,
+            "response": response_text,
+            "trace": ["parsed_delivery_project_switch", "resolved_project", "saved_active_project"],
+        }
+        action.update(_ceo_delivery_action_fields(latest))
+        return action
+
+    project, ambiguous = await _find_project_for_ceo_text(storage, text)
+    if project is None and ambiguous:
+        recent = await _recent_ceo_projects_text(storage)
+        return {
+            "type": "delivery_cycle",
+            "status": "ambiguous_project",
+            "response": (
+                "More than one project matches that request, so I did not guess. "
+                f"Recent projects: {recent}. Use the exact project name or say `switch to project <name>`."
+            ),
+            "trace": ["parsed_delivery_intent", "ambiguous_project"],
+        }
+    if project is None and not creation_phrase:
+        active = await _load_ceo_active_project(storage, principal)
+        if isinstance(active, dict):
+            project = active
+    if project is None and not creation_phrase and (followup or has_action):
+        # After a restart with no stored active context, a single project with
+        # a delivery cycle is an unambiguous follow-up target.
+        lister = getattr(storage, "list_projects", None)
+        cycle_lister = getattr(storage, "list_delivery_cycles", None)
+        if inspect.iscoroutinefunction(lister) and inspect.iscoroutinefunction(cycle_lister):
+            projects_with_cycles: list[dict[str, Any]] = []
+            for candidate in await lister(limit=100):
+                if not isinstance(candidate, dict):
+                    continue
+                if str(candidate.get("state") or "").upper() in TERMINAL_PROJECT_STATES:
+                    continue
+                try:
+                    candidate_cycles = await cycle_lister(
+                        project_id=UUID(str(candidate["id"])), limit=1
+                    )
+                except Exception:
+                    candidate_cycles = []
+                if isinstance(candidate_cycles, list) and candidate_cycles:
+                    projects_with_cycles.append(candidate)
+            if len(projects_with_cycles) == 1:
+                project = projects_with_cycles[0]
+    if project is None:
+        # A bare build request with no existing project and no active context
+        # remains a project-creation request handled by the project branch.
+        if build_verb and not explicit_delivery and not followup and not has_action:
+            return None
+        recent = await _recent_ceo_projects_text(storage)
+        return {
+            "type": "delivery_cycle",
+            "status": "needs_project",
+            "response": (
+                "I need a project before starting delivery or QA work. "
+                f"Existing projects: {recent}. Tell me the project name, or prepare a new project first."
+            ),
+            "trace": ["parsed_delivery_intent", "project_not_uniquely_identified"],
+        }
+
+    await _save_ceo_active_project(storage, principal, project)
+    project_id = UUID(str(project["id"]))
+    cycles = await _ceo_delivery_cycles_for_project(storage, project_id, limit=5)
+    latest = cycles[0] if cycles else None
+    latest_status = str((latest or {}).get("status") or "").upper()
+
+    # Active cycle: status queries and follow-ups advance/report it; never
+    # fork a duplicate implementation run.
+    if latest is not None and latest_status in _CEO_DELIVERY_ACTIVE_STATUSES:
+        if followup or has_action or explicit_delivery or build_verb:
+            updated = await _tick_delivery_cycle_and_log(storage, UUID(str(latest["id"])))
+            if isinstance(updated, dict):
+                latest = updated
+            response_text = (
+                "A delivery cycle is already active for this project; I advanced it instead of "
+                "starting a duplicate. " + _ceo_delivery_summary_text(latest, project)
+            )
+            action = {
+                "type": "delivery_cycle",
+                "status": "active",
+                "project": _serialize(project),
+                "delivery_cycle": _serialize(latest),
+                "response": response_text,
+                "trace": ["parsed_delivery_followup", "resolved_project", "advanced_active_cycle"],
+            }
+            action.update(_ceo_delivery_action_fields(latest))
+            return action
+
+    # Pure status / findings / QA read.
+    if (
+        (followup and not has_action and not build_verb)
+        or (
+            latest is not None
+            and latest_status == "ACCEPTED"
+            and followup
+            and not build_verb
+            and not (action_verbs - {"continue", "resume", "retry"})
+        )
+    ):
+        if latest is None:
+            response_text = (
+                f"Project `{project.get('name')}` has no delivery cycle yet. "
+                "Tell me what to build and I will start a bounded implementation → independent QA cycle."
+            )
+        else:
+            response_text = _ceo_delivery_summary_text(latest, project)
+        action = {
+            "type": "delivery_cycle",
+            "status": "read",
+            "project": _serialize(project),
+            "delivery_cycle": _serialize(latest) if latest else None,
+            "response": response_text,
+            "trace": ["parsed_delivery_status_intent", "resolved_project", "read_delivery_cycle"],
+        }
+        action.update(_ceo_delivery_action_fields(latest))
+        return action
+
+    # Correction follow-up on a terminal cycle (or explicit correction when
+    # no cycle exists yet cannot be reasoned about).
+    correction_requested = bool(
+        action_verbs & _CEO_DELIVERY_CORRECTION_VERBS
+    ) or followup
+    if correction_requested and latest is not None and latest_status not in _CEO_DELIVERY_ACTIVE_STATUSES:
+        previous_objective = str(latest.get("objective") or "").strip()
+        if not previous_objective:
+            response_text = (
+                f"Project `{project.get('name')}` has no recorded delivery objective to correct."
+            )
+            return {
+                "type": "delivery_cycle",
+                "status": "needs_objective",
+                "project": _serialize(project),
+                "response": response_text,
+                "trace": ["parsed_delivery_correction_intent", "missing_previous_objective"],
+            }
+        finding_summaries = [
+            str(item.get("summary") or item.get("code") or "").strip()
+            for item in (latest.get("findings") or [])
+            if isinstance(item, dict) and (item.get("summary") or item.get("code"))
+        ][:8]
+        correction_note = text[:2_500]
+        if finding_summaries and not has_action:
+            correction_note = (
+                "Address the prior QA/verification findings: " + "; ".join(finding_summaries)
+            )
+        elif finding_summaries:
+            correction_note += (
+                " Also address the prior recorded findings: " + "; ".join(finding_summaries)
+            )
+        combined_objective = (
+            f"Previous objective: {previous_objective}\n\nCorrection request: {correction_note}"
+        )
+        if len(combined_objective) > 8_000:
+            combined_objective = (
+                previous_objective[: max(200, 8_000 - len(correction_note) - 80)]
+                + "\n\nCorrection request: "
+                + correction_note
+            )[:8_000]
+        requirements = [
+            str(item) for item in (latest.get("requirements") or []) if isinstance(item, str)
+        ]
+        for requirement in _delivery_requirements_from_instruction(text):
+            if requirement.lower() not in {r.lower() for r in requirements}:
+                requirements.append(requirement)
+        requirements = requirements[:50]
+        seed_run_id = await _ceo_delivery_seed_run(storage, project_id, latest)
+        selection = (
+            str(latest.get("deliverable_name") or project.get("name") or "Software deliverable")
+        )
+        max_cycles = int(latest.get("max_cycles") or 2)
+        max_cost = (
+            float(latest["max_cost_usd"])
+            if latest.get("max_cost_usd") is not None
+            else _delivery_max_cost_from_instruction(text)
+        )
+        idempotency_key = (
+            f"ceo-delivery:{chat_correlation_id}"
+            if chat_correlation_id
+            else f"ceo-delivery:{uuid4()}"
+        )
+        try:
+            result = await _create_delivery_cycle_core(
+                storage,
+                project_id,
+                objective=combined_objective,
+                requirements=requirements,
+                max_cycles=max_cycles,
+                max_cost_usd=max_cost,
+                idempotency_key=idempotency_key,
+                created_by=principal,
+                deliverable_name=selection,
+                seed_from_run_id=seed_run_id,
+            )
+        except HTTPException as exc:
+            return {
+                "type": "delivery_cycle",
+                "status": "not_started",
+                "project": _serialize(project),
+                "response": (
+                    f"I could not start a correction cycle on `{project.get('name')}`: "
+                    f"{exc.detail}. Nothing was dispatched."
+                ),
+                "trace": ["parsed_delivery_correction_intent", "cycle_rejected"],
+            }
+        cycle = result["cycle"]
+        response_text = (
+            f"Started correction cycle `{cycle.get('id')}` for `{project.get('name')}`"
+            + (f" seeded from verified run `{seed_run_id}`." if seed_run_id else ".")
+            + " " + _ceo_delivery_summary_text(cycle, project)
+        )
+        action = {
+            "type": "delivery_cycle",
+            "status": "started",
+            "project": _serialize(project),
+            "delivery_cycle": _serialize(cycle),
+            "response": response_text,
+            "trace": ["parsed_delivery_correction_intent", "resolved_project", "started_correction_cycle"],
+        }
+        action.update(_ceo_delivery_action_fields(cycle))
+        return action
+
+    # Start a new implementation/QA delivery cycle.
+    if not (explicit_delivery or (build_verb and artifact_context) or (has_action and action_context)):
+        return None
+    objective = text[:8_000]
+    requirements = _delivery_requirements_from_instruction(text)
+    max_cycles = _delivery_max_cycles_from_instruction(text)
+    max_cost = _delivery_max_cost_from_instruction(text)
+    deliverable_name = str(project.get("name") or "Software deliverable")[:200]
+    seed_run_id = None
+    if latest is not None and latest_status in {"ACCEPTED", "ESCALATED", "FAILED", "CANCELLED"}:
+        seed_run_id = await _ceo_delivery_seed_run(storage, project_id, latest)
+    idempotency_key = (
+        f"ceo-delivery:{chat_correlation_id}"
+        if chat_correlation_id
+        else f"ceo-delivery:{uuid4()}"
+    )
+    try:
+        result = await _create_delivery_cycle_core(
+            storage,
+            project_id,
+            objective=objective,
+            requirements=requirements,
+            max_cycles=max_cycles,
+            max_cost_usd=max_cost,
+            idempotency_key=idempotency_key,
+            created_by=principal,
+            deliverable_name=deliverable_name,
+            seed_from_run_id=seed_run_id,
+        )
+    except HTTPException as exc:
+        return {
+            "type": "delivery_cycle",
+            "status": "not_started",
+            "project": _serialize(project),
+            "response": (
+                f"I could not start a delivery cycle on `{project.get('name')}`: "
+                f"{exc.detail}. Nothing was dispatched."
+            ),
+            "trace": ["parsed_delivery_start_intent", "cycle_rejected"],
+        }
+    cycle = result["cycle"]
+    response_text = (
+        f"Started bounded delivery cycle `{cycle.get('id')}` for `{project.get('name')}` "
+        f"(max {max_cycles} cycle(s), budget cap ${max_cost:.2f}). "
+        + _ceo_delivery_summary_text(cycle, project)
+    )
+    action = {
+        "type": "delivery_cycle",
+        "status": "started",
+        "project": _serialize(project),
+        "delivery_cycle": _serialize(cycle),
+        "response": response_text,
+        "trace": ["parsed_delivery_start_intent", "resolved_project", "started_delivery_cycle"],
+    }
+    action.update(_ceo_delivery_action_fields(cycle))
+    return action
+
+
 _CEO_DELEGATION_COMMAND_RE = re.compile(r"\bdelegat(?:e|es|ing|ed)\b")
 _CEO_DELEGATION_TEAM_RE = re.compile(r"\b(dept_[a-z_]+|office_[a-z_]+)\b")
 
@@ -23286,6 +24580,8 @@ def _ceo_operator_intent_is_api_owned(
         # swallow the conversational form into an owner with no delegate
         # branch (the original catch-22).
         return _parse_ceo_delegation_command(instruction) is not None
+    if _is_ceo_delivery_chat_intent(instruction):
+        return True
     if context_worker_id is not None and any(
         token in lowered
         for token in (
@@ -23472,6 +24768,19 @@ async def _handle_ceo_operator_intent(
     )
     if confirmation is not None:
         return confirmation
+    delivery: dict[str, Any] | None = None
+    delivery_allowed = context_worker_id is None or (
+        _CEO_DELIVERY_EXPLICIT_RE.search(instruction.lower()) is not None
+    )
+    if delivery_allowed:
+        delivery = await _handle_ceo_delivery_intent(
+            instruction,
+            principal=principal,
+            chat_correlation_id=project_create_idempotency_key,
+            project_start_mode=project_start_mode,
+        )
+    if delivery is not None:
+        return delivery
     # Deterministic delegation first, like project transitions: execute in
     # the orchestrator (operator principal) via the governed delegation
     # internals instead of letting dept/company/worker handlers steal it.
@@ -23518,6 +24827,8 @@ async def _handle_ceo_operator_intent(
 
 def _ceo_progress_detail(instruction: str) -> str:
     lowered = instruction.lower()
+    if _CEO_DELIVERY_EXPLICIT_RE.search(lowered) or _CEO_DELIVERY_FOLLOWUP_RE.match(instruction):
+        return "I’m checking the project’s delivery cycle, independent QA evidence, and acceptance state."
     if _CEO_DELEGATION_COMMAND_RE.search(lowered):
         return "I’m delegating the governed department work and queuing the assigned worker."
     if "hire" in lowered:

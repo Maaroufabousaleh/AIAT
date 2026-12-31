@@ -59,6 +59,7 @@ def test_current_compose_passes_network_boundary_contract() -> None:
     }
     assert report["boundary_policy"]["networks"] == {
         "internal": {"internal": True},
+        "sandbox_control": {"internal": True},
         "sandbox_gateway": {"internal": True},
         "workers": {"internal": True},
     }

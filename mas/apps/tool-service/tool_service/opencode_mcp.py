@@ -146,6 +146,7 @@ def create_opencode_mcp_app(parent: FastAPI):
                 "bridge": "opencode_mcp",
                 "worker_run_id": str(grant.run_id),
                 "grant_id": grant.grant_id,
+                **({"company_id": grant.company_id} if grant.company_id else {}),
             },
             tool_name=tool_name,
             tool_kwargs=effective_arguments,

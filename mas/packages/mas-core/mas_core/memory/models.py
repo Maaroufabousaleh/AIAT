@@ -1827,6 +1827,75 @@ worker_artifacts = sa.Table(
     sa.UniqueConstraint("run_id", "uri", "sha256", name="uq_worker_artifact_run_uri_sha256")
 )
 
+# ── 19h. delivery_cycles ─────────────────────────────────────────────────────
+# Durable, bounded implementation → independent QA review → correction loops.
+# A cycle terminates ACCEPTED only after an independent QA review of the exact
+# implementation artifact revision passes; exhausted budgets/retries escalate
+# honestly and never project success.
+delivery_cycles = sa.Table(
+    "delivery_cycles",
+    metadata,
+    sa.Column("id", sa.UUID(), primary_key=True),
+    sa.Column(
+        "project_id",
+        sa.UUID(),
+        sa.ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    sa.Column("company_id", sa.UUID()),
+    sa.Column("deliverable_name", sa.Text()),
+    sa.Column("objective", sa.Text(), nullable=False),
+    sa.Column("requirements", JSONB(), nullable=False, server_default="[]"),
+    sa.Column("status", sa.Text(), nullable=False, server_default="PENDING"),
+    sa.Column("cycle_number", sa.Integer(), nullable=False, server_default="1"),
+    sa.Column("max_cycles", sa.Integer(), nullable=False, server_default="3"),
+    sa.Column("max_cost_usd", sa.Double()),
+    sa.Column("cost_usd", sa.Double(), nullable=False, server_default="0"),
+    sa.Column("implementation_worker_id", sa.UUID()),
+    sa.Column("review_worker_id", sa.UUID()),
+    sa.Column("current_implementation_run_id", sa.UUID()),
+    sa.Column("current_review_run_id", sa.UUID()),
+    sa.Column("last_accepted_run_id", sa.UUID()),
+    sa.Column("last_review_run_id", sa.UUID()),
+    sa.Column("seed_from_run_id", sa.UUID()),
+    sa.Column("artifact_revision", JSONB(), nullable=False, server_default="{}"),
+    sa.Column("qa_review", JSONB(), nullable=False, server_default="{}"),
+    sa.Column("findings", JSONB(), nullable=False, server_default="[]"),
+    sa.Column("verification", JSONB(), nullable=False, server_default="{}"),
+    sa.Column("correction_history", JSONB(), nullable=False, server_default="[]"),
+    sa.Column("escalation_reason", sa.Text()),
+    sa.Column("created_by", sa.Text()),
+    sa.Column("idempotency_key", sa.Text(), nullable=False),
+    sa.Column("started_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("completed_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False
+    ),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False
+    ),
+    sa.UniqueConstraint(
+        "project_id", "idempotency_key", name="uq_delivery_cycle_project_idempotency"
+    ),
+    sa.CheckConstraint(
+        "status IN ('PENDING', 'IMPLEMENTING', 'REVIEWING', 'ACCEPTED', "
+        "'ESCALATED', 'CANCELLED', 'FAILED')",
+        name="ck_delivery_cycle_status",
+    ),
+    sa.CheckConstraint("max_cycles >= 1", name="ck_delivery_cycle_max_cycles"),
+    sa.CheckConstraint("cycle_number >= 1", name="ck_delivery_cycle_number"),
+)
+sa.Index(
+    "ix_delivery_cycles_project_status",
+    delivery_cycles.c.project_id,
+    delivery_cycles.c.status,
+)
+sa.Index(
+    "ix_delivery_cycles_active",
+    delivery_cycles.c.status,
+    delivery_cycles.c.updated_at,
+)
+
 worker_usage_records = sa.Table(
     "worker_usage_records",
     metadata,

@@ -41,6 +41,7 @@ class OpenCodeToolGrant:
     grant_id: str
     claim_owner: str | None = None
     attempt_count: int = 0
+    company_id: str | None = None
 
 
 def _b64_encode(value: bytes) -> str:
@@ -62,6 +63,7 @@ def issue_opencode_tool_grant(
     attempt_count: int = 0,
     ttl_seconds: int = 300,
     now: int | None = None,
+    company_id: str | None = None,
 ) -> str:
     """Return a short-lived HMAC grant for the immutable MCP bridge.
 
@@ -85,6 +87,7 @@ def issue_opencode_tool_grant(
         "worker_id": worker_id.strip(),
         "run_id": str(run_id),
         "project_id": str(project_id) if project_id else None,
+        "company_id": str(company_id).strip() if company_id else None,
         "tool_names": sorted({str(name).strip() for name in tool_names if str(name).strip()}),
         "claim_owner": claim_owner.strip() if claim_owner is not None else None,
         "attempt_count": attempt_count,
@@ -119,6 +122,7 @@ def verify_opencode_tool_grant(
         grant_id = str(payload["jti"])
         claim_owner = str(payload["claim_owner"]).strip() if payload.get("claim_owner") is not None else None
         attempt_count = int(payload.get("attempt_count", 0))
+        company_id = str(payload["company_id"]).strip() if payload.get("company_id") else None
     except (KeyError, TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise OpenCodeToolGrantError("invalid OpenCode tool bridge grant") from exc
     if payload.get("purpose") != _PURPOSE or not worker_id or not grant_id:
@@ -139,4 +143,5 @@ def verify_opencode_tool_grant(
         grant_id=grant_id,
         claim_owner=claim_owner,
         attempt_count=attempt_count,
+        company_id=company_id,
     )

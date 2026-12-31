@@ -8,11 +8,13 @@ lifecycle after a run has been claimed.
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import hashlib
 import inspect
 import json
 import logging
 import mimetypes
+import re
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -402,6 +404,543 @@ class WorkerRunController:
                     retryable=True,
                     category="output",
                 ),
+            }
+        )
+
+    _SOFTWARE_VERIFICATION_TRANSPORTS = frozenset({"opencode"})
+    _WRITE_TOOL_NAMES = frozenset({"file_write", "opencode.workspace_write"})
+    _PYTEST_TOOL_NAME = "opencode.workspace_pytest"
+    _QA_REVIEW_TASK_TYPES = frozenset(
+        {"qa.review", "qa.code_review", "qa.test_review", "qa.test_execute"}
+    )
+
+    def _software_verification_policy(
+        self,
+        request: WorkerRunRequest,
+        adapter: WorkerAdapter,
+    ) -> dict[str, Any] | None:
+        """Resolve the server-owned software acceptance policy for this run.
+
+        Only OpenCode software workers are subject to automatic executable
+        verification.  Research, administrative, and process workers keep
+        their existing task-specific acceptance paths and never inherit
+        software-only gates.
+        """
+        runtime_type = str(getattr(adapter, "runtime_type", "") or "").strip().lower()
+        if runtime_type not in self._SOFTWARE_VERIFICATION_TRANSPORTS:
+            return None
+        extensions = request.extensions if isinstance(request.extensions, dict) else {}
+        raw_policy = extensions.get("verification_policy")
+        policy = dict(raw_policy) if isinstance(raw_policy, dict) else {}
+        task_type = str(request.task_type or "").strip().lower()
+        task_input = request.task_input if isinstance(request.task_input, dict) else {}
+        role = str(
+            policy.get("role")
+            or extensions.get("verification_role")
+            or task_input.get("verification_role")
+            or ""
+        ).strip().lower()
+        if role not in {"implementation", "qa_review"}:
+            role = (
+                "qa_review"
+                if task_type in self._QA_REVIEW_TASK_TYPES
+                or task_type.startswith("qa.review")
+                or task_type.startswith("qa.test")
+                else "implementation"
+            )
+        required_artifacts_value = policy.get("required_artifacts")
+        if isinstance(required_artifacts_value, list):
+            required_artifacts = [
+                str(value).strip()
+                for value in required_artifacts_value
+                if isinstance(value, str) and value.strip()
+            ]
+        else:
+            required_artifacts = ["qa_review.json"] if role == "qa_review" else []
+        if role == "qa_review" and "qa_review.json" not in required_artifacts:
+            required_artifacts.append("qa_review.json")
+        input_snapshot: dict[str, str] = {}
+        snapshot_value = extensions.get("input_snapshot")
+        if isinstance(snapshot_value, dict):
+            for path, sha in snapshot_value.items():
+                if (
+                    isinstance(path, str)
+                    and path
+                    and not path.startswith("/")
+                    and ".." not in path.split("/")
+                    and isinstance(sha, str)
+                    and re.fullmatch(r"[0-9a-fA-F]{64}", sha)
+                ):
+                    input_snapshot[path] = sha.lower()
+        excluded_value = policy.get("staleness_excluded_writes")
+        excluded = {"qa_review.json"}
+        if isinstance(excluded_value, list):
+            excluded.update(
+                str(value).strip()
+                for value in excluded_value
+                if isinstance(value, str) and value.strip()
+            )
+        return {
+            "required": True,
+            "role": role,
+            "tests_mode": "must_execute" if role == "qa_review" else "must_pass",
+            "allow_test_failures": role == "qa_review",
+            "required_artifacts": required_artifacts,
+            "input_snapshot": input_snapshot,
+            "staleness_excluded_writes": sorted(excluded),
+        }
+
+    async def _software_verification_tool_effects(
+        self, run_id: UUID
+    ) -> tuple[list[dict[str, Any]] | None, str | None]:
+        reader = getattr(self.storage, "list_worker_tool_effects_for_verification", None)
+        if callable(reader):
+            try:
+                rows = await reader(run_id, limit=1_000)
+            except Exception as exc:  # noqa: BLE001 - fail closed below
+                logger.warning(
+                    "software_verification_effect_read_failed",
+                    extra={"run_id": str(run_id), "error": type(exc).__name__},
+                )
+                return None, "effect_storage_read_failed"
+            if not isinstance(rows, list):
+                return None, "effect_storage_invalid_response"
+            return [dict(row) for row in rows if isinstance(row, dict)], None
+        rows = []
+        for (effect_run_id, _key), row in self._memory_tool_effects.items():
+            if effect_run_id == run_id and isinstance(row, dict):
+                rows.append(dict(row))
+        return rows, None
+
+    @staticmethod
+    def _effect_json(value: Any) -> dict[str, Any]:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (TypeError, ValueError):
+                return {}
+        return value if isinstance(value, dict) else {}
+
+    @staticmethod
+    def _effect_result_path(row: dict[str, Any]) -> str | None:
+        payload = WorkerRunController._effect_json(row.get("response_json"))
+        result = payload.get("result")
+        if isinstance(result, dict):
+            path = result.get("path")
+            if isinstance(path, str) and path:
+                return path
+        request_payload = WorkerRunController._effect_json(row.get("request_json"))
+        arguments = request_payload.get("arguments")
+        if isinstance(arguments, dict):
+            path = arguments.get("path")
+            if isinstance(path, str) and path:
+                return path
+        return None
+
+    def _verification_failure(
+        self,
+        result: WorkerResult,
+        *,
+        policy: dict[str, Any],
+        verification: dict[str, Any],
+        blockers: list[dict[str, Any]],
+    ) -> WorkerResult:
+        first = blockers[0]
+        public_policy = {
+            key: policy[key]
+            for key in ("role", "tests_mode", "allow_test_failures", "required_artifacts")
+        }
+        verification["policy"] = public_policy
+        verification["blockers"] = blockers
+        verification["status"] = "BLOCKED"
+        stages = {
+            "model_execution": "COMPLETED",
+            "tool_execution": "COMPLETED",
+            "artifact_generation": "COMPLETED" if result.artifacts else "MISSING",
+            "technical_verification": "BLOCKED",
+            "independent_review": "NOT_PERFORMED",
+            "final_acceptance": "NOT_ACCEPTED",
+        }
+        completion_criteria = {
+            **result.completion_criteria,
+            "software_verification": verification,
+            "completion_stages": stages,
+        }
+        return result.model_copy(
+            update={
+                "success": False,
+                "error": WorkerError(
+                    code="VERIFICATION_BLOCKED",
+                    message=(
+                        f"software verification blocked delivery: {first.get('message') or first.get('code')}"
+                    ),
+                    retryable=first.get("code") == "SANDBOX_UNAVAILABLE",
+                    terminal=False,
+                    category="verification",
+                    details={
+                        "verification_status": "BLOCKED",
+                        "verification_blocker": (
+                            "SANDBOX_UNAVAILABLE"
+                            if first.get("code") == "SANDBOX_UNAVAILABLE"
+                            else first.get("code")
+                        ),
+                        "blockers": blockers,
+                        "artifact_revision": verification.get("artifact_revision"),
+                        "tests": verification.get("tests"),
+                        "policy": public_policy,
+                    },
+                ),
+                "completion_criteria": completion_criteria,
+            }
+        )
+
+    async def _apply_software_verification_gate(
+        self,
+        request: WorkerRunRequest,
+        result: WorkerResult,
+        adapter: WorkerAdapter,
+    ) -> WorkerResult:
+        """Require executable verification before a software run can succeed.
+
+        A model response and generated files are not delivery.  For governed
+        software workers this gate requires non-empty artifacts, provenance for
+        every artifact, meaningful tests executed through verified sandbox
+        evidence after the last relevant workspace change, and the role-specific
+        test result (implementation tests must pass; independent QA review runs
+        must execute tests and report defects rather than silently pass).
+        """
+        policy = self._software_verification_policy(request, adapter)
+        if policy is None or not result.success:
+            return result
+        blockers: list[dict[str, Any]] = []
+
+        def block(code: str, message: str, details: dict[str, Any] | None = None) -> None:
+            blockers.append({
+                "code": code,
+                "message": message,
+                "details": details or {},
+            })
+
+        artifacts = list(result.artifacts)
+        manifest = sorted(
+            (
+                {
+                    "path": artifact.uri,
+                    "sha256": artifact.sha256,
+                    "size_bytes": artifact.size_bytes,
+                }
+                for artifact in artifacts
+            ),
+            key=lambda item: str(item["path"]),
+        )
+        manifest_sha256 = hashlib.sha256(
+            json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        artifact_revision = {
+            "manifest_sha256": manifest_sha256,
+            "artifact_count": len(manifest),
+            "artifacts": manifest[:100],
+        }
+        artifacts_present = bool(artifacts) and any(
+            artifact.size_bytes is None or artifact.size_bytes > 0 for artifact in artifacts
+        )
+        if not artifacts_present:
+            block(
+                "ARTIFACTS_MISSING",
+                "software run produced no non-empty deliverable artifacts",
+            )
+        missing_required = [
+            pattern
+            for pattern in policy["required_artifacts"]
+            if not any(
+                fnmatch.fnmatch(artifact.uri, pattern)
+                or fnmatch.fnmatch(artifact.name, pattern)
+                for artifact in artifacts
+            )
+        ]
+        if missing_required:
+            block(
+                "REQUIRED_ARTIFACT_MISSING",
+                "software run did not produce required verification artifacts",
+                {"missing": missing_required},
+            )
+
+        rows, read_error = await self._software_verification_tool_effects(request.run_id)
+        write_map: dict[str, dict[str, Any]] = {}
+        provenance_failures: list[dict[str, Any]] = []
+        tests_info: dict[str, Any] = {"status": "NOT_EXECUTED"}
+        last_relevant_write_index = -1
+        tests_executed = False
+        tests_meaningful = False
+        test_evidence_verified = False
+        test_evidence_fresh = False
+        tests_passed = False
+        if rows is None:
+            block(
+                "EVIDENCE_UNAVAILABLE",
+                "durable tool verification evidence is unavailable",
+                {"reason": read_error or "unknown"},
+            )
+            tests_info["status"] = "EVIDENCE_UNAVAILABLE"
+        else:
+            unresolved = [
+                str(row.get("tool_name") or "")
+                for row in rows
+                if str(row.get("state") or "").upper() != "COMPLETED"
+                and str(row.get("tool_name") or "")
+                in (self._WRITE_TOOL_NAMES | {self._PYTEST_TOOL_NAME})
+            ]
+            if unresolved:
+                block(
+                    "TOOL_EFFECT_UNRESOLVED",
+                    "mutating software verification tool effects are unresolved",
+                    {"tools": unresolved[:20]},
+                )
+            excluded_writes = set(policy["staleness_excluded_writes"])
+            for index, row in enumerate(rows):
+                tool_name = str(row.get("tool_name") or "")
+                tool_state = str(row.get("state") or "").upper()
+                if tool_name not in self._WRITE_TOOL_NAMES:
+                    continue
+                path = self._effect_result_path(row)
+                if path and path not in excluded_writes:
+                    last_relevant_write_index = max(last_relevant_write_index, index)
+                if not path:
+                    continue
+                payload = self._effect_json(row.get("response_json"))
+                inner = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+                digest = str(inner.get("sha256") or "").strip().lower()
+                write_map[path] = {
+                    "index": index,
+                    "sha256": digest,
+                    "tool_name": tool_name,
+                    "state": tool_state,
+                    "response_success": bool(payload.get("success")),
+                }
+
+            input_snapshot = policy["input_snapshot"]
+            for artifact in artifacts:
+                path = artifact.uri
+                write = write_map.get(path)
+                snapshot_digest = input_snapshot.get(path)
+                if (
+                    write is not None
+                    and write.get("state") == "COMPLETED"
+                    and write.get("response_success") is True
+                    and re.fullmatch(r"[0-9a-f]{64}", str(write.get("sha256") or ""))
+                ):
+                    if write["sha256"] != artifact.sha256:
+                        provenance_failures.append(
+                            {"path": path, "reason": "written_digest_mismatch"}
+                        )
+                elif snapshot_digest == artifact.sha256:
+                    continue
+                elif write is not None:
+                    provenance_failures.append(
+                        {"path": path, "reason": "write_digest_unavailable"}
+                    )
+                else:
+                    provenance_failures.append(
+                        {"path": path, "reason": "no_producing_write_effect"}
+                    )
+            if provenance_failures:
+                block(
+                    "ARTIFACT_PROVENANCE_INVALID",
+                    "artifacts are not backed by verified write-tool evidence",
+                    {"failures": provenance_failures[:20]},
+                )
+            if policy["role"] == "qa_review" and input_snapshot:
+                artifact_by_path = {artifact.uri: artifact for artifact in artifacts}
+                mutated = []
+                for path, expected_sha in sorted(input_snapshot.items()):
+                    artifact = artifact_by_path.get(path)
+                    if artifact is None:
+                        mutated.append({"path": path, "reason": "deleted"})
+                    elif artifact.sha256 != expected_sha:
+                        mutated.append({"path": path, "reason": "modified"})
+                if mutated:
+                    block(
+                        "INPUT_ARTIFACT_MUTATED",
+                        "independent QA review modified the implementation artifacts under review",
+                        {"mutations": mutated[:20]},
+                    )
+
+            pytest_rows = [
+                (index, row)
+                for index, row in enumerate(rows)
+                if str(row.get("tool_name") or "") == self._PYTEST_TOOL_NAME
+            ]
+            if not pytest_rows:
+                block(
+                    "TESTS_NOT_EXECUTED",
+                    "no governed pytest execution evidence exists for this software run",
+                )
+            else:
+                latest_index, latest_row = pytest_rows[-1]
+                payload = self._effect_json(latest_row.get("response_json"))
+                inner = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+                status = str(inner.get("certification_status") or "").strip().upper()
+                result_blocker = str(inner.get("verification_blocker") or "").strip().upper()
+                exit_code = inner.get("exit_code")
+                counts = {
+                    "passed": int(inner.get("passed") or 0)
+                    if not isinstance(inner.get("passed"), bool)
+                    else 0,
+                    "failed": int(inner.get("failed") or 0)
+                    if not isinstance(inner.get("failed"), bool)
+                    else 0,
+                    "skipped": int(inner.get("skipped") or 0)
+                    if not isinstance(inner.get("skipped"), bool)
+                    else 0,
+                    "errors": int(inner.get("errors") or 0)
+                    if not isinstance(inner.get("errors"), bool)
+                    else 0,
+                }
+                collected_raw = inner.get("collected")
+                collected = (
+                    int(collected_raw)
+                    if isinstance(collected_raw, int) and not isinstance(collected_raw, bool)
+                    else counts["passed"] + counts["failed"] + counts["skipped"] + counts["errors"]
+                )
+                evidence_sha = str(inner.get("evidence_sha256") or "").strip().lower()
+                executor_verified = bool(inner.get("executor_verified"))
+                tests_info = {
+                    "status": status or "UNKNOWN",
+                    "tool_name": self._PYTEST_TOOL_NAME,
+                    "exit_code": exit_code,
+                    "passed": counts["passed"],
+                    "failed": counts["failed"],
+                    "skipped": counts["skipped"],
+                    "errors": counts["errors"],
+                    "collected": collected,
+                    "job_id": inner.get("job_id"),
+                    "evidence_sha256": evidence_sha or None,
+                    "executor_verified": executor_verified,
+                    "sandbox_runtime": inner.get("sandbox_runtime"),
+                    "verification_blocker": result_blocker or None,
+                }
+                tests_executed = (
+                    str(latest_row.get("state") or "").upper() == "COMPLETED"
+                    and bool(status)
+                )
+                tests_meaningful = collected > 0
+                if str(latest_row.get("state") or "").upper() != "COMPLETED" or not inner:
+                    block(
+                        "TESTS_NOT_EXECUTED",
+                        "latest pytest tool effect is incomplete or malformed",
+                    )
+                elif (
+                    status == "SANDBOX_UNAVAILABLE"
+                    or result_blocker == "SANDBOX_UNAVAILABLE"
+                    or inner.get("available") is False
+                ):
+                    block(
+                        "SANDBOX_UNAVAILABLE",
+                        "required test execution failed closed because the sandbox was unavailable",
+                        {"reason": inner.get("reason")},
+                    )
+                elif status == "NO_TESTS_COLLECTED" or collected == 0:
+                    block(
+                        "NO_TESTS_COLLECTED",
+                        "pytest collected zero tests; zero collected tests cannot verify software",
+                        {"counts": counts, "collected": collected},
+                    )
+                else:
+                    test_evidence_verified = executor_verified and bool(
+                        re.fullmatch(r"[0-9a-f]{64}", evidence_sha)
+                    )
+                    if not test_evidence_verified:
+                        block(
+                            "EVIDENCE_UNVERIFIED",
+                            "pytest result lacks verified sandbox executor evidence",
+                            {"evidence_sha256": evidence_sha or None},
+                        )
+                    if latest_index < last_relevant_write_index:
+                        block(
+                            "STALE_TEST_EVIDENCE",
+                            "workspace changed after the latest pytest execution; tests are stale",
+                            {
+                                "last_write_index": last_relevant_write_index,
+                                "last_test_index": latest_index,
+                            },
+                        )
+                    else:
+                        test_evidence_fresh = True
+                    failed_tests = counts["failed"] > 0 or counts["errors"] > 0
+                    if status == "PASSED" and counts["passed"] > 0 and not failed_tests:
+                        tests_passed = True
+                        tests_info["status"] = "PASSED"
+                    elif status == "FAILED" or failed_tests:
+                        if policy["allow_test_failures"]:
+                            tests_info["status"] = "FAILED_OBSERVED"
+                            tests_info["allow_test_failures"] = True
+                        else:
+                            block(
+                                "TESTS_FAILED",
+                                "automated tests failed; implementation delivery is blocked",
+                                {"counts": counts, "exit_code": exit_code},
+                            )
+                    elif status == "PASSED":
+                        block(
+                            "TESTS_FAILED",
+                            "pytest claimed PASSED without meaningful passing tests",
+                            {"counts": counts},
+                        )
+                    else:
+                        block(
+                            "TESTS_NOT_VERIFIED",
+                            "pytest evidence does not establish a passing or executed result",
+                            {"status": status, "exit_code": exit_code},
+                        )
+
+        verification = {
+            "status": "PASSED" if not blockers else "BLOCKED",
+            "artifact_revision": artifact_revision,
+            "tests": tests_info,
+            "checks": {
+                "artifacts_present": artifacts_present,
+                "required_artifacts_present": not missing_required,
+                "artifact_provenance_valid": rows is not None and not provenance_failures,
+                "tests_executed": tests_executed,
+                "tests_meaningful": bool(tests_meaningful),
+                "test_evidence_verified": test_evidence_verified,
+                "test_evidence_fresh": test_evidence_fresh if tests_executed else False,
+                "tests_passed": tests_passed,
+            },
+        }
+        if blockers:
+            return self._verification_failure(
+                result,
+                policy=policy,
+                verification=verification,
+                blockers=blockers,
+            )
+        public_policy = {
+            key: policy[key]
+            for key in ("role", "tests_mode", "allow_test_failures", "required_artifacts")
+        }
+        verification["policy"] = public_policy
+        verification["blockers"] = []
+        is_qa_review = policy["role"] == "qa_review"
+        completion_stages = {
+            "model_execution": "COMPLETED",
+            "tool_execution": "COMPLETED",
+            "artifact_generation": "COMPLETED",
+            "technical_verification": "PASSED",
+            "independent_review": "COMPLETED" if is_qa_review else "NOT_PERFORMED",
+            "final_acceptance": (
+                "PENDING_ORCHESTRATOR_DECISION"
+                if is_qa_review
+                else "PENDING_INDEPENDENT_REVIEW"
+            ),
+        }
+        return result.model_copy(
+            update={
+                "completion_criteria": {
+                    **result.completion_criteria,
+                    "software_verification": verification,
+                    "completion_stages": completion_stages,
+                }
             }
         )
 
@@ -1598,6 +2137,7 @@ class WorkerRunController:
                 raise WorkerRunError("MISSING_RESULT", "worker stream ended without a normalized result")
             result = self._attach_tool_artifacts(request, result)
             result = self._apply_empty_output_gate(result)
+            result = await self._apply_software_verification_gate(request, result, adapter)
             await self._validate_result_model_attribution(
                 request,
                 result,
