@@ -2166,3 +2166,78 @@ activating workers live (cert-proven sequence): capability row +
 assignment ceilings (incl `file_write`/`blob.upload`) + registry
 re-provisioning; factory-deletion gate untouched (do not delete).
 Live now runs `d99dced3` code (27 projects).
+
+## Coding activation — 2026-12-31 (G7 Option C, live deploy, Scenario B/C)
+
+**Decision:** **NO-RELEASE / RELEASE_CERTIFICATION_PENDING** (unchanged;
+Option C acceptance covers the exact OpenCode 1.19.6 pin for
+personal-internal use to 2027-03-31 and is not a release-gate waiver).
+
+Pushed to `origin/agent/fix-review-p1`: `eeb7b1f2` (G7 Option C
+acceptance record, approved 1.19.6 fixture, provenance re-pin route
+`POST /capabilities/workers/{id}/steward/provenance`, scan register
+migration 8 active 1.19.6 rows), `4cfd7366` (OpenAPI/TS/Python SDK/BFF
+contract artifacts; 255 paths, 152 models, 289 ops), `85bba485`
+(canonical sanitized `/doc` digest `df501bd5…` as fixture
+`openapi_sha256`; candidate `252907f6…` rejected for raw-bytes digest
+`eebb5604…`), `5c2c3e79` (worker + scan-evidence `source_revision`
+set to full commit `f4e363c8…`; acceptance artifact hash refreshed),
+`ea3f4f59` (OpenCode per-run MCP tool name `aiat-<run_id_hex>_aiat_tool`
+in prompt catalog; previously `aiat_tool` caused live unavailable-tool
+errors).
+
+Live deployments (frozen `/home/maaro/aiat-deploy`, DB alembic
+`0050_worker_tool_effect_request_ref`; health/login 200 each):
+
+| Deploy | Backup | Images (orchestrator) | Rollback tag |
+|---|---|---|---|
+| `4cfd7366` | `20261231-152639-pre-4cfd7366` (49,728,181 B, TOC 783, restore drill PASS) | `fd261300…`; runtime `169d4de5…` (OpenCode 1.19.6) | `rollback-pre-4cfd7366` (`11ff3dda`, runtime `97a90c78` 1.17.13) |
+| `85bba485` | `20261231-153822-pre-85bba485` (49,762,866 B, TOC 783) | `a13002fc…` | `rollback-pre-85bba485f8` (`fd261300`) |
+| `5c2c3e79` | — | `9f390bfb…` | `rollback-pre-5c2c3e79` (`a13002fc`) |
+| `ea3f4f59` | — | `beedeb10…` | `rollback-pre-ea3f4f59` (`9f390bfb`) |
+
+Coding activation (`coding_worker` `82210257-ef01-4f5a-b920-e40abd28b63a`):
+provenance re-pinned 1.19.6 @ `f4e363c8…` / `sha256:169d4de5…`,
+hash `2c15bda4…`; security scan passed v3 (0 findings/0 errors,
+snapshot `02cd9f20…`); candidate `5e16ac2b-8aa2-412d-a01e-3858ec6d608d`
+APPROVED (semantic 1.0.1, adapter 1.0.1, 7/7 conformance checks);
+rollout `bc0795a8-80e0-4836-9cf1-d4f85040d74f` SHADOW(10)→CANARY→
+PROMOTING→ACTIVE after `provenance_commit_mismatch` fix; evaluation
+CONDITIONAL (100) → CEO approval → identity mailbox
+`w-82210257-…@agents.aiat.local` verified via local Stalwart loopback
+delivery → `IDENTITY_ACTIVE` → worker `ACTIVE` with 27 provisioned
+grants. Company manifest v4 (`coding-worker-governed-activation`,
+digest `f7d6a99b…`): `coding_worker` assigned `dept_qa` with
+`tool_grants [blob.upload, file_write, opencode.workspace_pytest,
+opencode.workspace_read, opencode.workspace_write]`,
+`permission_grants [repository.read, repository.write,
+tests.execute, blob.upload]`.
+
+Real coding workflow (project `39909b03-f949-5c22-8357-08c2f3525629`,
+CEO deterministic chat delegation → `dept_qa`):
+
+- **Scenario B PASS**: run `62df3be3-2219-4d8b-bdbe-e82fff59d381`
+  SUCCEEDED attempt 1 (46.3s); 9 COMPLETED tool effects; workspace
+  `slugify.py` (178 B, sha `d77da0ca…`) + `test_slugify.py` (433 B,
+  sha `830602ba…`); independent operator runsc pytest **5 passed**.
+  First run `11fb2dcb-…` SUCCEEDED 55s with 0 effects due to the MCP
+  tool-name defect fixed in `ea3f4f59`.
+- **Scenario C PASS** (3 correction iterations): iterations 1
+  (`5b625bb6-…`, triple-quoted test file → 0 tests) and 2
+  (`4793b197-…`, missing `from slugify import slugify` → 7 failed)
+  caught by independent pytest; iteration 3 run
+  `74adc610-4671-497f-a5ec-b30015d10c0f` SUCCEEDED attempt 1 (69.2s),
+  7 COMPLETED effects, artifacts `slugify.py` (314 B, sha
+  `eccfd40c…`) + `test_slugify.py` (560 B, sha `608adb44…`),
+  independent operator runsc pytest **7 passed**.
+
+Residuals: live production compose intentionally does not mount the
+Docker socket into tool-service, so `opencode.workspace_pytest`
+returns `certification_status SANDBOX_UNAVAILABLE` (tool call
+COMPLETED, no test execution); independent verification was
+operator-run `docker run --runtime=runsc --network=none --read-only`
+on the read-only volume subpath, not a governed tool effect.
+Automating pytest needs an operator decision on production socket
+exposure/proxy. Free model quality required 3 correction iterations;
+`tester` remains INACTIVE at 1.19.6 with 1.17.13 provenance.
+`NO-RELEASE` maintained.
