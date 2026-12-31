@@ -2,7 +2,7 @@
 
 Status: **APPROVED**
 
-OpenAPI SHA-256: `eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b`
+OpenAPI SHA-256: `df501bd5232d230fe88435b9e696ef438f919cf53e0cd1c7622c295c238ae03a`
 
 The schema was obtained from the authenticated `/doc` route of the
 v1.19.6-r1 candidate runtime. Approval record

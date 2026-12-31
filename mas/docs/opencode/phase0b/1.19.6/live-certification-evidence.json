@@ -52,11 +52,12 @@
     "binary_sha256": null,
     "config_sha256": "851a5540865854e94248c4b5779f6d315311c4adef7ade9a0bb2d50ddc3fdbba",
     "openapi_path_count": 162,
-    "openapi_sha256": "eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b",
+    "openapi_sha256": "df501bd5232d230fe88435b9e696ef438f919cf53e0cd1c7622c295c238ae03a",
     "running_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979",
     "tagged_image_digest": "sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979"
   },
   "provenance": {
+    "canonical_schema_digest_definition": "sha256 of canonical sanitized /doc document (scripts/opencode_phase0b_verify.py _sanitize + json sort_keys separators); verified equal on live 1.19.6 runtime 2026-12-31",
     "derived_from": "candidate-certification.json runtime_probes and candidate-triage.json evidence",
     "derived_on": "2026-12-31",
     "fresh_phase0b_live_certifier_run": false,

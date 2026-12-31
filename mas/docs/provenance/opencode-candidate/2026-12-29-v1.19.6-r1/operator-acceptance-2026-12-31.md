@@ -79,9 +79,15 @@ The `mas/docs/opencode/phase0b/1.19.6/` evidence set was created for this
 acceptance because no retained 1.19.6 Phase 0B live-certifier output existed
 in the candidate directory:
 
-- `openapi.sanitized.json` is copied from the candidate's retained live `/doc`
-  contract `openapi-1.19.6.json` (sha256
-  `eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b`).
+- `openapi.sanitized.json` is the `opencode_phase0b_verify.py`-sanitized form
+  of the candidate's retained live `/doc` contract `openapi-1.19.6.json`
+  (raw file sha256
+  `eebb56042880e07c354e0ad0a31f70aab45f536adf5b40b6b1fd5abf4663417b`; canonical
+  sanitized schema digest
+  `df501bd5232d230fe88435b9e696ef438f919cf53e0cd1c7622c295c238ae03a`,
+  verified equal against the deployed live 1.19.6 runtime on 2026-12-31 —
+  the fixture `openapi_sha256` must be this canonical digest, matching the
+  adapter's readiness comparison).
 - `endpoint-manifest.json` is derived from that live OpenAPI document's
   operation IDs (21 endpoints, all matched in `openapi-1.19.6.json`).
 - `event-fixtures/live-event-summary.json` and
@@ -94,7 +100,7 @@ in the candidate directory:
 - `live-certification-evidence.json` records those derived probe facts,
   pinned digests, sanitized fixture hashes, and explicit provenance. Its
   canonical SHA-256 is
-  `e5feccab055c65e9b289138390c759db57575e74bc14dfe8b000ba89b4b84e9b`,
+  `22bc814e3d68e302c9713bb2f196a555276779b2960932a77420f452bd4cb8e0`,
   bound into the fixture.
 - `binary-provenance.json` records the pinned commit, config-schema digest,
   and container image digest; `binary_sha256` is explicitly `null` because no

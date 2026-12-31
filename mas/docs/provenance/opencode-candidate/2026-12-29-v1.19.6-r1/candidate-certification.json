@@ -292,7 +292,7 @@
     "trufflehog_counts": {"indeterminate": 0, "placeholder/fake-fixture": 49, "upstream-test-credential": 3},
     "trufflehog_triage": "trufflehog-triage.json"
   },
-  "interface_fixture": "mas/packages/mas-core/mas_core/worker_registry/fixtures/opencode-phase0b-1.19.6.json (APPROVED under phase0b-operator-20261231-f4e363c8; 21 endpoints derived from live /doc; openapi_sha256 eebb5604…, config_schema_sha256 851a5540…, release 1.19.6, commit F4E363C8…)",
+  "interface_fixture": "mas/packages/mas-core/mas_core/worker_registry/fixtures/opencode-phase0b-1.19.6.json (APPROVED under phase0b-operator-20261231-f4e363c8; 21 endpoints derived from live /doc; openapi_sha256 df501bd5… canonical sanitized schema digest matching live runtime, raw /doc eebb5604…; config_schema_sha256 851a5540…, release 1.19.6, commit F4E363C8…)",
   "runtime_probes": {
     "egress": "example.com FAIL EAI_AGAIN; litellm:4000 reachable; tool-service:8002/health 200",
     "gateway": "cert litellm fixture (canned, model-free probes)",
