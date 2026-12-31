@@ -692,7 +692,7 @@ scans:
     error is on non-AIAT-serving LSP source and remains an explained, non-runtime coverage limitation.
 - id: opencode-1.19.6-semgrep-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -760,7 +760,7 @@ scans:
   next_action: Operator Option C accepted the exact-pin residual risk on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes. NO-RELEASE gates remain unchanged.
 - id: opencode-1.19.6-trufflehog-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -812,7 +812,7 @@ scans:
   next_action: Triaged 49 placeholder/fake-fixture hits and 3 upstream-test-credential recording hits; zero verified credentials and zero indeterminate hits remain. Reopen only if a value is verified or triage context changes.
 - id: opencode-1.19.6-skillspector-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -861,7 +861,7 @@ scans:
   next_action: Repeat the bundled-skills scan when the exact source candidate or bundled skills change. The two-file bundled scan was partial (0 percent fully inspected) and is supplemented by the targeted subtree rescans.
 - id: opencode-1.19.6-skillspector-session-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -921,7 +921,7 @@ scans:
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
 - id: opencode-1.19.6-skillspector-permission-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -977,7 +977,7 @@ scans:
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
 - id: opencode-1.19.6-skillspector-plugin-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -1032,7 +1032,7 @@ scans:
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
 - id: opencode-1.19.6-skillspector-server-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979
@@ -1088,7 +1088,7 @@ scans:
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
 - id: opencode-1.19.6-skillspector-mcp-2026-12-29
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   source_commit: f4e363c8295fa90a03dddc451882fffe8fbce357
   candidate_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/candidate-certification.json
   candidate_image_ref: aiat-cert-e01d/opencode:1.19.6-r1@sha256:74441fbcd960c8ff585bcc1d4927b19142c7c24d453d8ab2c58aff5a1aa03979

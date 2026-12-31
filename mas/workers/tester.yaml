@@ -4,7 +4,7 @@ metadata:
   version: "1.0"
   description: QA worker for Playwright, pytest, OpenCode, and OpenHands-core test execution.
   source_repo: https://github.com/anomalyco/opencode
-  source_revision: v1.19.6
+  source_revision: f4e363c8295fa90a03dddc451882fffe8fbce357
   version_pin: "1.19.6"
   tags: [worker, dept_qa]
   update_policy: manual

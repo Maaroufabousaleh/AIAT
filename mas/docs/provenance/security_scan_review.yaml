@@ -29,7 +29,7 @@ reviews:
   gate_status: passed
   finding_disposition: accepted_by_operator
   finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
-  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  finding_review_sha256: b6f1a930f6ac6a2ddf03b698076f2f0bc9fa4538c31ed99c1bf67846c4a567a7
   next_action: Operator Option C accepted the exact-pin Semgrep audit-class residual risk on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
   engine_warning_action: Semgrep completed with 326 findings and 12 preserved parser/coverage diagnostics (2 Syntax error, 10 PartialParsing) across workflow shell, TypeScript and LSP paths; zero scanner execution failures were observed. Two workflow rules were excluded due to internal matcher errors and the certification cites Actionlint and Zizmor compensation, but no same-source 1.19.6 Actionlint or Zizmor output is retained in the candidate directory; this coverage limitation remains recorded and is not treated as equivalent coverage.
   rule_groups:
@@ -103,7 +103,7 @@ reviews:
   gate_status: passed
   finding_disposition: accepted_by_operator
   finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
-  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  finding_review_sha256: b6f1a930f6ac6a2ddf03b698076f2f0bc9fa4538c31ed99c1bf67846c4a567a7
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
   engine_warning_action: Targeted session subtree rescan inspected 38 files at 100 percent coverage with zero scanner errors; 17 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
@@ -126,7 +126,7 @@ reviews:
   gate_status: passed
   finding_disposition: accepted_by_operator
   finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
-  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  finding_review_sha256: b6f1a930f6ac6a2ddf03b698076f2f0bc9fa4538c31ed99c1bf67846c4a567a7
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
   engine_warning_action: Targeted permission subtree rescan inspected 3 files at 100 percent coverage with zero scanner errors; 6 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
@@ -145,7 +145,7 @@ reviews:
   gate_status: passed
   finding_disposition: accepted_by_operator
   finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
-  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  finding_review_sha256: b6f1a930f6ac6a2ddf03b698076f2f0bc9fa4538c31ed99c1bf67846c4a567a7
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
   engine_warning_action: Targeted plugin subtree rescan inspected 22 files at 100 percent coverage with zero scanner errors; 9 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
@@ -163,7 +163,7 @@ reviews:
   gate_status: passed
   finding_disposition: accepted_by_operator
   finding_review_ref: mas/docs/provenance/opencode-candidate/2026-12-29-v1.19.6-r1/operator-acceptance-2026-12-31.md
-  finding_review_sha256: 1f67f7eb2d9fd60168fe7ec61461e09f26217bfd100b8d5b23c4c2cede49cbb0
+  finding_review_sha256: b6f1a930f6ac6a2ddf03b698076f2f0bc9fa4538c31ed99c1bf67846c4a567a7
   next_action: Operator Option C accepted the exact-pin SkillSpector heuristic classes on 2026-12-31 under personal-internal-only scope with expiry 2027-03-31; revisit on the next upstream security release or expiry, and reopen review if the pin changes.
   engine_warning_action: Targeted server subtree rescan inspected 72 files at 100 percent coverage with zero scanner errors; 5 heuristic pattern findings remain recorded and accepted as heuristic classes mitigated by runsc isolation and bridge-only deny-by-default mediation.
   rule_groups:
