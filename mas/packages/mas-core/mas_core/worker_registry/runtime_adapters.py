@@ -2560,13 +2560,19 @@ class OpenCodeAdapter(HTTPAdapter):
     }
 
     @classmethod
-    def _tool_catalog_text(cls, tool_grants: list[str]) -> str:
+    def _tool_catalog_text(
+        cls,
+        tool_grants: list[str],
+        *,
+        mcp_tool_name: str = "aiat_tool",
+    ) -> str:
         granted = list(dict.fromkeys(name.strip() for name in tool_grants if name and name.strip()))
         if not granted:
             return ""
         lines = [
-            "AIAT governed tools: to use a tool, call the MCP tool `aiat_tool` with "
-            "`tool_name` set EXACTLY to one of these granted names; do not invent "
+            f"AIAT governed tools: to use a tool, call the MCP tool `{mcp_tool_name}` with "
+            "`tool_name` set EXACTLY to one of these granted names and `arguments` set to "
+            "a JSON object (not a string) matching the declared arguments; do not invent "
             "tool names.",
         ]
         for name in granted:
@@ -2592,7 +2598,10 @@ class OpenCodeAdapter(HTTPAdapter):
                 return value
 
             text = json.dumps(safe(request.task_input), sort_keys=True)
-        catalog = cls._tool_catalog_text(request.tool_grants)
+        catalog = cls._tool_catalog_text(
+            request.tool_grants,
+            mcp_tool_name=f"aiat-{request.run_id.hex}_aiat_tool",
+        )
         return f"{text}\n\n{catalog}" if catalog else text
 
     async def _submit(self, request: WorkerRunRequest, session_id: str) -> bool:

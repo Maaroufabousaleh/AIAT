@@ -589,10 +589,11 @@ def _prompt_request(tool_grants: list[str]) -> WorkerRunRequest:
 
 def test_prompt_lists_each_granted_tool_name() -> None:
     grants = ["opencode.workspace_read", "opencode.workspace_write", "opencode.workspace_pytest"]
-    text = OpenCodeAdapter._prompt_text(_prompt_request(grants))
+    request = _prompt_request(grants)
+    text = OpenCodeAdapter._prompt_text(request)
     for name in grants:
         assert name in text
-    assert "aiat_tool" in text
+    assert f"aiat-{request.run_id.hex}_aiat_tool" in text
 
 
 def test_prompt_has_no_catalog_section_when_no_grants() -> None:
