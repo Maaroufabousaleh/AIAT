@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from mas_core.protocols.enums import AgentRole
 from mas_tools_sdk.base import BaseTool
 from mas_tools_sdk.groups import ToolGroup
@@ -56,11 +58,34 @@ def _run_root(workspace_run_id: str) -> Path:
     return run_root
 
 
+class _WorkspaceReadInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_run_id: UUID
+    path: str = Field(min_length=1)
+
+
+class _WorkspaceWriteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_run_id: UUID
+    path: str = Field(min_length=1)
+    content: str
+
+
+class _WorkspacePytestInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_run_id: UUID
+    path: str = Field(default="test_solution.py", min_length=1)
+
+
 class OpenCodeWorkspaceReadTool(BaseTool):
     name = "opencode.workspace_read"
     group = ToolGroup.KPI_UTILITY
     description = "Read one UTF-8 file inside the current governed OpenCode run workspace."
     allowed_roles = _ALLOWED_ROLES
+    input_model = _WorkspaceReadInput
     side_effect = False
     cache_ttl_seconds = 0
     max_concurrency = 10
@@ -76,6 +101,7 @@ class OpenCodeWorkspaceWriteTool(BaseTool):
     group = ToolGroup.KPI_UTILITY
     description = "Write one UTF-8 file inside the current governed OpenCode run workspace."
     allowed_roles = _ALLOWED_ROLES
+    input_model = _WorkspaceWriteInput
     cache_ttl_seconds = 0
     idempotent = False
     max_concurrency = 5
@@ -100,6 +126,7 @@ class OpenCodeWorkspacePytestTool(BaseTool):
     group = ToolGroup.KPI_UTILITY
     description = "Run bounded pytest against one test file inside the current governed OpenCode run workspace."
     allowed_roles = _ALLOWED_ROLES
+    input_model = _WorkspacePytestInput
     cache_ttl_seconds = 0
     idempotent = False
     max_concurrency = 2

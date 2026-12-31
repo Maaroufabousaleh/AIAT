@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import BaseModel, ConfigDict, Field
 
 from mas_core.memory.blob import BlobClient
 from mas_core.protocols.enums import AgentRole
@@ -271,11 +272,26 @@ class InfraReadySignalTool(BaseTool):
         }
 
 
+class _BlobUploadInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    key: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+    content_type: str = "text/plain"
+
+
+class _BlobDownloadInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    key: str = Field(min_length=1)
+
+
 class BlobUploadTool(BaseTool):
     name = "blob.upload"
     group = ToolGroup.KPI_UTILITY
     description = "Upload a file to MinIO blob storage."
     allowed_roles = _WORKER
+    input_model = _BlobUploadInput
     cache_ttl_seconds = 0
     idempotent = False
 
@@ -315,6 +331,7 @@ class BlobDownloadTool(BaseTool):
     group = ToolGroup.KPI_UTILITY
     description = "Download a file from MinIO blob storage."
     allowed_roles = _ALL
+    input_model = _BlobDownloadInput
     cache_ttl_seconds = 0
 
     async def execute(self, **kwargs: Any) -> Any:

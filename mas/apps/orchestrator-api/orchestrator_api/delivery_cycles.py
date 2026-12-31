@@ -423,9 +423,11 @@ def _implementation_prompt(
         f"You are the implementation engineer for {deliverable_name}.",
         "Build a complete, executable, multi-file software deliverable in the current run workspace.",
         "Use the granted AIAT workspace tools only: write every source/test/documentation file with the exact tool names shown in the tool catalog (for example file_write or opencode.workspace_write).",
-        "Run the automated tests with the granted opencode.workspace_pytest tool before finishing.",
+        "Use file_write with JSON arguments {\"path\": \"relative/path\", \"content\": \"file text\"} or opencode.workspace_write with {\"path\": \"relative/path\", \"content\": \"file text\"}; AIAT injects workspace_run_id. Never pass shell commands, paths outside the workspace, or unrelated keys.",
+        "Run the automated tests with the granted opencode.workspace_pytest tool using JSON arguments {\"path\": \"tests/test_file.py\"} before finishing.",
         "A run without non-empty artifacts, backed by write-tool evidence, and a passing pytest execution over meaningful collected tests is rejected by AIAT.",
-        "Do not place file contents only in chat output; every deliverable must be written to files.",
+        "Do not place file contents only in chat output; every deliverable must be written to files. Complete all required files before finishing; do not stop after planning or writing only part of the deliverable.",
+        "Do not create scratch files (such as test.txt, simple.py, or test.html); only create the requested source, test, data, and documentation files.",
         f"Objective:\n{objective}",
     ]
     if requirements:
@@ -504,6 +506,7 @@ def _qa_prompt(
             "Set reviewed_run_id to the exact implementation run id above and artifact_manifest to the exact reviewed file manifest paths and sha256 values above.",
             "Verdict rules: PASS only when every requirement is verified and the executed tests pass with meaningful collected tests; if any defect or missing requirement exists, set verdict FAIL and include at least one actionable finding with remediation.",
             "Do not mark PASS when tests are missing, zero tests were collected, or verified tests fail.",
+            "Use file_write with JSON arguments {\"path\": \"relative/path\", \"content\": \"file text\"} or opencode.workspace_write with {\"path\": \"relative/path\", \"content\": \"file text\"}; AIAT injects workspace_run_id. Never pass shell commands or unrelated keys.",
             "Finish after writing qa_review.json and reporting the verdict; AIAT will independently validate your report and test evidence.",
         ]
     )

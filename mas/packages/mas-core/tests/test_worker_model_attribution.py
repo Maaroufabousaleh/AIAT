@@ -144,3 +144,24 @@ async def test_model_attribution_lookup_preserves_project_scope() -> None:
     await controller._validate_result_model_attribution(request, result, SNAPSHOT_ID)
 
     assert storage.project_ids == [project_id]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_result_without_usage_is_not_attribution_mismatch() -> None:
+    """Cancellation carries no usage snapshot and must settle as CANCELLED,
+    not be masked as MODEL_USAGE_ATTRIBUTION_MISMATCH."""
+    request = _request()
+    result = WorkerResult(
+        run_id=request.run_id,
+        worker_id=request.worker_id,
+        success=False,
+        error={"code": "CANCELLED", "message": "adapter task was forcefully cancelled", "terminal": True, "category": "cancellation"},
+        usage=WorkerUsage(),
+    )
+
+    await _controller(
+        {
+            "provider_id": "provider-v1",
+            "exact_model_id": "model-v1",
+        }
+    )._validate_result_model_attribution(request, result, SNAPSHOT_ID)

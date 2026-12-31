@@ -412,3 +412,23 @@ def test_delivery_chat_predicate_keeps_existing_control_plane_routes() -> None:
     assert main._is_ceo_delivery_chat_intent("Create a password for the test account") is False
     assert main._is_ceo_delivery_chat_intent("Show company overview.") is False
     assert main._ceo_operator_intent_is_api_owned("Create a password for the test account") is False
+
+
+def test_project_creation_with_new_project_wording_is_not_delivery_intent() -> None:
+    instruction = (
+        "Initialize a new project named 'Research Opportunity Tracker' with "
+        "description 'Track research opportunities with deadlines and status.'"
+    )
+    assert main._is_ceo_delivery_chat_intent(instruction) is False
+
+
+@pytest.mark.asyncio
+async def test_project_creation_with_new_project_wording_returns_no_delivery_action(monkeypatch) -> None:
+    storage = ChatStorage()
+    monkeypatch.setattr(main, "_storage", lambda: storage)
+    action = await main._handle_ceo_delivery_intent(
+        "Initialize a new project named 'Research Opportunity Tracker' with "
+        "description 'Track research opportunities with deadlines and status.'",
+        principal="operator",
+    )
+    assert action is None

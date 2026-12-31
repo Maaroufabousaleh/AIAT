@@ -2196,3 +2196,49 @@ async def test_dispatch_setup_failures_release_all_reservations(
     assert {item["reservation_id"] for item in storage.settlements} == {
         item["id"] for item in storage.reservations
     }
+
+
+@pytest.mark.asyncio
+async def test_retiring_adapter_with_active_task_defers_close_until_task_finishes() -> None:
+    import asyncio
+
+    import orchestrator_api.main as main
+
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    adapter = SimpleNamespace(_active_tasks={}, closed=False, close_cancelled_active=False)
+
+    async def fake_close() -> None:
+        adapter.closed = True
+        for task in list(adapter._active_tasks.values()):
+            if not task.done():
+                adapter.close_cancelled_active = True
+                task.cancel()
+
+    adapter.close = fake_close
+
+    async def active_run() -> None:
+        started.set()
+        await gate.wait()
+
+    task = asyncio.create_task(active_run())
+    await started.wait()
+    adapter._active_tasks[uuid4()] = task
+
+    await main._retire_worker_adapter_runtime(
+        adapter,
+        warning_event="retire_test_failed",
+    )
+
+    assert adapter.closed is False
+    assert task.cancelled() is False
+
+    gate.set()
+    await asyncio.gather(task)
+    for _ in range(50):
+        if adapter.closed:
+            break
+        await asyncio.sleep(0)
+
+    assert adapter.closed is True
+    assert adapter.close_cancelled_active is False

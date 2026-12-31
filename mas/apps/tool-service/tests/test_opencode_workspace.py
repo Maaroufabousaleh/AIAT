@@ -249,3 +249,30 @@ async def test_opencode_workspace_pytest_failed_tests_are_not_passed(monkeypatch
     assert result["failed"] == 1
     assert result["passed"] == 2
     assert result["collected"] == 3
+
+
+@pytest.mark.anyio
+async def test_workspace_write_shell_style_args_fail_validation_not_ambiguous(make_registry) -> None:
+    from uuid import uuid4
+
+    from mas_core.protocols.enums import AgentRole
+    from mas_core.protocols.tool import ToolRequest
+
+    run_id = uuid4()
+    project_id = uuid4()
+    registry = make_registry()
+    registry.grant_tool("coding-worker", "opencode.workspace_write")
+    response = await registry.execute(
+        ToolRequest(
+            caller_id="coding-worker",
+            caller_role=AgentRole.WORKER,
+            project_id=str(project_id),
+            worker_run_id=run_id,
+            idempotency_key=uuid4(),
+            tool_name="opencode.workspace_write",
+            kwargs={"workspace_run_id": str(run_id), "command": "echo hi"},
+        )
+    )
+
+    assert response.success is False
+    assert response.error_code == "VALIDATION_ERROR"

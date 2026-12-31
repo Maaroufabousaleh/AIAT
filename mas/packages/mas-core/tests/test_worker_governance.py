@@ -2245,3 +2245,111 @@ def test_rollout_rejects_negative_irreversible_side_effect_metric() -> None:
 
     assert rollout.status is RolloutStatus.PROMOTING
     assert steward.active_bundle is None
+
+
+@pytest.mark.asyncio
+async def test_opencode_ignores_idle_event_from_other_session() -> None:
+    """Global OpenCode SSE includes other/internal sessions; their idle events
+    must not terminate this run before its own session is idle."""
+    endpoints = {
+        "health": "/global/health",
+        "openapi": "/doc",
+        "project_current": "/project/current",
+        "session_list": "/session",
+        "session_create": "/session",
+        "session_get": "/session/{sessionID}",
+        "session_delete": "/session/{sessionID}",
+        "session_status": "/session/status",
+        "messages": "/session/{sessionID}/message",
+        "prompt_async": "/session/{sessionID}/prompt_async",
+        "events": "/global/event",
+        "abort": "/session/{sessionID}/abort",
+        "diff": "/session/{sessionID}/diff",
+        "permission_reply": "/session/{sessionID}/permissions/{permissionID}",
+        "mcp_add": "/mcp",
+        "mcp_status": "/mcp",
+    }
+    schema = {"openapi": "3.1.0", "paths": {"/global/health": {"get": {"operationId": "global.health"}}}}
+    schema_hash = hashlib.sha256(json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    verification = OpenCodeInterfaceVerification(
+        release="1.19.6",
+        commit_sha="F4E363C8295FA90A03DDDC451882FFFE8FBCE357",
+        report_version="2",
+        approved=True,
+        openapi_sha256=schema_hash,
+        config_schema_sha256="b" * 64,
+        endpoints=endpoints,
+        evidence={"approval_record_id": "test", "fixture_refs": ["test"]},
+    )
+    status_calls = 0
+    mcp_names: list[str] = []
+    session_id = "ses_target_idle_test"
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal status_calls
+        if request.url.path == "/global/health":
+            return httpx.Response(200, json={"healthy": True}, request=request)
+        if request.url.path == "/doc":
+            return httpx.Response(200, json=schema, request=request)
+        if request.url.path == "/session" and request.method == "POST":
+            return httpx.Response(200, json={"id": session_id, "title": "test"}, request=request)
+        if request.url.path == "/mcp" and request.method == "POST":
+            mcp_names.append(json.loads(request.content)["name"])
+            return httpx.Response(200, json={"name": "aiat-test"}, request=request)
+        if request.url.path == "/mcp" and request.method == "GET":
+            return httpx.Response(200, json={mcp_names[-1]: {"status": "connected"}}, request=request)
+        if request.url.path == "/global/event":
+            body = (
+                'data: {"payload":{"type":"session.idle","properties":{"sessionID":"ses_internal_other"}},"id":"evt_1"}\n\n'
+            )
+            return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"}, request=request)
+        if request.url.path == f"/session/{session_id}/prompt_async":
+            return httpx.Response(204, request=request)
+        if request.url.path == f"/session/{session_id}/message":
+            text = "partial" if status_calls < 3 else "done"
+            return httpx.Response(
+                200,
+                json=[{"info": {"role": "assistant"}, "parts": [{"type": "text", "text": text}]}],
+                request=request,
+            )
+        if request.url.path == "/session/status":
+            status_calls += 1
+            status = "busy" if status_calls < 3 else "idle"
+            return httpx.Response(200, json={session_id: {"type": status}}, request=request)
+        if request.url.path == f"/session/{session_id}" and request.method == "DELETE":
+            return httpx.Response(204, request=request)
+        return httpx.Response(404, request=request)
+
+    client = httpx.AsyncClient(
+        base_url="http://opencode.test",
+        auth=httpx.BasicAuth("aiat", "test-password"),
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = OpenCodeAdapter(
+        verification,
+        base_url="http://opencode.test",
+        worker_id="opencode-idle-test",
+        client=client,
+        context=AdapterContext(**_lease_kwargs({"opencode_username": "aiat", "opencode_password": "test-password", "tool_secret": "test-tool-secret"})),
+    )
+    request = WorkerRunRequest(
+        idempotency_key="opencode-cross-session-idle",
+        worker_id="opencode-idle-test",
+        task_type="test",
+        task_input={"prompt": "return done"},
+        resolved_model_profile={"profile_id": "coding", "exact_model_id": "aiat/gpt-test"},
+        timeout_seconds=10,
+    )
+    try:
+        await asyncio.wait_for(adapter.start(request), timeout=5)
+
+        async def collect() -> list[WorkerEvent]:
+            return [event async for event in adapter.events(request.run_id)]
+
+        events = await asyncio.wait_for(collect(), timeout=5)
+        result = next(event.result for event in events if event.event_type == EventType.RESULT and event.result)
+        assert result.output == "done"
+        assert status_calls >= 3
+    finally:
+        await adapter.close()
+        await client.aclose()

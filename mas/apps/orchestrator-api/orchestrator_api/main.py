@@ -200,6 +200,61 @@ logger = logging.getLogger(__name__)
 # AgentStorage; these maps never replace database records.
 _worker_steward_runtimes: dict[str, Any] = {}
 _worker_adapter_runtimes: dict[str, Any] = {}
+_worker_adapter_retirement_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _live_adapter_tasks(adapter: Any) -> list[asyncio.Task[Any]]:
+    active_tasks = getattr(adapter, "_active_tasks", None)
+    if not isinstance(active_tasks, dict):
+        return []
+    return [
+        task
+        for task in active_tasks.values()
+        if isinstance(task, asyncio.Task) and not task.done()
+    ]
+
+
+async def _retire_worker_adapter_runtime(
+    adapter: Any,
+    *,
+    warning_event: str,
+    context: dict[str, Any] | None = None,
+) -> None:
+    """Close a retired adapter without cancelling in-flight worker runs.
+
+    OpenCode adapters are refreshed on dispatch so they receive current
+    secret leases.  Closing a previous cached adapter while it still owns an
+    active runtime task forcefully cancels that run.  Keep it alive until
+    its active tasks settle, then close it.
+    """
+    close = getattr(adapter, "close", None)
+    if not callable(close):
+        return
+    live_tasks = _live_adapter_tasks(adapter)
+    if not live_tasks:
+        try:
+            await close()
+        except Exception:
+            logger.warning(warning_event, extra=context or {}, exc_info=True)
+        return
+
+    async def _close_after_active_runs() -> None:
+        try:
+            while True:
+                pending = _live_adapter_tasks(adapter)
+                if not pending:
+                    break
+                await asyncio.gather(*pending, return_exceptions=True)
+            await close()
+        except Exception:
+            logger.warning(warning_event, extra=context or {}, exc_info=True)
+
+    retirement_task = asyncio.create_task(
+        _close_after_active_runs(),
+        name=f"worker-adapter-retire-{id(adapter)}",
+    )
+    _worker_adapter_retirement_tasks.add(retirement_task)
+    retirement_task.add_done_callback(_worker_adapter_retirement_tasks.discard)
 
 
 async def _invalidate_worker_adapter_runtime(worker_id: UUID) -> None:
@@ -218,15 +273,11 @@ async def _invalidate_worker_adapter_runtime(worker_id: UUID) -> None:
         if key.startswith(prefix)
     ]
     for stale in stale_entries:
-        if hasattr(stale, "close"):
-            try:
-                await stale.close()
-            except Exception:
-                logger.warning(
-                    "worker_adapter_cache_invalidation_failed",
-                    extra={"worker_id": str(worker_id)},
-                    exc_info=True,
-                )
+        await _retire_worker_adapter_runtime(
+            stale,
+            warning_event="worker_adapter_cache_invalidation_failed",
+            context={"worker_id": str(worker_id)},
+        )
 
 configure_logging("orchestrator-api", json=os.getenv("LOG_FORMAT") != "console")
 
@@ -11684,15 +11735,12 @@ async def _certified_worker_adapter(
         ]
         for key in stale_keys:
             stale = _worker_adapter_runtimes.pop(key, None)
-            if stale is not None and hasattr(stale, "close"):
-                try:
-                    await stale.close()
-                except Exception:
-                    logger.warning(
-                        "stale_worker_adapter_close_failed",
-                        extra={"worker_id": str(worker_id)},
-                        exc_info=True,
-                    )
+            if stale is not None:
+                await _retire_worker_adapter_runtime(
+                    stale,
+                    warning_event="stale_worker_adapter_close_failed",
+                    context={"worker_id": str(worker_id)},
+                )
         return None
     immutable_adapter_id = str(adapter_row["id"])
     if selected_shell_id is None:
@@ -11740,15 +11788,11 @@ async def _certified_worker_adapter(
         return cached
     if cached is not None:
         _worker_adapter_runtimes.pop(cache_key, None)
-        if hasattr(cached, "close"):
-            try:
-                await cached.close()
-            except Exception:
-                logger.warning(
-                    "pinned_worker_adapter_close_failed",
-                    extra={"worker_id": str(worker_id)},
-                    exc_info=True,
-                )
+        await _retire_worker_adapter_runtime(
+            cached,
+            warning_event="pinned_worker_adapter_close_failed",
+            context={"worker_id": str(worker_id)},
+        )
     raw_capabilities = shell.get("capabilities_json") or {}
     try:
         capabilities = WorkerCapabilities.model_validate(raw_capabilities)
@@ -23709,7 +23753,7 @@ _CEO_DELIVERY_FOLLOWUP_RE = re.compile(
 )
 _CEO_PROJECT_CREATION_PHRASE_RE = re.compile(
     r"^\s*(?:please\s+)?(?:create|prepare|new|start|initialize|init)\s+"
-    r"(?:a\s+|an\s+|the\s+)?project\b",
+    r"(?:(?:a|an|the)\s+)?(?:new\s+)?project\b",
     re.IGNORECASE,
 )
 _CEO_DELIVERY_ACTIVE_STATUSES = frozenset({"PENDING", "IMPLEMENTING", "REVIEWING"})

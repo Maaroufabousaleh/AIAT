@@ -510,3 +510,25 @@ async def test_project_workspace_symlink_cannot_cross_into_another_project(
 
     assert response.success is False
     assert "Path traversal escapes the project workspace" in (response.error or "")
+
+
+@pytest.mark.anyio
+async def test_blob_upload_malformed_args_fail_validation_not_ambiguous(make_registry) -> None:
+    registry = make_registry()
+    registry.grant_tool("coding-worker", "blob.upload")
+    run_id = uuid4()
+    project_id = uuid4()
+    response = await registry.execute(
+        ToolRequest(
+            caller_id="coding-worker",
+            caller_role=AgentRole.WORKER,
+            project_id=str(project_id),
+            worker_run_id=run_id,
+            idempotency_key=uuid4(),
+            tool_name="blob.upload",
+            kwargs={"path": "."},
+        )
+    )
+
+    assert response.success is False
+    assert response.error_code == "VALIDATION_ERROR"

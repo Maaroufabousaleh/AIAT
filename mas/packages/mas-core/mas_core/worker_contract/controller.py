@@ -1588,6 +1588,12 @@ class WorkerRunController:
         """
         if self.storage is None:
             return
+        # A runtime cancellation is not a model-attributed delivery; the
+        # adapter's CANCELLED event intentionally carries no usage snapshot.
+        # Validate it after the terminal state decision so cancellation is
+        # preserved instead of being masked as MODEL_USAGE_ATTRIBUTION_MISMATCH.
+        if result.error is not None and result.error.code == "CANCELLED":
+            return
         reference = request.resolved_model_profile
         effective_snapshot_id = model_resolution_snapshot_id or (
             reference.resolution_snapshot_id if reference is not None else None

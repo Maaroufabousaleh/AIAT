@@ -2659,6 +2659,18 @@ class OpenCodeAdapter(HTTPAdapter):
         payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else raw
         event_type = str(payload.get("type") or "")
         props = payload.get("properties") if isinstance(payload.get("properties"), dict) else {}
+        event_session_id = ""
+        for key in ("sessionID", "sessionId", "session_id"):
+            raw_session_id = props.get(key)
+            if isinstance(raw_session_id, str) and raw_session_id.strip():
+                event_session_id = raw_session_id.strip()
+                break
+        run_session_id = str(self._session_by_run.get(request.run_id) or "")
+        # OpenCode's global event stream carries internal/auxiliary sessions
+        # and other concurrent runs.  Their idle/error/permission events must
+        # never drive this run's lifecycle.
+        if event_session_id and run_session_id and event_session_id != run_session_id:
+            return
         extensions = {"namespace": "opencode", "runtime_event_id": raw.get("id"), "event_type": event_type, "properties": props}
         if event_type == "permission.asked":
             permission_id = str(props.get("id") or "")
@@ -2691,15 +2703,19 @@ class OpenCodeAdapter(HTTPAdapter):
             else:
                 await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": "permission reply without a matching request", "phase": "permission"}, extensions=extensions))
         elif event_type == "session.error":
-            message = props.get("error") if isinstance(props.get("error"), dict) else props
-            await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.ERROR, error=WorkerError(code="OPENCODE_SESSION_ERROR", message=str(message)[:2000], retryable=True, category="runtime"), extensions=extensions))
-            self._terminal_error[request.run_id] = True
+            if not run_session_id or event_session_id == run_session_id:
+                message = props.get("error") if isinstance(props.get("error"), dict) else props
+                await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.ERROR, error=WorkerError(code="OPENCODE_SESSION_ERROR", message=str(message)[:2000], retryable=True, category="runtime"), extensions=extensions))
+                self._terminal_error[request.run_id] = True
         elif event_type == "session.idle":
-            self._idle[request.run_id] = True
-            await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": "OpenCode session idle", "phase": "idle"}, extensions=extensions))
+            if run_session_id and event_session_id == run_session_id:
+                self._idle[request.run_id] = True
+                await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": "OpenCode session idle", "phase": "idle"}, extensions=extensions))
         elif event_type in {"message.updated", "message.part.updated", "message.part.delta"}:
+            self._idle[request.run_id] = False
             await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": event_type, "phase": "message"}, extensions=extensions))
         elif event_type == "file.edited":
+            self._idle[request.run_id] = False
             await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": f"edited {props.get('file', '')}", "phase": "artifact"}, extensions=extensions))
         else:
             await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": event_type or "unknown OpenCode event", "phase": "runtime"}, extensions=extensions))
@@ -3019,6 +3035,7 @@ class OpenCodeAdapter(HTTPAdapter):
             await self._emit(WorkerEvent(protocol=self._protocol(), run_id=request.run_id, worker_id=self.worker_id, event_type=EventType.PROGRESS, progress={"message": "OpenCode session created", "phase": "session"}, extensions={"namespace": "opencode", "session_id": session_id, "event_type": "session.created"}))
         self._event_tasks[request.run_id] = asyncio.create_task(self._consume_events(request), name=f"opencode-events-{request.run_id}")
         started = time.monotonic()
+        idle_since: float | None = None
         try:
             submitted = await self._submit(request, session_id)
             if not submitted:
@@ -3028,13 +3045,31 @@ class OpenCodeAdapter(HTTPAdapter):
                 if request.run_id in self._cancelled or request.run_id in self._cancel_requested:
                     return WorkerResult(run_id=request.run_id, worker_id=self.worker_id, success=False, error=WorkerError(code="CANCELLED", message="OpenCode session aborted by AIAT", retryable=False, terminal=True, category="cancellation"), replay_metadata={"opencode_session_id": session_id, "checkpoint_mode": self.verification.checkpoint_mode.value})
                 if self._terminal_error.get(request.run_id):
-                    return WorkerResult(run_id=request.run_id, worker_id=self.worker_id, success=False, error=WorkerError(code="OPENCODE_SESSION_ERROR", message="OpenCode reported a session error", retryable=True, category="runtime"), replay_metadata={"opencode_session_id": session_id})
+                    return WorkerResult(run_id=request.run_id, worker_id=self.worker_id, success=False, error=WorkerError(code="OPENCODE_SESSION_ERROR", message="OpenCode reported a session error", retryable=True, category="runtime"), replay_metadata={"opencode_session_id": session_id, "checkpoint_mode": self.verification.checkpoint_mode.value})
                 messages = await self._messages(request, session_id)
                 self._last_messages[request.run_id] = messages
                 status = await self._session_status(request, session_id)
-                if isinstance(status, dict) and status.get("type") == "idle":
-                    self._idle[request.run_id] = True
-                if self._idle.get(request.run_id) and time.monotonic() - started >= 0.5:
+                status_type = (
+                    str(status.get("type") or status.get("status") or "").strip().lower()
+                    if isinstance(status, dict)
+                    else ""
+                )
+                if status is not None:
+                    self._idle[request.run_id] = status_type == "idle"
+                idle_confirmed = status_type == "idle" or (
+                    status is None and self._idle.get(request.run_id) is True
+                )
+                if idle_confirmed:
+                    if idle_since is None:
+                        idle_since = time.monotonic()
+                else:
+                    idle_since = None
+                if (
+                    idle_confirmed
+                    and idle_since is not None
+                    and time.monotonic() - idle_since >= 0.5
+                    and time.monotonic() - started >= 0.5
+                ):
                     output_parts: list[str] = []
                     prompt_tokens = completion_tokens = total_tokens = 0
                     cost_usd = 0.0
